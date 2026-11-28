@@ -202,7 +202,7 @@ come back to the same tab and line.
 |---|---|
 | File | Save, Print..., Export..., Export full backup..., Import full backup..., Import from another LockNote..., Safety backups..., Settings... (Preferences..., Security..., Temporary files...), Quit |
 | Edit | Cut, Copy, Paste, Paste as Plain Text, Find..., Replace..., Search All Tabs..., Go to Line..., Go to Heading..., Duplicate Line, Delete Line, Lines (Sort Lines Ascending, Sort Lines Descending, Remove Duplicate Lines, Join Lines, Trim Trailing Whitespace), Convert Case (UPPERCASE, lowercase, Title Case), Select All, Insert Timestamp |
-| View | Always on Top, Word Wrap, Line Numbers |
+| View | Always on Top, Word Wrap, Line Numbers, Markdown Preview |
 | Tab | New Tab, Close Tab, Rename Tab..., Next Tab, Previous Tab, Compare with Last Save... |
 | Tools | Vault Manager..., Vault Audit..., Prompts, TOTP Manager, Attachments, Password Generator..., Steganography (Hide in Image..., Extract from Image...), SSH Keys (Generate SSH Key..., Load into ssh-agent...) |
 | Help | Check for Updates..., About LockNote... |
@@ -608,6 +608,34 @@ the title); the first match is selected. Enter, OK or a double click moves the
 caret to the start of that heading's line and closes the window; Esc or Cancel
 closes it without moving. A hint says when the tab has no heading or nothing
 matches. If the save shortcut is set to Ctrl+Shift+O, it saves instead.
+
+### Markdown preview
+
+View > Markdown Preview (Ctrl+Shift+M, or "Markdown Preview" in the command
+palette) shows the active tab formatted, read-only, in place of the editor:
+
+- headings (`#` to `######`, or a line underlined with `===` / `---`), in
+  larger bold type;
+- `**bold**`, `*italic*`, `` `code` `` and code blocks fenced with three
+  backticks (shown as written, in a fixed-width font);
+- `>` quotes, `-` / `*` / `+` bullet lists and `1.` numbered lists (indent
+  by 2 spaces per level), `[ ]` / `[x]` checkboxes shown as boxes;
+- links: `[text](https://...)`, `<https://...>` and plain web addresses are
+  underlined; a click opens them in your browser. Only `http` and `https`
+  links are clickable; any other link is shown as written;
+- `---` on its own line draws a horizontal line.
+
+Anything else is shown as written; each line of the tab stays one line. The
+preview follows the light or dark theme. You can select and copy its text
+(Ctrl+A, Ctrl+C).
+
+Ctrl+Shift+M again or Esc goes back to editing. Any other shortcut or menu
+command, switching tabs, an import and the lock also go back to editing
+first. The preview never changes the tab: nothing is modified or saved, and
+nothing of it is kept once it is closed. A tab larger than 512 KB (or with
+more than 50000 formatted parts or 1000 links) is not previewed: a message
+says so and the tab stays in edit mode. If the save shortcut is set to Ctrl+Shift+M, it
+saves instead.
 
 ### Compare with last save
 
@@ -1429,6 +1457,7 @@ See [section 23](#23-temporary-files).
 | Ctrl+G | Go to line |
 | Ctrl+Shift+O | Go to heading |
 | Ctrl+Shift+P | Command palette |
+| Ctrl+Shift+M | Markdown preview on / off (Esc also goes back to editing) |
 | Ctrl+D | Duplicate line |
 | Ctrl+Shift+K | Delete line |
 | Alt+Up, Alt+Down | Move the line(s) up, down |

@@ -98,6 +98,19 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   occurrences stay readable on the caret line. Nothing is saved in
   the note: the Dark / Light choice comes back when high contrast is
   turned off.
+- **View > Markdown Preview** (Ctrl+Shift+M, also in the command palette):
+  the active tab shown formatted and read-only, in place of the editor.
+  Headings (`#` to `######`, setext `===`/`---`), bold, italic, inline code,
+  fenced code blocks, quotes, bullet and numbered lists, `[ ]`/`[x]`
+  checkboxes, links (http and https links are underlined and open in the
+  browser on a click; any other target stays as written) and horizontal
+  rules; anything else is shown as written, one tab line per line. Follows
+  the light or dark theme. Ctrl+Shift+M again or Esc goes back to editing;
+  so does any other shortcut or menu command, switching tabs, an import and
+  the lock. The tab's text is never changed or marked modified, nothing is
+  saved, and the preview is emptied when it closes. Tabs over 512 KB, or
+  needing more than 50000 formatted parts or 1000 links, are not previewed
+  (a message says so).
 
 ## [2.2.0] - 2026-11-28
 

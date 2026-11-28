@@ -221,7 +221,7 @@ passe.
 |---|---|
 | Fichier | Enregistrer, Imprimer..., Exporter..., Exporter une sauvegarde complète..., Importer une sauvegarde complète..., Importer depuis un autre LockNote..., Sauvegardes de sécurité..., Paramètres... (Préférences..., Sécurité..., Fichiers temporaires...), Quitter |
 | Édition | Couper, Copier, Coller, Coller en texte brut, Rechercher..., Remplacer..., Rechercher dans tous les onglets..., Aller à la ligne..., Aller au titre..., Dupliquer la ligne, Supprimer la ligne, Lignes (Trier par ordre croissant, Trier par ordre décroissant, Supprimer les lignes en double, Joindre les lignes, Supprimer les espaces de fin), Convertir la casse (MAJUSCULES, minuscules, Première lettre des mots en majuscule), Tout sélectionner, Insérer un horodatage |
-| Affichage | Toujours au premier plan, Retour à la ligne, Numéros de ligne |
+| Affichage | Toujours au premier plan, Retour à la ligne, Numéros de ligne, Aperçu Markdown |
 | Onglet | Nouvel onglet, Fermer l'onglet, Renommer l'onglet..., Onglet suivant, Onglet précédent, Comparer avec le dernier enregistrement... |
 | Outils | Gestionnaire de coffre..., Audit du coffre..., Prompts, Gestionnaire TOTP, Pièces jointes, Générateur de mots de passe..., Stéganographie (Cacher dans une image..., Extraire depuis une image...), Clés SSH (Générer une clé SSH..., Charger dans ssh-agent...) |
 | Aide | Vérifier les mises à jour..., À propos de LockNote... |
@@ -676,6 +676,37 @@ sélectionnée. Entrée, OK ou un double-clic place le curseur au début de la
 ligne de ce titre et ferme la fenêtre ; Échap ou Annuler la ferme sans rien
 déplacer. Une indication s'affiche si l'onglet n'a aucun titre ou si rien ne
 correspond. Si le raccourci de sauvegarde est Ctrl+Maj+O, il enregistre.
+
+### Aperçu Markdown
+
+Affichage > Aperçu Markdown (Ctrl+Maj+M, ou « Aperçu Markdown » dans la
+palette de commandes) affiche l'onglet actif mis en forme, en lecture seule, à
+la place de l'éditeur :
+
+- les titres (`#` à `######`, ou une ligne soulignée par `===` / `---`), en
+  gras et plus grands ;
+- `**gras**`, `*italique*`, `` `code` `` et les blocs de code délimités par
+  trois accents graves (affichés tels quels, en police à chasse fixe) ;
+- les citations `>`, les listes à puces `-` / `*` / `+` et numérotées `1.`
+  (2 espaces de retrait par niveau), les cases `[ ]` / `[x]` affichées comme
+  des cases ;
+- les liens : `[texte](https://...)`, `<https://...>` et les adresses web
+  écrites telles quelles sont soulignés ; un clic les ouvre dans le
+  navigateur. Seuls les liens `http` et `https` sont cliquables ; tout autre
+  lien reste affiché tel qu'il est écrit ;
+- `---` seul sur sa ligne trace un trait horizontal.
+
+Le reste est affiché tel qu'il est écrit ; chaque ligne de l'onglet reste une
+ligne. L'aperçu suit le thème clair ou sombre. Son texte peut être
+sélectionné et copié (Ctrl+A, Ctrl+C).
+
+Ctrl+Maj+M à nouveau ou Échap revient à l'édition. Tout autre raccourci ou
+commande de menu, le changement d'onglet, un import et le verrouillage
+reviennent aussi d'abord à l'édition. L'aperçu ne change jamais l'onglet : rien
+n'est modifié ni enregistré, et rien n'en est gardé une fois fermé. Un onglet
+de plus de 512 Ko (ou de plus de 50000 éléments mis en forme ou 1000 liens)
+n'est pas affiché : un message le dit et l'onglet reste en mode édition. Si le
+raccourci de sauvegarde est Ctrl+Maj+M, il enregistre.
 
 ### Comparer avec le dernier enregistrement
 
@@ -1584,6 +1615,7 @@ Voir la [section 23](#23-fichiers-temporaires).
 | Ctrl+G | Aller à la ligne |
 | Ctrl+Maj+O | Aller au titre |
 | Ctrl+Maj+P | Palette de commandes |
+| Ctrl+Maj+M | Aperçu Markdown activé / désactivé (Échap revient aussi à l'édition) |
 | Ctrl+D | Dupliquer la ligne |
 | Ctrl+Maj+K | Supprimer la ligne |
 | Alt+Haut, Alt+Bas | Déplacer la ou les lignes vers le haut, vers le bas |
