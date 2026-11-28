@@ -21,17 +21,24 @@ use zeroize::{Zeroize, Zeroizing};
 const PREFIX: &str = "LNGZ:";
 
 /// Largest plaintext (settings + every block of the note, attachments in
-/// base64) LockNote writes, and the largest it inflates: one cap for both,
-/// so every note LockNote can write, LockNote can read back. 512 MiB covers
-/// the largest attachments the settings allow (50 MiB per file, 200 MiB in
-/// all: about 270 MiB once in base64) with room for the text, the vault and
-/// the prompts. Up to 2.2.0 the read cap was 256 MiB and nothing capped the
-/// write: a note between the two was written, then opened empty.
+/// base64) LockNote inflates: every note written so far opens, including
+/// the ones LockNote 2.2.0 and older wrote over 256 MiB (nothing capped
+/// their save) and that they could not open themselves.
 ///
 /// It also bounds a decompression bomb: GZip can be crafted so 1 MB expands
 /// to tens of GB. HMAC-authenticated data can't be tampered by an external
 /// attacker, but a malicious author sharing a vault/note can plant one.
-pub const MAX_PLAINTEXT_BYTES: usize = 512 * 1024 * 1024; // 512 MiB
+pub const MAX_READ_PLAINTEXT_BYTES: usize = 512 * 1024 * 1024; // 512 MiB
+
+/// Largest plaintext LockNote writes (the save and its `.tmp`, and every
+/// `.lnbak` backup: exported, automatic or safety). It is the
+/// read cap of LockNote 2.0.0 to 2.2.0 and of LockNote Pro 1.2.24 to 1.2.27
+/// (`take(cap + 1)`, refused when `len > cap`: a text of exactly 268 435 456
+/// bytes is read), so every note this build writes still opens in those
+/// versions; older Pro builds had no cap. Over it the save is refused and
+/// nothing is written. Attachments are 4/3 of their size once in base64: an
+/// attachment that would take them over this cap is refused when added.
+pub const MAX_WRITE_PLAINTEXT_BYTES: usize = 256 * 1024 * 1024; // 256 MiB
 
 /// Granularity of the length-leak padding added after the base64 payload.
 /// The ciphertext length ends up quantised to this multiple, so the file
@@ -94,9 +101,9 @@ impl std::fmt::Display for DecompressError {
 }
 
 /// Compress input: UTF-8 -> GZip -> Base64 -> "LNGZ:" prefix. Refused,
-/// before anything is allocated, over `MAX_PLAINTEXT_BYTES`.
+/// before anything is allocated, over `MAX_WRITE_PLAINTEXT_BYTES`.
 pub fn compress(input: &str) -> Result<String, CompressError> {
-    compress_bounded(input, MAX_PLAINTEXT_BYTES)
+    compress_bounded(input, MAX_WRITE_PLAINTEXT_BYTES)
 }
 
 /// `compress` with the cap as a parameter (tests use a small one, also
@@ -151,7 +158,7 @@ pub(crate) fn compress_bounded(input: &str, limit: usize) -> Result<String, Comp
 /// Every text returned holds the plaintext: the caller wraps it. A
 /// pass-through is a copy of `input` made at its exact size.
 pub fn decompress(input: &str) -> Result<String, DecompressError> {
-    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)
+    inflate_bounded(input, MAX_READ_PLAINTEXT_BYTES as u64)
 }
 
 /// First size of the inflated text: the ISIZE of the gzip trailer (the
@@ -287,7 +294,7 @@ mod tests {
         super::decompress(input).unwrap()
     }
 
-    const MAX_DECOMPRESSED_SIZE: u64 = MAX_PLAINTEXT_BYTES as u64;
+    const MAX_DECOMPRESSED_SIZE: u64 = MAX_READ_PLAINTEXT_BYTES as u64;
 
     /// Known answer (computed with flate2 on miniz_oxide, its default
     /// backend, before the dependency update of 2026-11-26): the bytes
@@ -631,8 +638,8 @@ mod tests {
         assert!(!code.contains("input.to_string()") || code.matches("input.to_string()").count() == 1, "a raw text handed back on an error");
         assert!(!code.contains("String::new()") || code.matches("String::new()").count() == 1, "an empty text handed back on an error");
         assert!(!code.contains("read_to_string") && !code.contains("io::copy"), "a growing String or a stack buffer");
-        assert!(src.contains("pub fn decompress(input: &str) -> Result<String, DecompressError> {\n    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)\n}"));
-        assert!(src.contains("pub fn compress(input: &str) -> Result<String, CompressError> {\n    compress_bounded(input, MAX_PLAINTEXT_BYTES)\n}"));
+        assert!(src.contains("pub fn decompress(input: &str) -> Result<String, DecompressError> {\n    inflate_bounded(input, MAX_READ_PLAINTEXT_BYTES as u64)\n}"));
+        assert!(src.contains("pub fn compress(input: &str) -> Result<String, CompressError> {\n    compress_bounded(input, MAX_WRITE_PLAINTEXT_BYTES)\n}"));
     }
 
     /// The ISIZE hint sizes a normal text exactly (one allocation, no growth),
@@ -666,30 +673,27 @@ mod tests {
 
     // ---- Every note LockNote writes, LockNote reads; no silent failure ----
 
-    /// The largest attachments the settings allow (4 x 50 MiB under the
-    /// 200 MiB total), serialized as the save does, fit the read cap.
+    /// The attachments the settings allow at most (50 MiB per file, 200 MiB
+    /// in all) are about 267 MiB once in base64, over the write cap: the
+    /// attachment that would cross it is refused when added (an attachment
+    /// accepted can still be saved), never written then unreadable.
     #[test]
-    fn r2_max_settings_attachments_fit_the_read_cap() {
+    fn r3_attachments_the_settings_allow_stop_at_the_write_cap() {
         let mut settings = crate::settings::Settings::default();
         settings.max_attachment_size_mb = 50;
         settings.max_total_attachments_mb = 200;
         let file = u64::from(settings.max_attachment_size_mb) * 1024 * 1024;
         let total = u64::from(settings.max_total_attachments_mb) * 1024 * 1024;
-        let mut atts: Vec<crate::features::attachments::Attachment> = Vec::new();
-        for i in 0..4 {
-            crate::features::attachments::check_limits(&atts, file, file, total).expect("accepted by the settings");
-            atts.push(crate::features::attachments::Attachment::new(&format!("f{i}.bin"), vec![0x5a; file as usize]));
+        let mut sizes: Vec<u64> = Vec::new();
+        for _ in 0..3 {
+            crate::features::attachments::check_sizes(&sizes, file, file, total).expect("accepted: the note can still be saved");
+            sizes.push(file);
         }
-        let tabs = vec![crate::features::tabs::NoteTab::with_content(crate::features::payload::DEFAULT_TAB_NAME, "note", None)];
-        let text = crate::features::payload::compose(&tabs, &[], &[], &atts, &Default::default());
-        drop(atts);
-        let serialized = settings.serialize(&text);
-        drop(text);
-        assert!(
-            serialized.len() as u64 <= MAX_DECOMPRESSED_SIZE,
-            "a note the settings allow ({} bytes) is over the read cap ({})",
-            serialized.len(),
-            MAX_DECOMPRESSED_SIZE
+        let encoded = 4 * crate::features::attachments::encoded_len(file);
+        assert!(encoded > MAX_WRITE_PLAINTEXT_BYTES as u64);
+        assert_eq!(
+            crate::features::attachments::check_sizes(&sizes, file, file, total),
+            Err(crate::features::attachments::AttachmentError::NoteTooLarge { encoded, max: MAX_WRITE_PLAINTEXT_BYTES as u64 })
         );
     }
 
@@ -737,21 +741,86 @@ mod tests {
         assert_eq!(super::decompress(&lngz(&two)).as_deref(), Ok("one"));
     }
 
-    /// The write cap is the read cap: over it nothing is compressed (so
-    /// nothing is written), at it the text compresses and reads back.
+    /// A bounded cap, small: over it nothing is compressed (so nothing is
+    /// written), at it the text compresses and reads back.
     #[test]
-    fn r2_write_cap_equals_read_cap() {
+    fn r2_write_cap_at_the_byte() {
         let text = "0123456789\u{e9}";
         let n = text.len();
         assert_eq!(compress_bounded(text, n - 1), Err(CompressError::TooLarge { size: n, limit: n - 1 }));
         let at_cap = compress_bounded(text, n).unwrap();
         assert_eq!(inflate_bounded(&at_cap, n as u64).unwrap(), text);
-        // The production pair shares one constant.
+    }
+
+    // ---- Two caps: read 512 MiB, write 256 MiB (readable by older builds) ----
+
+    /// The read cap of LockNote 2.0.0 to 2.2.0 (`MAX_DECOMPRESSED_SIZE` in
+    /// src/features/compression/mod.rs) and of LockNote Pro 1.2.24 to 1.2.27
+    /// (src/pro/compression/mod.rs): `take(cap + 1)`, then a text refused
+    /// when `len > cap`, so a text of exactly `cap` bytes is read. Older Pro
+    /// builds (before 2026-04-22) had no cap. `inflate_bounded` applies the
+    /// same comparison, so it stands for those builds below.
+    const OLDER_BUILDS_READ_CAP: u64 = 256 * 1024 * 1024;
+
+    /// A gzip stream of `len` bytes of `b'a'`, written by chunks: the text
+    /// itself is never held in memory.
+    fn lngz_of_a(len: usize) -> String {
+        let mut e = GzEncoder::new(Vec::new(), Compression::default());
+        let chunk = vec![b'a'; 1024 * 1024];
+        let mut left = len;
+        while left > 0 {
+            let n = left.min(chunk.len());
+            e.write_all(&chunk[..n]).unwrap();
+            left -= n;
+        }
+        format!("{}{}", PREFIX, base64::engine::general_purpose::STANDARD.encode(e.finish().unwrap()))
+    }
+
+    /// The caps to the byte: the write cap is the read cap of older builds,
+    /// the read cap is twice that.
+    #[test]
+    fn r3_caps_to_the_byte() {
+        assert_eq!(MAX_WRITE_PLAINTEXT_BYTES, 268_435_456);
+        assert_eq!(MAX_WRITE_PLAINTEXT_BYTES as u64, OLDER_BUILDS_READ_CAP, "a note written must read back in 2.2.0 and 1.2.24");
+        assert_eq!(MAX_READ_PLAINTEXT_BYTES, 536_870_912);
+        // The production functions use each its own cap.
         let src = crate::read_source("src/features/compression/mod.rs");
-        assert!(src.contains("    compress_bounded(input, MAX_PLAINTEXT_BYTES)\n"));
-        assert!(src.contains("    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)\n"));
+        assert!(src.contains("pub fn compress(input: &str) -> Result<String, CompressError> {\n    compress_bounded(input, MAX_WRITE_PLAINTEXT_BYTES)\n}"));
+        assert!(src.contains("pub fn decompress(input: &str) -> Result<String, DecompressError> {\n    inflate_bounded(input, MAX_READ_PLAINTEXT_BYTES as u64)\n}"));
         let code = src.split("#[cfg(test)]").next().unwrap();
-        assert_eq!(code.matches("1024 * 1024").count(), 1, "a second cap");
+        assert_eq!(code.matches("1024 * 1024").count(), 2, "a third cap");
+    }
+
+    /// `compress` refuses one byte over the write cap, before compressing
+    /// anything (so nothing can be written), and accepts a text of exactly
+    /// the write cap, which LockNote and the older builds both read back.
+    #[test]
+    fn r3_write_refused_one_byte_over_256_mib() {
+        let cap = MAX_WRITE_PLAINTEXT_BYTES;
+        let mut text = "a".repeat(cap + 1);
+        assert_eq!(super::compress(&text), Err(CompressError::TooLarge { size: cap + 1, limit: cap }));
+        text.pop();
+        let at_cap = super::compress(&text).expect("exactly at the write cap");
+        drop(text);
+        let read_by_older = inflate_bounded(&at_cap, OLDER_BUILDS_READ_CAP).expect("read back by 2.2.0 and 1.2.24");
+        assert_eq!(read_by_older.len(), cap);
+        drop(read_by_older);
+        assert_eq!(super::decompress(&at_cap).expect("read back by this build").len(), cap);
+    }
+
+    /// `decompress` reads every note up to 512 MiB, beyond what this build
+    /// writes (notes written before the write cap), and refuses one byte
+    /// more. One test, so the two large texts are not held at once.
+    #[test]
+    fn r3_read_accepted_up_to_512_mib() {
+        let cap = MAX_READ_PLAINTEXT_BYTES;
+        let over_write_cap = lngz_of_a(MAX_WRITE_PLAINTEXT_BYTES + 1);
+        assert_eq!(super::decompress(&over_write_cap).expect("over the write cap, still read").len(), MAX_WRITE_PLAINTEXT_BYTES + 1);
+        drop(over_write_cap);
+        let at_cap = lngz_of_a(cap);
+        assert_eq!(super::decompress(&at_cap).expect("exactly at the read cap").len(), cap);
+        drop(at_cap);
+        assert_eq!(super::decompress(&lngz_of_a(cap + 1)), Err(DecompressError::TooLarge { limit: cap as u64 }));
     }
 
     #[test]

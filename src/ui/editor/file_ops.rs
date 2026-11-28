@@ -23,11 +23,12 @@ impl SaveFailure {
 }
 
 /// The compression step of `save_note`: the compressed text, wiped on drop,
-/// or the failure shown to the user. A plaintext over the cap that
-/// `decompress` reads back is refused here, before anything is encrypted
-/// or written (up to 2.2.0 it was written, then opened empty).
+/// or the failure shown to the user. A plaintext over the write cap
+/// (256 MiB, the read cap of LockNote 2.2.0 and older, so the note still
+/// opens there) is refused here, before anything is encrypted or written
+/// (up to 2.2.0 a note over their read cap was written, then opened empty).
 pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {
-    compress_for_save_bounded(combined, crate::features::compression::MAX_PLAINTEXT_BYTES)
+    compress_for_save_bounded(combined, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES)
 }
 
 /// `compress_for_save` with the cap as a parameter (tests use a small one).

@@ -328,18 +328,37 @@ moment : rechargez-les si vous gardez LockNote ouvert.
 
 **Note très volumineuse.** L'ensemble enregistré (paramètres, onglets,
 coffre, prompts et pièces jointes, ces dernières grossissant d'environ un
-tiers une fois encodées) est limité à 512 Mio. Au-delà, l'enregistrement est
-refusé : « La note est trop volumineuse pour être enregistrée : … Retirez des
-pièces jointes ou du texte, puis enregistrez à nouveau. » Rien n'est écrit et
-vos modifications restent dans la fenêtre. Si LockNote ne peut pas lire des
-notes enregistrées (plus grosses que ce qu'il sait ouvrir, données
-endommagées ou mémoire insuffisante), il le dit (« LockNote ne peut pas
-ouvrir vos notes. Rien n'a été modifié. », ou au démarrage « LockNote ne peut
-pas ouvrir vos notes en sécurité ») et n'ouvre rien : une note vide n'est
-jamais affichée à leur place, rien ne peut donc être enregistré par-dessus.
-Il en va de même pour Importer depuis un autre LockNote et pour un fichier de
-sauvegarde. LockNote 2.2.0 et les versions antérieures ouvrent au plus
-256 Mio : ils ne peuvent pas ouvrir une note plus grosse.
+tiers une fois encodées) a deux limites :
+
+- **Écriture : 256 Mio.** Au-delà, l'enregistrement est refusé : « La note
+  est trop volumineuse pour être enregistrée : … Rien n'a été écrit.
+  Retirez des pièces jointes ou du texte, puis enregistrez à nouveau. » Rien
+  n'est écrit, pas même en partie, et vos modifications restent dans la
+  fenêtre. Si la note se verrouille avec cet enregistrement refusé, elle se
+  verrouille comme après tout échec d'enregistrement et réessaie. 256 Mio,
+  c'est ce que LockNote 2.0.0 à 2.2.0 et 1.2.24 à 1.2.27 savent ouvrir :
+  une note enregistrée par cette version s'ouvre encore si vous revenez à
+  l'une d'elles.
+- **Lecture : 512 Mio.** Toute note déjà écrite s'ouvre, même une note
+  qu'une ancienne version a enregistrée au-delà de 256 Mio (elles ne
+  limitaient pas l'enregistrement). Pour l'enregistrer avec cette version,
+  ramenez-la d'abord sous 256 Mio.
+
+Une pièce jointe qui porterait les pièces jointes au-delà de 256 Mio une
+fois encodées (environ 192 Mio de fichiers) est refusée à l'ajout : « Ce
+fichier ne peut pas être joint : … Rien n'a été ajouté. Retirez d'abord
+d'autres pièces jointes. » Le réglage de 200 Mo pour l'ensemble des pièces
+jointes ne peut donc pas être atteint en entier. Une pièce jointe acceptée
+peut encore rendre la note trop grosse à enregistrer s'il y a beaucoup de
+texte ; l'enregistrement le dit alors.
+
+Si LockNote ne peut pas lire des notes enregistrées (plus grosses que ce
+qu'il sait ouvrir, données endommagées ou mémoire insuffisante), il le dit
+(« LockNote ne peut pas ouvrir vos notes. Rien n'a été modifié. », ou au
+démarrage « LockNote ne peut pas ouvrir vos notes en sécurité ») et n'ouvre
+rien : une note vide n'est jamais affichée à leur place, rien ne peut donc
+être enregistré par-dessus. Il en va de même pour Importer depuis un autre
+LockNote et pour un fichier de sauvegarde.
 
 **Caractère invalide.** Un autre programme peut taper ou coller la moitié
 d'un emoji ou d'un symbole dans l'éditeur. LockNote ne peut pas enregistrer
@@ -1277,9 +1296,12 @@ totale. Boutons : **Ajout.**, **Ouvrir**, **Enreg.**, **Suppr.**
   semblables), LockNote demande d'abord : « Ouvrir la pièce jointe ? ».
 - **Suppr.** : supprime la pièce jointe sélectionnée après confirmation.
 
-**Limites.** 10 Mo par fichier et 50 Mo au total. Un fichier au-delà est
-refusé. Avant Ouvrir, LockNote vérifie le SHA-256 des données ; des données
-abîmées donnent « Pièce jointe corrompue (SHA-256 invalide). »
+**Limites.** 10 Mo par fichier et 50 Mo au total par défaut (réglages :
+jusqu'à 50 Mo par fichier et 200 Mo au total). Un fichier au-delà est
+refusé, de même qu'un fichier qui porterait les pièces jointes au-delà de
+256 Mio une fois encodées (environ 192 Mio de fichiers) : la note ne pourrait
+plus être enregistrée (voir « Note très volumineuse »). Avant Ouvrir,
+LockNote vérifie le SHA-256 des données ; des données abîmées donnent « Pièce jointe corrompue (SHA-256 invalide). »
 
 **Attention.** Ouvrir et Enreg. écrivent le fichier **en clair** à l'endroit
 choisi. Supprimez vous-même cette copie quand vous n'en avez plus besoin.

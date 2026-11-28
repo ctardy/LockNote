@@ -1777,6 +1777,44 @@
         assert!(!m.contains('{'), "{}", m);
     }
 
+    /// The refusal of an attachment that would make the note too large to
+    /// be saved: its own text in every language, with the encoded size and
+    /// the 256 MiB write cap, saying nothing was added.
+    #[test]
+    fn attach_note_too_large_message_is_translated() {
+        use crate::features::attachments::AttachmentError;
+        use crate::features::i18n::Language;
+        let _g = crate::features::i18n::test_support::lang_guard();
+        let e = AttachmentError::NoteTooLarge { encoded: 300 * 1024 * 1024, max: 256 * 1024 * 1024 };
+        let mut seen = Vec::new();
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            crate::features::i18n::set_language(lang);
+            let m = attach_limit_message(&e);
+            assert!(m.contains("300.0") && m.contains("256.0"), "{:?}: {}", lang, m);
+            assert!(!m.contains('{'), "{:?}: {}", lang, m);
+            seen.push(m);
+        }
+        crate::features::i18n::set_language(Language::English);
+        assert!(seen[0].contains("Nothing was added"), "{}", seen[0]);
+        assert!(seen[1].contains("Rien n'a \u{00e9}t\u{00e9} ajout\u{00e9}"), "{}", seen[1]);
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 4, "a language left in English");
+    }
+
+    /// The attach flow checks the write cap before reading the file: the
+    /// limits come from `check_limits`, which delegates to `check_sizes`
+    /// with the compression write cap.
+    #[test]
+    fn attach_checks_the_write_cap() {
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/features/attachments/mod.rs"));
+        assert!(src.contains("    check_sizes_bounded(existing, new_size, max_file_size, max_total_size, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES as u64)\n"));
+        assert!(src.contains("    check_sizes(&sizes, new_size, max_file_size, max_total_size)\n"));
+        let attach = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/attach_ops.rs"));
+        let limits = attach.find("check_limits(&attachments, file_size, max_file, max_total)").expect("limits checked");
+        assert!(limits < attach.find("std::fs::read(path)").expect("file read"), "the file is read before the limits");
+    }
+
     // ── line-number gutter shown or hidden (issue #26) ──
 
     #[test]
@@ -2079,11 +2117,25 @@
         assert!(matches!(over, Err(file_ops::SaveFailure::Failed(_))));
         let at = file_ops::compress_for_save_bounded("abcde", 5).expect("at the cap");
         assert_eq!(crate::features::compression::decompress(&at).unwrap(), "abcde");
-        // The production step is this one with the shared cap.
+        // The production step is this one with the write cap.
         let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/file_ops.rs"));
         assert!(src.contains(
-            "pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {\n    compress_for_save_bounded(combined, crate::features::compression::MAX_PLAINTEXT_BYTES)\n}"
+            "pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {\n    compress_for_save_bounded(combined, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES)\n}"
         ));
+    }
+
+    /// The save's own step with the production cap: one byte over 256 MiB
+    /// is refused (Failed, with the size and the 256 MiB limit), so the
+    /// note stays readable by LockNote 2.2.0 and 1.2.24 (read cap 256 MiB).
+    #[test]
+    fn the_save_refuses_one_byte_over_256_mib() {
+        let cap = crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES;
+        assert_eq!(cap, 256 * 1024 * 1024);
+        let text = "a".repeat(cap + 1);
+        let refused = file_ops::compress_for_save(&text);
+        drop(text);
+        let Err(file_ops::SaveFailure::Failed(msg)) = refused else { panic!("not refused") };
+        assert!(msg.contains("257") && msg.contains("256"), "{msg}");
     }
 
     /// Nothing is written, nothing is marked clean when the compression

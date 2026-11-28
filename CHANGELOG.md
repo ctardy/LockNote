@@ -192,15 +192,24 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   the save: a note with large attachments (the settings allow 200 MB, about
   270 MiB once encoded) was saved, then opened as an empty note with default
   settings (without the two-factor check), and the next save wrote over the
-  real one; a damaged compressed text was shown as the note itself. The save
-  and the decompression now share one cap of 512 MiB: a save over it is
-  refused with a message ("The note is too large to be saved", nothing
-  written, the changes stay in the window), and a note that cannot be read
-  (over the cap, damaged, or not enough memory) is refused at startup, at
-  unlock, at Import from another LockNote and in a backup file, with a
-  message and an ERROR log, nothing opened and nothing written. Data saved
-  without compression (up to 1.2.1) still opens. The file format is
-  unchanged; LockNote 2.2.0 and older still cannot open a note over 256 MiB.
+  real one; a damaged compressed text was shown as the note itself. Two
+  limits now apply to everything saved together (settings, tabs, vault,
+  prompts, attachments once encoded). Read: 512 MiB, so every note written
+  so far opens, including one an older version wrote over 256 MiB. Write:
+  256 MiB (268,435,456 bytes, the read limit of LockNote 2.0.0 to 2.2.0 and
+  1.2.24 to 1.2.27), so a note saved by this version still opens in those
+  versions: going back to an older version stays possible. A save over
+  256 MiB is refused with a message ("The note is too large to be saved",
+  nothing written, not even in part, the changes stay
+  in the window; a lock with that save refused shows the curtain and tries
+  again, as for any failed save). Adding an attachment that would take the
+  attachments over 256 MiB once encoded (about 192 MiB of files) is refused
+  with a message, nothing added: the 200 MB setting cannot be reached in
+  full. A note that cannot be read (over 512 MiB, damaged, or not enough
+  memory) is refused at startup, at unlock, at Import from another LockNote
+  and in a backup file, with a message and an ERROR log, nothing opened and
+  nothing written. Data saved without compression (up to 1.2.1) still
+  opens. The file format is unchanged.
 
 ## [2.2.0] - 2026-11-28
 

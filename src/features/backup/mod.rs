@@ -57,10 +57,9 @@ pub const FORMAT: u16 = 1;
 pub const FILE_EXTENSION: &str = "lnbak";
 /// Upper bound accepted by the import dialog before reading the file.
 pub const MAX_FILE_SIZE: u64 = 512 * 1024 * 1024;
-/// Largest JSON body written. Below `compression::MAX_PLAINTEXT_BYTES` (the
-/// cap shared by `compress` and `decompress`), so every backup written reads
-/// back; up to 2.2.0 the read cap was 256 MiB, and older builds still read
-/// these files.
+/// Largest JSON body written. Below `compression::MAX_WRITE_PLAINTEXT_BYTES`
+/// (256 MiB, the cap of `compress`, itself the read cap of LockNote 2.0.0
+/// to 2.2.0), so every backup written reads back, here and in those builds.
 pub const MAX_JSON_BYTES: usize = 200 * 1024 * 1024;
 /// Ceilings on the Argon2id cost read from the (unauthenticated) header of a
 /// file picked by the user, checked before any key derivation. About 8x the
@@ -1090,6 +1089,9 @@ mod tests {
     fn oversized_body_is_refused_at_export() {
         assert_eq!(check_json_size(MAX_JSON_BYTES), Ok(()));
         assert_eq!(check_json_size(MAX_JSON_BYTES + 1), Err(BackupError::TooLarge));
+        // Every body accepted fits the write cap of the compression (the read
+        // cap of LockNote 2.0.0 to 2.2.0): a backup written always reads back.
+        assert!(MAX_JSON_BYTES <= crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES);
     }
 
     #[test]

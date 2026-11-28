@@ -128,6 +128,7 @@ impl EditorForm {
             crate::features::attachments::check_limits(&attachments, file_size, max_file, max_total)
         };
         if let Err(e) = limits {
+            eprintln!("WARN attach: refused reason={} size={} detail=\"{}\"", e.reason(), file_size, e);
             self.inform(&t("attach.limit.title"), &attach_limit_message(&e));
             return;
         }

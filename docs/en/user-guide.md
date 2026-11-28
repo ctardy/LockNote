@@ -295,16 +295,32 @@ removed at that point; load them again if you keep LockNote open.
 
 **Very large note.** Everything saved together (settings, tabs, vault,
 prompts and attachments, the attachments growing by about a third once
-encoded) is limited to 512 MiB. Over that, the save is refused: "The note is
-too large to be saved: ... Remove attachments or text, then save again."
-Nothing is written and your changes stay in the window. If LockNote cannot
-read saved notes (larger than it can open, damaged data, or not enough
-memory), it says so ("LockNote cannot open your notes. Nothing was
-changed.", or at startup "LockNote cannot open your notes safely") and opens
-nothing: an empty note is never shown in their place, so nothing can be
-saved over them. The same applies to Import from another LockNote and to a
-backup file. LockNote 2.2.0 and older open at most 256 MiB: they cannot open
-a note larger than that.
+encoded) has two limits:
+
+- **Writing: 256 MiB.** Over that, the save is refused: "The note is too
+  large to be saved: ... Nothing was written. Remove attachments or text,
+  then save again." Nothing is written, not even in part, and your changes
+  stay in the window. If the note locks with that save refused, it locks as
+  after any failed save and tries again. 256 MiB is what LockNote 2.0.0 to
+  2.2.0 and 1.2.24 to 1.2.27 can open: a note saved by this version still
+  opens if you go back to one of them.
+- **Reading: 512 MiB.** Every note written so far opens, even one an older
+  version saved over 256 MiB (they did not limit the save). To save it with
+  this version, first make it smaller than 256 MiB.
+
+An attachment that would take the attachments over 256 MiB once encoded
+(about 192 MiB of files) is refused when you add it: "This file cannot be
+attached: ... Nothing was added. Remove other attachments first." So the
+200 MB setting for all attachments cannot be reached in full. An accepted
+attachment can still leave the note too large to save with a lot of text;
+the save then says so.
+
+If LockNote cannot read saved notes (larger than it can open, damaged data,
+or not enough memory), it says so ("LockNote cannot open your notes.
+Nothing was changed.", or at startup "LockNote cannot open your notes
+safely") and opens nothing: an empty note is never shown in their place, so
+nothing can be saved over them. The same applies to Import from another
+LockNote and to a backup file.
 
 **Invalid character.** Another program can type or paste half of an emoji
 or symbol into the editor. LockNote cannot store such a character. A save,
@@ -1148,9 +1164,12 @@ Buttons: **Add**, **Open**, **Save**, **Del**.
   first: "Open attachment?".
 - **Del**: deletes the selected attachment after confirmation.
 
-**Limits.** 10 MB per file and 50 MB in total. A file over the limit is
-refused. Before Open, LockNote checks the SHA-256 of the stored data; damaged
-data gives "Attachment data is corrupted (SHA-256 mismatch)."
+**Limits.** 10 MB per file and 50 MB in total by default (settings: up to
+50 MB per file and 200 MB in total). A file over the limit is refused, and
+so is a file that would take the attachments over 256 MiB once encoded
+(about 192 MiB of files): the note could no longer be saved (see "Very
+large note"). Before Open, LockNote checks the SHA-256 of the stored data;
+damaged data gives "Attachment data is corrupted (SHA-256 mismatch)."
 
 **Warning.** Open and Save write the file **unencrypted** where you chose.
 Delete that copy yourself when you no longer need it.

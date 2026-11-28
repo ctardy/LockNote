@@ -339,6 +339,13 @@ pub fn combine(data: &str, attachments: &[Attachment]) -> String {
     format!("{}\n{}", data, attach_block)
 }
 
+/// Size of an attachment once in base64 in the note (`write_block`): 4
+/// characters per started group of 3 bytes. Its header and line breaks come
+/// on top, so the attachments take at least the sum of these in the note.
+pub fn encoded_len(size: u64) -> u64 {
+    size.div_ceil(3).saturating_mul(4)
+}
+
 /// Check if a file can be added within size limits.
 pub fn check_limits(
     existing: &[Attachment],
@@ -346,18 +353,35 @@ pub fn check_limits(
     max_file_size: u64,
     max_total_size: u64,
 ) -> Result<(), AttachmentError> {
+    let sizes: Vec<u64> = existing.iter().map(|a| a.size()).collect();
+    check_sizes(&sizes, new_size, max_file_size, max_total_size)
+}
+
+/// `check_limits` on the sizes of the attachments already there. Besides
+/// the per-file and total limits of the settings, refuses the attachment
+/// that would take the attachments, once encoded, over the write cap of the
+/// compression (`MAX_WRITE_PLAINTEXT_BYTES`): the note could not be saved.
+/// An attachment accepted can still make a save refused if the text, the
+/// vault and the rest take the note over the cap; the save then says so.
+pub fn check_sizes(existing: &[u64], new_size: u64, max_file_size: u64, max_total_size: u64) -> Result<(), AttachmentError> {
+    check_sizes_bounded(existing, new_size, max_file_size, max_total_size, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES as u64)
+}
+
+/// `check_sizes` with the write cap as a parameter (tests use a small one).
+fn check_sizes_bounded(existing: &[u64], new_size: u64, max_file_size: u64, max_total_size: u64, write_cap: u64) -> Result<(), AttachmentError> {
     if new_size > max_file_size {
         return Err(AttachmentError::FileTooLarge {
             size: new_size,
             max: max_file_size,
         });
     }
-    let current_total = total_size(existing);
-    if current_total + new_size > max_total_size {
-        return Err(AttachmentError::TotalTooLarge {
-            total: current_total + new_size,
-            max: max_total_size,
-        });
+    let total = existing.iter().fold(new_size, |acc, s| acc.saturating_add(*s));
+    if total > max_total_size {
+        return Err(AttachmentError::TotalTooLarge { total, max: max_total_size });
+    }
+    let encoded = existing.iter().fold(encoded_len(new_size), |acc, s| acc.saturating_add(encoded_len(*s)));
+    if encoded > write_cap {
+        return Err(AttachmentError::NoteTooLarge { encoded, max: write_cap });
     }
     Ok(())
 }
@@ -367,6 +391,20 @@ pub fn check_limits(
 pub enum AttachmentError {
     FileTooLarge { size: u64, max: u64 },
     TotalTooLarge { total: u64, max: u64 },
+    /// The attachments, once in base64 (`encoded` bytes), would take the
+    /// note over the write cap (`max`): it could not be saved.
+    NoteTooLarge { encoded: u64, max: u64 },
+}
+
+impl AttachmentError {
+    /// Short name for the logs (`reason=`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            AttachmentError::FileTooLarge { .. } => "file_too_large",
+            AttachmentError::TotalTooLarge { .. } => "total_too_large",
+            AttachmentError::NoteTooLarge { .. } => "note_too_large",
+        }
+    }
 }
 
 impl std::fmt::Display for AttachmentError {
@@ -377,6 +415,9 @@ impl std::fmt::Display for AttachmentError {
             }
             AttachmentError::TotalTooLarge { total, max } => {
                 write!(f, "Total attachments too large: {} (max {})", format_size(*total), format_size(*max))
+            }
+            AttachmentError::NoteTooLarge { encoded, max } => {
+                write!(f, "Attachments too large to be saved: {} once encoded (max {})", format_size(*encoded), format_size(*max))
             }
         }
     }
@@ -532,6 +573,36 @@ mod tests {
         let existing = vec![Attachment::new("big.bin", vec![0; DEFAULT_MAX_TOTAL_SIZE as usize - 100])];
         let result = check_limits(&existing, 200, DEFAULT_MAX_FILE_SIZE, DEFAULT_MAX_TOTAL_SIZE);
         assert!(matches!(result, Err(AttachmentError::TotalTooLarge { .. })));
+    }
+
+    /// The base64 size of an attachment, as `write_block` encodes it (lines
+    /// and headers come on top): 4 characters per started group of 3 bytes.
+    #[test]
+    fn encoded_len_is_the_padded_base64_size() {
+        for n in [0usize, 1, 2, 3, 4, 5, 6, 100, 1000, 65537] {
+            assert_eq!(encoded_len(n as u64), BASE64.encode(vec![7u8; n]).len() as u64, "{n}");
+        }
+        // The block written holds at least that many bytes per attachment.
+        let att = Attachment::new("a.bin", vec![1u8; 1000]);
+        let mut out = WipingString::new();
+        write_block(&mut out, std::slice::from_ref(&att));
+        assert!(out.len() as u64 > encoded_len(1000));
+    }
+
+    /// An attachment is refused when the attachments, once encoded, would
+    /// exceed the write cap (the note could not be saved), to the byte; the
+    /// per-file and total limits are checked first, as before.
+    #[test]
+    fn check_sizes_refuses_what_could_not_be_saved() {
+        // 3 + 3 bytes encode to 4 + 4 characters.
+        assert_eq!(check_sizes_bounded(&[3], 3, 100, 100, 8), Ok(()));
+        assert_eq!(check_sizes_bounded(&[3], 4, 100, 100, 11), Err(AttachmentError::NoteTooLarge { encoded: 12, max: 11 }));
+        assert_eq!(check_sizes_bounded(&[3], 4, 100, 100, 12), Ok(()));
+        assert!(matches!(check_sizes_bounded(&[], 101, 100, 1000, 1), Err(AttachmentError::FileTooLarge { .. })));
+        assert!(matches!(check_sizes_bounded(&[60], 50, 100, 100, 1), Err(AttachmentError::TotalTooLarge { .. })));
+        // check_limits is check_sizes on the sizes of the attachments.
+        let existing = vec![Attachment::new("a", vec![0; 30])];
+        assert_eq!(check_limits(&existing, 30, 100, 100), check_sizes(&[30], 30, 100, 100));
     }
 
     #[test]

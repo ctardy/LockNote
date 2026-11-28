@@ -1031,6 +1031,7 @@ fn build_en() -> Dict {
     m.insert("attach.limit.title", "Attachment");
     m.insert("attach.error.toolarge", "File too large: {size} (max {max})");
     m.insert("attach.error.totaltoolarge", "Total attachments too large: {size} (max {max})");
+    m.insert("attach.error.notetoolarge", "This file cannot be attached: the attachments would take {size} once encoded in the note, over the {max} a note can hold to be saved. Nothing was added. Remove other attachments first.");
     m.insert("status.word", "{n} word");
     m.insert("status.words", "{n} words");
     m.insert("status.char", "{n} character");
@@ -1910,6 +1911,7 @@ fn build_fr() -> Dict {
     m.insert("attach.limit.title", "Pi\u{00e8}ce jointe");
     m.insert("attach.error.toolarge", "Fichier trop volumineux : {size} (max. {max})");
     m.insert("attach.error.totaltoolarge", "Pi\u{00e8}ces jointes trop volumineuses au total : {size} (max. {max})");
+    m.insert("attach.error.notetoolarge", "Ce fichier ne peut pas \u{00ea}tre joint : les pi\u{00e8}ces jointes occuperaient {size} une fois encod\u{00e9}es dans la note, au-del\u{00e0} des {max} qu'une note peut contenir pour \u{00ea}tre enregistr\u{00e9}e. Rien n'a \u{00e9}t\u{00e9} ajout\u{00e9}. Retirez d'abord d'autres pi\u{00e8}ces jointes.");
     m.insert("status.word", "{n} mot");
     m.insert("status.words", "{n} mots");
     m.insert("status.char", "{n} caract\u{00e8}re");
@@ -2788,6 +2790,7 @@ fn build_es() -> Dict {
     m.insert("attach.limit.title", "Archivo adjunto");
     m.insert("attach.error.toolarge", "Archivo demasiado grande: {size} (m\u{00e1}x. {max})");
     m.insert("attach.error.totaltoolarge", "Total de adjuntos demasiado grande: {size} (m\u{00e1}x. {max})");
+    m.insert("attach.error.notetoolarge", "Este archivo no se puede adjuntar: los adjuntos ocupar\u{00ed}an {size} una vez codificados en la nota, m\u{00e1}s de los {max} que una nota puede contener para guardarse. No se ha a\u{00f1}adido nada. Elimine antes otros adjuntos.");
     m.insert("status.word", "{n} palabra");
     m.insert("status.words", "{n} palabras");
     m.insert("status.char", "{n} car\u{00e1}cter");
@@ -3666,6 +3669,7 @@ fn build_de() -> Dict {
     m.insert("attach.limit.title", "Anhang");
     m.insert("attach.error.toolarge", "Datei zu gro\u{00df}: {size} (max. {max})");
     m.insert("attach.error.totaltoolarge", "Anh\u{00e4}nge insgesamt zu gro\u{00df}: {size} (max. {max})");
+    m.insert("attach.error.notetoolarge", "Diese Datei kann nicht angeh\u{00e4}ngt werden: Die Anh\u{00e4}nge w\u{00fc}rden in der Notiz kodiert {size} belegen, mehr als die {max}, die eine Notiz zum Speichern enthalten darf. Es wurde nichts hinzugef\u{00fc}gt. Entfernen Sie zuerst andere Anh\u{00e4}nge.");
     m.insert("status.word", "{n} Wort");
     m.insert("status.words", "{n} W\u{00f6}rter");
     m.insert("status.char", "{n} Zeichen");

@@ -1018,6 +1018,9 @@ pub(super) fn attach_limit_message(e: &crate::features::attachments::AttachmentE
         AttachmentError::TotalTooLarge { total, max } => crate::features::i18n::get("attach.error.totaltoolarge")
             .replace("{size}", &format_size(*total))
             .replace("{max}", &format_size(*max)),
+        AttachmentError::NoteTooLarge { encoded, max } => crate::features::i18n::get("attach.error.notetoolarge")
+            .replace("{size}", &format_size(*encoded))
+            .replace("{max}", &format_size(*max)),
     }
 }
 
