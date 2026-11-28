@@ -207,7 +207,8 @@ impl PreferencesDialog {
     pub fn show(current: &Settings) -> Option<PreferencesChanges> {
         // Window height from the rows:
         // Appearance: theme, font family, font size, language
-        // Behavior: on close, save key, auto-save, global hotkey
+        // Behavior: on close, save key, auto-save, global hotkey; checkboxes:
+        // minimize to tray, hide from screen capture
         let row_count: i32 = 8;
         let checkbox_count: i32 = 2; // minimize_to_tray, exclude_from_capture
         let section_count: i32 = 2; // Appearance, Behavior
@@ -600,5 +601,24 @@ impl PreferencesDialog {
 
         let out = result.borrow_mut().take();
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The option goes from the box to the changes: the box starts from the
+    /// current setting, and OK reads its state into `exclude_from_capture`.
+    #[test]
+    fn the_capture_box_reads_and_returns_the_setting() {
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("dialogs").join("preferences_dialog.rs"));
+        let start = src.find("let mut chk_capture = Default::default();").expect("capture box");
+        let build = &src[start..start + src[start..].find(".build(&mut chk_capture)").expect("capture box built")];
+        assert!(build.contains(".check_state(if current.exclude_from_capture {"), "{}", build);
+        let ok = src.find("if handle == btn_ok.handle {").expect("OK handler");
+        let handler = &src[ok..ok + src[ok..].find("nwg::stop_thread_dispatch();").expect("OK end")];
+        // Split: this test's own text must not match.
+        let read = ["let capture = chk_capture", ".check_state() == nwg::CheckBoxState::Checked;"].concat();
+        assert!(handler.contains(&read), "{}", handler);
+        assert!(handler.contains("exclude_from_capture: capture,"), "{}", handler);
     }
 }

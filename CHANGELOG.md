@@ -72,6 +72,7 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   saved with the note and carried by a full backup. The startup unlock window
   is not hidden (the setting is inside the encrypted note). Needs Windows 10
   version 2004 or later: a refusal is logged and told once per session.
+  Going back to 2.2.0 opens the note but drops the option at its next save.
 
 ## [2.2.0] - 2026-11-28
 

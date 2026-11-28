@@ -47,6 +47,24 @@ pub(crate) fn covers(style: u32, parent: isize, desktop: isize) -> bool {
     style & WS_CHILD == 0 && parent == desktop
 }
 
+/// The result of a call that asked for `asked` when Windows now reports
+/// `got`: anything else than what was asked is a failure (before Windows 10
+/// version 2004, WDA_EXCLUDEFROMCAPTURE is taken as WDA_MONITOR).
+pub(crate) fn outcome(asked: u32, got: u32) -> Result<(), String> {
+    if got != asked {
+        return Err(format!("display affinity {:#x} asked, {:#x} in force (not supported by this Windows)", asked, got));
+    }
+    Ok(())
+}
+
+/// Whether `set_enabled` walks the existing windows: always when on; off,
+/// only once the option was turned on in this session (before, no window
+/// has an affinity, and a refusal of WDA_NONE by some system window would
+/// tell a user who never chose the option that hiding failed).
+pub(crate) fn needs_walk(enabled: bool, ever_on: bool) -> bool {
+    enabled || ever_on
+}
+
 /// Whether a failure is told to the user: once per session.
 pub(crate) fn should_tell(failed: bool, already_told: bool) -> bool {
     failed && !already_told
@@ -57,6 +75,9 @@ thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
     /// The installed hook (0: none yet).
     static HOOK: Cell<isize> = const { Cell::new(0) };
+    /// The option was turned on in this session (some window may have the
+    /// affinity, even when the hook could not be installed).
+    static EVER_ON: Cell<bool> = const { Cell::new(false) };
     /// A failure was already told to the user in this session.
     static TOLD: Cell<bool> = const { Cell::new(false) };
 }
@@ -78,10 +99,7 @@ fn apply(hwnd: windows::Win32::Foundation::HWND, affinity: u32) -> Result<(), St
     let mut got = 0u32;
     unsafe { GetWindowDisplayAffinity(hwnd, &mut got) }
         .map_err(|e| format!("GetWindowDisplayAffinity failed: {}", e))?;
-    if got != affinity {
-        return Err(format!("display affinity {:#x} asked, {:#x} in force (not supported by this Windows)", affinity, got));
-    }
-    Ok(())
+    outcome(affinity, got)
 }
 
 /// `apply`, logged: WARN on a failure (with the window class, never its
@@ -166,10 +184,20 @@ fn thread_windows() -> Vec<windows::Win32::Foundation::HWND> {
 
 /// Install the hook (once, when first turned on: off, it is not needed and
 /// costs a call per message) and apply `enabled` to every top-level window
-/// of this thread. `Err` names the first failure (each is logged).
+/// of this thread. Off while the option was never on in this session: no
+/// window has an affinity, nothing is touched (`needs_walk`). `Err` names
+/// the first failure (each is logged).
 pub(crate) fn set_enabled(enabled: bool) -> Result<(), String> {
-    let installed = if enabled { install() } else { Ok(()) };
+    let ever_on = EVER_ON.with(|e| e.get());
     ENABLED.with(|e| e.set(enabled));
+    if !needs_walk(enabled, ever_on) {
+        eprintln!("INFO capture: setting off, never on this session, windows untouched");
+        return Ok(());
+    }
+    if enabled {
+        EVER_ON.with(|e| e.set(true));
+    }
+    let installed = if enabled { install() } else { Ok(()) };
     let affinity = affinity_for(enabled);
     let windows = thread_windows();
     let mut first_err: Option<String> = installed.err();
@@ -230,6 +258,37 @@ mod tests {
         for &(name, style, parent, expected) in rows {
             assert_eq!(covers(style, parent, DESKTOP), expected, "{}", name);
         }
+    }
+
+    #[test]
+    fn an_affinity_read_back_other_than_asked_is_a_failure() {
+        const WDA_MONITOR: u32 = 0x1;
+        assert_eq!(outcome(WDA_EXCLUDEFROMCAPTURE, WDA_EXCLUDEFROMCAPTURE), Ok(()));
+        assert_eq!(outcome(WDA_NONE, WDA_NONE), Ok(()));
+        let err = outcome(WDA_EXCLUDEFROMCAPTURE, WDA_MONITOR).expect_err("WDA_MONITOR in force is a failure");
+        assert!(err.contains("0x11") && err.contains("0x1 "), "{}", err);
+        assert!(outcome(WDA_NONE, WDA_EXCLUDEFROMCAPTURE).is_err(), "still hidden after off");
+    }
+
+    #[test]
+    fn off_walks_the_windows_only_once_the_option_was_on() {
+        assert!(needs_walk(true, false));
+        assert!(needs_walk(true, true));
+        assert!(needs_walk(false, true), "turned off after on: the windows are shown again");
+        assert!(!needs_walk(false, false), "never on: nothing to undo");
+    }
+
+    /// The sequence of a session: the first failure is told, a second one
+    /// is not; a success never is, before or after.
+    #[test]
+    fn failure_to_tell_tells_the_first_failure_of_the_session_only() {
+        TOLD.with(|t| t.set(false));
+        let err: Result<(), String> = Err("refused".into());
+        assert_eq!(failure_to_tell(&Ok(())), None, "a success before any failure");
+        assert_eq!(failure_to_tell(&err), Some("refused".to_string()), "the first failure");
+        assert_eq!(failure_to_tell(&err), None, "a second failure");
+        assert_eq!(failure_to_tell(&Ok(())), None, "a success after");
+        assert!(TOLD.with(|t| t.get()));
     }
 
     #[test]
@@ -376,6 +435,13 @@ mod tests {
         assert!(install.contains("SetWindowsHookExW(WH_CALLWNDPROCRET, Some(hook_proc), None, GetCurrentThreadId())"), "{}", install);
         let apply = body(&own, "fn apply(", "\n}\n");
         assert!(apply.contains("SetWindowDisplayAffinity("), "{}", apply);
+        assert!(apply.contains("outcome(affinity, got)"), "apply decides with outcome
+{}", apply);
+        let set = body(&own, "pub(crate) fn set_enabled(", "
+}
+");
+        assert!(set.contains("if !needs_walk(enabled, ever_on) {"), "set_enabled decides with needs_walk
+{}", set);
 
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for e in std::fs::read_dir(dir).unwrap() {

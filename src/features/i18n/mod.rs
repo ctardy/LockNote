@@ -1262,7 +1262,7 @@ fn build_fr() -> Dict {
     m.insert("settings.pbkdf2", "It\u{00e9}rations PBKDF2 :");
     m.insert("settings.hint", "Indice du mot de passe :");
     m.insert("settings.mintray", "R\u{00e9}duire dans la zone de notification");
-    m.insert("settings.capture_exclusion", "Masquer LockNote des captures et du partage d'\u{00e9}cran");
+    m.insert("settings.capture_exclusion", "Masquer LockNote dans les captures et le partage d'\u{00e9}cran");
     m.insert("capture.failed", "LockNote n'a pas pu masquer ses fen\u{00ea}tres des captures et du partage d'\u{00e9}cran : elles peuvent encore y appara\u{00ee}tre (Windows 10 version 2004 ou plus r\u{00e9}cent est n\u{00e9}cessaire).\n\nD\u{00e9}tails : {detail}");
     m.insert("settings.autolock", "Verrouillage auto :");
     m.insert("settings.autosave", "Sauvegarde auto :");
