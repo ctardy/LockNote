@@ -28,9 +28,9 @@
 // The writer is the vault's. The reader is exact where the vault's is not: a
 // text keeps its leading empty lines and the line breaks ending it.
 //
-// Known limit shared with every block: a line of text that already starts
-// with `\x00` loses that character on reload (the escape prefix is not
-// doubled), see `line_starting_with_nul_loses_it_like_every_block`.
+// A line of text that already starts with `\x00` gets one more, like in
+// every block, so it keeps that character on reload, see
+// `line_starting_with_nul_round_trips_like_every_block`.
 
 use zeroize::{Zeroize, ZeroizeOnDrop};
 

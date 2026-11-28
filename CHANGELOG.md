@@ -174,9 +174,13 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   tab, a prompt or a vault value that starts with a NUL character (pasted,
   or brought in by a backup import or an import from another LockNote) is
   now saved escaped, so it is no longer lost when the note is written and
-  read back. The file stays readable by earlier versions, which read the
-  line correctly. NULs already lost by earlier versions cannot be
-  recovered.
+  read back. Earlier versions read such a line correctly, but a save by
+  them loses the NUL again. NULs already lost by earlier versions cannot
+  be recovered. The 1 MiB bound on a vault value when reading is now
+  measured on the value itself, not on its escaped form in the file, so
+  the extra escaping cannot push a value over it. 2.2.0 measures the
+  escaped form: a vault value close to 1 MiB made mostly of such lines can
+  be lost, with the secrets after it, if the note is opened with 2.2.0.
 
 ## [2.2.0] - 2026-11-28
 

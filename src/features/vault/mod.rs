@@ -216,6 +216,10 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
     let mut history_of: Option<usize> = None;
     // Inside a `[SECRET_PREVIOUS]` block: its text so far.
     let mut previous: Option<WipingString> = None;
+    // Lines of `current_value` starting with `\x00`: unescaping removes one
+    // byte from each, so the value as read is `current_value.len()` minus
+    // this count.
+    let mut escaped_lines = 0usize;
 
     for line in block.split('\n') {
         let trimmed = line.trim_start();
@@ -282,6 +286,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
                     let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
                     secrets.push(SecretEntry::in_category(&name, &value, &current_category));
                     current_value.clear();
+                    escaped_lines = 0;
                 }
 
                 // Parse name and optional category
@@ -312,6 +317,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
             secrets.push(SecretEntry::in_category(&name, &value, &current_category));
             history_of = Some(secrets.len() - 1);
             current_value.clear();
+            escaped_lines = 0;
             current_category.clear();
             continue;
         }
@@ -321,8 +327,19 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
                 current_value.push('\n');
             }
             current_value.push_str(line);
-            if current_value.len() > MAX_SECRET_VALUE {
+            if line.starts_with('\x00') {
+                escaped_lines += 1;
+            }
+            // The ceiling is on the value as read, not on its escaped form:
+            // a value of lines starting with `\x00` takes up to half as much
+            // again on disk (issue 058).
+            if current_value.len() - escaped_lines > MAX_SECRET_VALUE {
                 // Abort this entry and stop parsing further secrets.
+                eprintln!(
+                    "WARN vault: an unterminated secret over {} bytes was dropped kept={}",
+                    MAX_SECRET_VALUE,
+                    secrets.len()
+                );
                 current_name = None;
                 current_value.clear();
                 current_category.clear();
@@ -978,5 +995,66 @@ mod tests {
         let (parsed_secrets, _) = parse(&remaining);
 
         assert!(parsed_secrets.is_empty(), "wrong order must drop vault — proves bug existed");
+    }
+
+    // The value ceiling is on the value as read, not on its escaped form
+    // (refuter of issue 058): a line starting with `\x00` is written with one
+    // more `\x00`, so a value made of such lines grows by up to half on disk.
+    #[test]
+    fn value_of_nul_lines_under_the_limit_keeps_the_vault() {
+        let mut big = "\x00\n".repeat(349_999);
+        big.push_str("\x00x");
+        assert!(big.len() < MAX_SECRET_VALUE);
+        let secrets = vec![SecretEntry::new("big", &big, "General"), SecretEntry::new("after", "keep", "General")];
+        let (parsed, rest) = parse(&serialize(&secrets));
+        assert_eq!(rest, "");
+        let names: Vec<&str> = parsed.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["big", "after"]);
+        assert!(parsed == secrets, "values changed");
+    }
+
+    #[test]
+    fn value_of_nul_lines_at_the_exact_limit_is_read() {
+        let mut big = "\x00\n".repeat(MAX_SECRET_VALUE / 2 - 1);
+        big.push_str("\x00x");
+        assert_eq!(big.len(), MAX_SECRET_VALUE);
+        let secrets = vec![SecretEntry::new("big", &big, "General"), SecretEntry::new("after", "keep", "General")];
+        let (parsed, _) = parse(&serialize(&secrets));
+        let names: Vec<&str> = parsed.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["big", "after"]);
+        assert!(parsed == secrets, "values changed");
+    }
+
+    #[test]
+    fn unterminated_value_over_the_limit_is_still_dropped() {
+        // Plain lines: the defensive bound of a `[SECRET:…]` without its end
+        // is unchanged.
+        let mut input = String::from("[LOCKNOTE_VAULT]\n[SECRET:a]\nkeep\n[/SECRET]\n[SECRET:b]\n");
+        input.push_str(&"y\n".repeat(MAX_SECRET_VALUE / 2 + 1));
+        let (parsed, _) = parse(&input);
+        assert_eq!(parsed, vec![SecretEntry::new("a", "keep", "General")]);
+
+        // Escaped NUL lines: the value as read is over the limit too.
+        let mut input = String::from("[LOCKNOTE_VAULT]\n[SECRET:a]\nkeep\n[/SECRET]\n[SECRET:b]\n");
+        input.push_str(&"\x00\x00\n".repeat(MAX_SECRET_VALUE / 2 + 1));
+        let (parsed, _) = parse(&input);
+        assert_eq!(parsed, vec![SecretEntry::new("a", "keep", "General")]);
+    }
+
+    #[test]
+    fn nul_line_count_restarts_with_each_secret() {
+        // A secret of escaped lines, then an unterminated plain one just over
+        // the limit: the count of the first must not shrink the second.
+        let mut first = "\x00\n".repeat(1000);
+        first.push('\x00');
+        let mut input = serialize(&[SecretEntry::new("a", &first, "General")]);
+        input.truncate(input.rfind("[/LOCKNOTE_VAULT]").unwrap());
+        input.push_str("[SECRET:b]\n");
+        input.push_str(&"y".repeat(MAX_SECRET_VALUE + 1));
+        input.push('\n');
+        let (parsed, _) = parse(&input);
+        let names: Vec<&str> = parsed.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a"]);
+        assert!(parsed[0].value == first, "first value changed");
     }
 }
