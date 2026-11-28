@@ -1780,7 +1780,7 @@ exclude_from_capture={v}
             "let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));"
         ));
         assert!(body.contains(
-            "crate::settings::Settings::parse(&decrypted_text);\n                    let mut note_text = zeroize::Zeroizing::new(note_text);"
+            "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());\n                    let mut note_text = zeroize::Zeroizing::new(note_text);"
         ));
         assert!(body.contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);"));
         assert!(in_order(&body, "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);", "return; // TOTP verification failed"));
@@ -1797,13 +1797,13 @@ exclude_from_capture={v}
             "Some((password, opened)) => {",
             "let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));"
         ));
-        assert!(disk.contains("crate::settings::Settings::parse(&decrypted_text);\n                let note_text = Zeroizing::new(note_text);"));
+        assert!(disk.contains("crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());\n                let note_text = Zeroizing::new(note_text);"));
         let restore = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn restore_after_unlock(", "\n    }\n");
         assert!(restore.starts_with(
             "    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, opened: crate::features::duress::Opened) {"
         ));
         assert!(restore.contains("let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));"));
-        assert!(restore.contains("crate::settings::Settings::parse(&plaintext);\n        let note_text = Zeroizing::new(note_text);"));
+        assert!(restore.contains("crate::features::duress::parse_opened(&plaintext, slots.as_ref());\n        let note_text = Zeroizing::new(note_text);"));
         for body in [&disk, &restore] {
             assert!(!body.contains(".clone())"), "a copy before a wrap");
         }

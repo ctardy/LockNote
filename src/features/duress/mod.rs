@@ -191,6 +191,25 @@ pub enum Expect {
     Session(Option<usize>),
 }
 
+/// When the unlock dialog is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnlockAt {
+    /// Startup: no session yet.
+    Startup,
+    /// After a lock: the session's own slot (`session_slot`).
+    Locked(Option<usize>),
+}
+
+/// The slots an unlock may open: any at startup, only the session's own
+/// after a lock (the other password then counts as a wrong one, so a lock
+/// never switches content and never skips the two-factor check).
+pub fn expect_at(at: UnlockAt) -> Expect {
+    match at {
+        UnlockAt::Startup => Expect::Any,
+        UnlockAt::Locked(own) => Expect::Session(own),
+    }
+}
+
 /// `open` or `open_as`, as `expect` says (the unlock dialog serves both).
 pub fn open_expecting(encrypted: &[u8], password: &str, expect: Expect) -> Result<Opened, CryptoError> {
     match expect {
@@ -496,6 +515,15 @@ pub fn reconcile(slots: Option<&SlotContext>, role: crate::settings::DuressRole)
         return DuressRole::None;
     }
     role
+}
+
+/// Read the opened (decompressed) text of an unlock: settings and note,
+/// with the claim on a second slot reconciled with the file (`reconcile`).
+/// Every unlock path reads an opened payload through this function.
+pub fn parse_opened(plaintext: &str, slots: Option<&SlotContext>) -> (crate::settings::Settings, String) {
+    let (mut settings, note) = crate::settings::Settings::parse(plaintext);
+    settings.duress = reconcile(slots, settings.duress);
+    (settings, note)
 }
 
 #[cfg(test)]

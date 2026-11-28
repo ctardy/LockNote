@@ -12,7 +12,7 @@
 // Unlock button and a quieter Cancel), sized from the window's DPI.
 // Keyboard: Enter unlocks, Esc cancels, Tab goes field -> eye -> Unlock -> Cancel.
 
-use crate::features::duress::{Expect, Opened};
+use crate::features::duress::{expect_at, Expect, Opened, UnlockAt};
 use crate::ui::lock_card::{self, CardMode, Tone};
 use native_windows_gui as nwg;
 use std::cell::RefCell;
@@ -58,7 +58,7 @@ impl UnlockDialog {
     /// (a single blob, or the two slots of a duress password).
     /// Returns Some((password, opened)) on success, None on cancel/max attempts.
     pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Opened)> {
-        Self::show_with_parent(encrypted_data, None, Expect::Any)
+        Self::show_with_parent(encrypted_data, None, expect_at(UnlockAt::Startup))
     }
 
     /// Show the unlock dialog, optionally centered on a parent window.
@@ -453,7 +453,7 @@ pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Opened)> {
 /// Show the unlock dialog centered on a parent window, for a session that is
 /// already open: only its own slot unlocks it (`own`).
 pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: isize, own: Option<usize>) -> Option<(Zeroizing<String>, Opened)> {
-    UnlockDialog::show_with_parent(encrypted_data, Some(parent_hwnd), Expect::Session(own))
+    UnlockDialog::show_with_parent(encrypted_data, Some(parent_hwnd), expect_at(UnlockAt::Locked(own)))
 }
 
 #[cfg(test)]

@@ -45,7 +45,7 @@ impl EditorForm {
                 let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));
                 drop(opened.text);
                 let slots = opened.slots;
-                let (settings, note_text) = crate::settings::Settings::parse(&decrypted_text);
+                let (settings, note_text) = crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());
                 let note_text = Zeroizing::new(note_text);
 
                 // Restore password
@@ -56,7 +56,6 @@ impl EditorForm {
                 // this session stay, saved or not.
                 let mut settings = settings;
                 crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
-                settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
                 *self.settings.borrow_mut() = settings;
                 // The capture exclusion of the settings read back.
                 let capture = self.apply_capture_exclusion();
@@ -637,7 +636,7 @@ impl EditorForm {
 
         // Duress password: only this session's slot lifts the lock.
         let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());
-        match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::Expect::Session(own)) {
+        match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own))) {
             Ok(opened) => {
                 self.restore_after_unlock(pw, opened);
             }
@@ -752,11 +751,10 @@ impl EditorForm {
         let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));
         drop(opened.text);
         let slots = opened.slots;
-        let (mut settings, note_text) = crate::settings::Settings::parse(&plaintext);
+        let (mut settings, note_text) = crate::features::duress::parse_opened(&plaintext, slots.as_ref());
         let note_text = Zeroizing::new(note_text);
         // The side panel widths of this session stay, saved or not.
         crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
-        settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
         // Settings first: the payload parse needs them (vault categories).
         *self.settings.borrow_mut() = settings;
         // The capture exclusion of the settings read back.

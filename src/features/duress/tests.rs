@@ -449,3 +449,78 @@ fn a_new_decoy_carries_no_secret_of_the_real_notes() {
     assert_eq!(parsed.tabs.len(), 1);
     assert_eq!(parsed.tabs[0].content, "milk\r\neggs");
 }
+
+// ── Which slots each unlock may open (pass 3, refuter) ──
+
+/// At startup either password opens its own content; after a lock only the
+/// session's own password reopens it, the other one is refused as a wrong
+/// password (counted, so a lock never switches content nor skips the 2FA).
+#[test]
+fn the_unlock_at_startup_opens_either_slot_and_after_a_lock_only_its_own() {
+    let (payload, ctx) = enabled();
+    let startup = expect_at(UnlockAt::Startup);
+    assert_eq!(open_expecting(&payload, REAL_PW, startup).unwrap().text.as_str(), REAL);
+    assert_eq!(open_expecting(&payload, DECOY_PW, startup).unwrap().text.as_str(), DECOY);
+    assert!(matches!(open_expecting(&payload, "wrong", startup), Err(CryptoError::HmacMismatch)));
+    let single = seal_payload(REAL, REAL_PW, None, FAST).unwrap();
+    assert_eq!(open_expecting(&single, REAL_PW, startup).unwrap().text.as_str(), REAL);
+
+    for (own, pw, other_pw, text) in [(ctx.own(), REAL_PW, DECOY_PW, REAL), (1 - ctx.own(), DECOY_PW, REAL_PW, DECOY)] {
+        let locked = expect_at(UnlockAt::Locked(Some(own)));
+        assert_eq!(open_expecting(&payload, pw, locked).unwrap().text.as_str(), text);
+        assert!(matches!(open_expecting(&payload, other_pw, locked), Err(CryptoError::HmacMismatch)));
+    }
+    let locked_single = expect_at(UnlockAt::Locked(None));
+    assert_eq!(open_expecting(&single, REAL_PW, locked_single).unwrap().text.as_str(), REAL);
+    assert!(matches!(open_expecting(&payload, REAL_PW, locked_single), Err(CryptoError::HmacMismatch)));
+}
+
+/// Every unlock path reads the opened text through `parse_opened`: a
+/// single blob whose settings claim a second slot loses the claim, a
+/// two-slot payload keeps it, and the note text is untouched.
+#[test]
+fn an_opened_text_keeps_the_claim_only_with_two_slots() {
+    let (_, ctx) = enabled();
+    let mut settings = crate::settings::Settings::default();
+    settings.duress = DuressRole::Enabled;
+    let text = settings.serialize("milk\neggs");
+    let (single, note) = parse_opened(&text, None);
+    assert_eq!(single.duress, DuressRole::None);
+    assert_eq!(note, "milk\neggs");
+    let (two, note) = parse_opened(&text, Some(&ctx));
+    assert_eq!(two.duress, DuressRole::Enabled);
+    assert_eq!(note, "milk\neggs");
+    settings.duress = DuressRole::Disabled;
+    assert_eq!(parse_opened(&settings.serialize(""), None).0.duress, DuressRole::None);
+    assert_eq!(parse_opened(&settings.serialize(""), Some(&ctx)).0.duress, DuressRole::Disabled);
+}
+
+/// The unlock dialog and the three places that read an opened payload are
+/// wired to the rules above, and to nothing else.
+#[test]
+fn the_unlock_paths_are_wired_to_expect_at_and_parse_opened() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let unlock = crate::read_source(root.join("ui/dialogs/unlock.rs"));
+    let code = &unlock[..unlock.find("#[cfg(test)]").expect("tests")];
+    assert_eq!(code.matches("Self::show_with_parent(encrypted_data, None, expect_at(UnlockAt::Startup))").count(), 1);
+    assert_eq!(code.matches("UnlockDialog::show_with_parent(encrypted_data, Some(parent_hwnd), expect_at(UnlockAt::Locked(own)))").count(), 1);
+    // The click handler hands the dialog's `expect` on, unchanged.
+    assert_eq!(code.matches("crate::features::duress::open_expecting(&data, pw.as_str(), expect)").count(), 1);
+    assert_eq!(code.matches("open_expecting(").count(), 1);
+    assert!(!code.contains("Expect::Any") && !code.contains("Expect::Session"), "only expect_at builds an Expect");
+
+    let lock_ops = crate::read_source(root.join("ui/editor/lock_ops.rs"));
+    assert!(lock_ops.contains("crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own)))"));
+    assert!(!lock_ops.contains("Expect::"));
+    for (file, count, text) in [
+        ("ui/editor/lock_ops.rs", 1, "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref())"),
+        ("ui/editor/lock_ops.rs", 1, "crate::features::duress::parse_opened(&plaintext, slots.as_ref())"),
+        ("ui/mod.rs", 1, "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref())"),
+    ] {
+        let src = crate::read_source(root.join(file));
+        assert_eq!(src.matches(text).count(), count, "{file}: {text}");
+        assert!(!src.contains("duress::reconcile("), "{file} reconciles through parse_opened only");
+    }
+    let lock_ops_parse = lock_ops.matches("Settings::parse(").count();
+    assert_eq!(lock_ops_parse, 0, "lock_ops reads an opened payload through parse_opened only");
+}

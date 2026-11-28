@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(lock_ops.matches("let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());").count(), 2);
         assert_eq!(lock_ops.matches("let own").count(), 2);
         let overlay = &lock_ops[lock_ops.find("pub(super) fn on_unlock_overlay(&self)").expect("overlay")..];
-        assert!(overlay.contains("crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::Expect::Session(own))"));
+        assert!(overlay.contains("crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own)))"));
 
         // Both password changes go through `apply_new_password` with the
         // real steps, which check the other slot; nothing else assigns it.

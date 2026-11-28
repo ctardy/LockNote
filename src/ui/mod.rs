@@ -306,11 +306,10 @@ fn run_session(exe_path: PathBuf) {
                     let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));
                     drop(opened.text);
                     let slots = opened.slots;
-                    let (mut settings, note_text) = crate::settings::Settings::parse(&decrypted_text);
+                    let (mut settings, note_text) = crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());
                     let mut note_text = zeroize::Zeroizing::new(note_text);
                     // Duress password: the claim on a second slot holds only
-                    // in a file that has one.
-                    settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
+                    // in a file that has one (`parse_opened` reconciles it).
 
                     // Initialize i18n language from saved settings (before any further dialogs)
                     {
