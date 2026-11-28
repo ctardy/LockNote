@@ -401,9 +401,9 @@ mod tests {
         assert!(build.contains("save_shortcut_text(settings.save_modifiers, settings.save_key)"));
         let ops = source("palette_ops.rs");
         assert!(ops.contains("save_shortcut_text(save_mod, save_key)"));
-        // The Preferences and Settings dialogs use the same formatter, so
-        // Ctrl+F5 reads the same everywhere.
-        for dialog in ["preferences_dialog.rs", "settings_dialog.rs"] {
+        // The Preferences dialog uses the same formatter, so Ctrl+F5 reads
+        // the same everywhere (the unused Settings dialog was deleted, l07).
+        for dialog in ["preferences_dialog.rs"] {
             let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("dialogs").join(dialog));
             assert!(src.contains("use crate::ui::command_palette::save_shortcut_text as format_shortcut;"), "{dialog}");
             assert!(!src.contains("fn format_shortcut("), "{dialog}: a second formatter");

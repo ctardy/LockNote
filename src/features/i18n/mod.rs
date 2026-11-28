@@ -460,7 +460,6 @@ fn build_en() -> Dict {
     m.insert("rename.empty", "Name cannot be empty.");
 
     // Settings
-    m.insert("settings.title", "Settings");
     m.insert("settings.onclose", "On close:");
     m.insert("settings.ask", "Ask");
     m.insert("settings.always", "Always save");
@@ -471,7 +470,6 @@ fn build_en() -> Dict {
     m.insert("settings.language", "Language:");
     m.insert("settings.minpwdlen", "Min. password length:");
     m.insert("settings.section.appearance", "Appearance");
-    m.insert("settings.section.security", "Security");
     m.insert("settings.section.behavior", "Behavior");
     m.insert("settings.font", "Editor font:");
     m.insert("settings.ok", "OK");
@@ -1204,7 +1202,6 @@ fn build_fr() -> Dict {
     m.insert("rename.cancel", "Annuler");
     m.insert("rename.empty", "Le nom ne peut pas \u{00ea}tre vide.");
 
-    m.insert("settings.title", "Param\u{00e8}tres");
     m.insert("settings.onclose", "\u{00c0} la fermeture :");
     m.insert("settings.ask", "Demander");
     m.insert("settings.always", "Toujours enregistrer");
@@ -1215,7 +1212,6 @@ fn build_fr() -> Dict {
     m.insert("settings.language", "Langue :");
     m.insert("settings.minpwdlen", "Long. min. mot de passe :");
     m.insert("settings.section.appearance", "Apparence");
-    m.insert("settings.section.security", "S\u{00e9}curit\u{00e9}");
     m.insert("settings.section.behavior", "Comportement");
     m.insert("settings.font", "Police de l'\u{00e9}diteur :");
     m.insert("settings.ok", "OK");
@@ -1936,7 +1932,6 @@ fn build_es() -> Dict {
     m.insert("rename.cancel", "Cancelar");
     m.insert("rename.empty", "El nombre no puede estar vac\u{00ed}o.");
 
-    m.insert("settings.title", "Ajustes");
     m.insert("settings.onclose", "Al cerrar:");
     m.insert("settings.ask", "Preguntar");
     m.insert("settings.always", "Guardar siempre");
@@ -1947,7 +1942,6 @@ fn build_es() -> Dict {
     m.insert("settings.language", "Idioma:");
     m.insert("settings.minpwdlen", "Long. m\u{00ed}n. de contrase\u{00f1}a:");
     m.insert("settings.section.appearance", "Apariencia");
-    m.insert("settings.section.security", "Seguridad");
     m.insert("settings.section.behavior", "Comportamiento");
     m.insert("settings.font", "Fuente del editor:");
     m.insert("settings.ok", "Aceptar");
@@ -2669,7 +2663,6 @@ fn build_de() -> Dict {
     m.insert("rename.cancel", "Abbrechen");
     m.insert("rename.empty", "Der Name darf nicht leer sein.");
 
-    m.insert("settings.title", "Einstellungen");
     m.insert("settings.onclose", "Beim Schlie\u{00df}en:");
     m.insert("settings.ask", "Nachfragen");
     m.insert("settings.always", "Immer speichern");
@@ -2680,7 +2673,6 @@ fn build_de() -> Dict {
     m.insert("settings.language", "Sprache:");
     m.insert("settings.minpwdlen", "Min. Passwortl\u{00e4}nge:");
     m.insert("settings.section.appearance", "Darstellung");
-    m.insert("settings.section.security", "Sicherheit");
     m.insert("settings.section.behavior", "Verhalten");
     m.insert("settings.font", "Editor-Schriftart:");
     m.insert("settings.ok", "OK");
@@ -3189,7 +3181,7 @@ mod tests {
         assert_eq!(get("menu.file"), "&File");
         assert_eq!(get("menu.edit.copy"), "&Copy\tCtrl+C");
         assert_eq!(get("unlock.title"), "Unlock");
-        assert_eq!(get("settings.title"), "Settings");
+        assert_eq!(get("preferences.title"), "Preferences");
     }
 
     #[test]
@@ -3502,7 +3494,7 @@ mod tests {
     fn all_languages_have_common_keys() {
         let common_keys = [
             "app.title", "menu.file", "menu.edit", "menu.help",
-            "unlock.title", "createpwd.title", "settings.title",
+            "unlock.title", "createpwd.title", "preferences.title",
             "close.save", "close.cancel", "search.find",
             "goto.title", "rename.title", "export.btn",
             "status.saved", "status.modified", "status.encrypted",
@@ -3528,6 +3520,19 @@ mod tests {
                     d.contains_key(key),
                     "Language {:?} missing key '{}'", lang, key
                 );
+            }
+        }
+    }
+
+    /// Lane l07: the keys only the deleted SettingsDialog used are gone from
+    /// every language (the Preferences and Security dialogs have their own
+    /// titles; the other `settings.*` keys are still used by them).
+    #[test]
+    fn keys_of_the_deleted_settings_dialog_are_gone() {
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            let d = dict_for(lang);
+            for key in ["settings.title", "settings.section.security"] {
+                assert!(!d.contains_key(key), "{:?} still has {}", lang, key);
             }
         }
     }
