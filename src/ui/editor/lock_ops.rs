@@ -653,31 +653,12 @@ impl EditorForm {
         // Duress password: only this session's slot lifts the lock.
         let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());
         match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own))) {
-            // Decoded before anything is restored. A note that cannot be
-            // decompressed is not a wrong password: the attempts, the
-            // password, the pending wipe and the curtain stay as they are,
-            // nothing is loaded.
+            // Decoded before anything is restored (unlock_flow.rs). A note
+            // that cannot be decompressed is not a wrong password: the
+            // attempts, the password, the pending wipe and the curtain stay
+            // as they are, nothing is loaded.
             Ok(opened) => {
-                let slots = opened.slots;
-                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());
-                drop(opened.text);
-                match decoded {
-                    Ok((settings, note_text)) => self.restore_after_unlock(pw, settings, note_text, slots),
-                    Err(e) => {
-                        eprintln!(
-                            "ERROR unlock: refused stage=decompress reason={} err={} exe={}",
-                            e.reason(),
-                            e,
-                            self.exe_path.display()
-                        );
-                        self.lock_input.set_text("");
-                        self.lock_status_msg.set(
-                            Tone::Error,
-                            &t("decompress.error.session").replace("{msg}", &crate::ui::decompress_error_message(&e)),
-                        );
-                        self.focus_lock_input();
-                    }
-                }
+                unlock_flow::apply_decrypted(&mut unlock_flow::FormUnlock { form: self }, pw, opened, &self.exe_path);
             }
             Err(err) => {
                 // Same anti-oracle classification as UnlockDialog: only

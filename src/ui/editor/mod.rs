@@ -549,6 +549,7 @@ mod modal_guard;
 mod end_session;
 mod lock_flow;
 mod system_lock;
+mod unlock_flow;
 mod indent;
 mod lists;
 mod palette_ops;

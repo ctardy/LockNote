@@ -799,7 +799,7 @@ mod tests {
             "                            Ok(opened) => {\n                                *result_clone.borrow_mut() = Some((pw, opened));\n"
         ));
         let lock_ops = read("src/ui/editor/lock_ops.rs");
-        assert!(lock_ops.contains("            Ok(opened) => {\n                let slots = opened.slots;\n                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());\n                drop(opened.text);\n"));
+        assert!(lock_ops.contains("            Ok(opened) => {\n                unlock_flow::apply_decrypted(&mut unlock_flow::FormUnlock { form: self }, pw, opened, &self.exe_path);\n"));
         // The duress reader moves the text of a single blob, or the text of
         // the slot that opened; the framing is removed into a new wrapper,
         // the decrypted slot (a wrapper too) wiped on drop.

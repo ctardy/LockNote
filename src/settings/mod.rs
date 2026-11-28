@@ -1874,11 +1874,12 @@ exclude_from_capture={v}
         assert!(refused.contains("self.inform(") && refused.contains("return false;"), "{}", refused);
         assert!(!refused.contains("set_text(") && !refused.contains("mark_clean()"));
 
+        // The inline unlock decodes through unlock_flow::apply_decrypted
+        // (its refusal tested with a fake there).
         let lock = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/lock_ops.rs"));
-        let ok_arm = lock.find("            Ok(opened) => {\n                let slots = opened.slots;\n                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());").expect("inline unlock decodes first");
+        let ok_arm = lock.find("            Ok(opened) => {\n                unlock_flow::apply_decrypted(").expect("inline unlock decodes first");
         let err_arm = lock[ok_arm..].find("Err(err) => {").expect("wrong password arm") + ok_arm;
         let inline = &lock[ok_arm..err_arm];
-        assert!(inline.contains("Ok((settings, note_text)) => self.restore_after_unlock(pw, settings, note_text, slots),"), "{}", inline);
         assert!(!inline.contains("lock_attempts") && !inline.contains("wipe_pending"), "a decode failure is not a wrong password");
         let restore = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn restore_after_unlock(", "\n    }\n");
         assert!(!restore.contains("compression::") && !restore.contains("decode_opened("), "restore_after_unlock gets the decoded note");
