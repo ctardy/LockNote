@@ -446,10 +446,9 @@ impl EditorForm {
     /// Show the previous value of secret `index` for 5 seconds in the
     /// reveal field, like Reveal does for the value.
     pub(super) fn on_vault_previous_reveal(&self, index: usize) {
-        let Some(secret) = self.vault_panel.get_secret(index) else { return };
-        let Some(previous) = secret.previous.as_deref() else { return };
+        let Some(previous) = self.vault_panel.previous_value(index) else { return };
         self.vault_panel.reveal(index);
-        self.vault_reveal.set_text(previous);
+        self.vault_reveal.set_text(&previous);
         self.vault_reveal.set_visible(true);
         eprintln!("INFO vault: previous value revealed index={}", index);
     }
@@ -457,8 +456,9 @@ impl EditorForm {
     /// Copy the previous value of secret `index`: clipboard guard armed,
     /// kept out of the clipboard history, like the value.
     pub(super) fn on_vault_previous_copy(&self, index: usize) {
+        // The name is read first: no secret, nothing copied and no message.
+        let Some(name) = self.vault_panel.name_of(index) else { return };
         let Some(result) = self.vault_panel.copy_previous_value(index) else { return };
-        let name = self.vault_panel.get_secret(index).map(|e| e.name.clone()).unwrap_or_default();
         let copied = crate::ui::vault_panel::copied_message(&t("vault.prev.copied"), &name);
         let shown = match result {
             Ok(copied_text) => {

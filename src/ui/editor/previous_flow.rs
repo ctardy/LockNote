@@ -216,6 +216,27 @@ mod tests {
     /// `update_secret_if_unchanged`, and the edit / add / SSH paths date the
     /// change of value.
     #[test]
+    fn local_date_of_a_change_is_shaped_like_a_timestamp_or_refused() {
+        // Out of FILETIME range: an error (the caller shows UTC), no panic.
+        assert!(crate::ui::editor::format_unix_local(u64::MAX).is_err());
+        assert!(crate::ui::editor::format_unix_local(u64::MAX / 10_000_000).is_err());
+        // A known date: "YYYY-MM-DD hh:mm:ss" in the machine's time zone,
+        // which is at most 14 hours away from UTC (2025-11-28 11:06:40).
+        let shown = crate::ui::editor::format_unix_local(1_764_328_000).unwrap();
+        let b = shown.as_bytes();
+        assert_eq!(b.len(), 19, "{}", shown);
+        for (i, c) in b.iter().enumerate() {
+            match i {
+                4 | 7 => assert_eq!(*c, b'-', "{}", shown),
+                10 => assert_eq!(*c, b' ', "{}", shown),
+                13 | 16 => assert_eq!(*c, b':', "{}", shown),
+                _ => assert!(c.is_ascii_digit(), "{}", shown),
+            }
+        }
+        assert!(shown.starts_with("2025-11-2") && shown.ends_with(":40"), "{}", shown);
+    }
+
+    #[test]
     fn the_window_runs_the_flows_and_dates_every_new_value() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
         let ops = crate::read_source(dir.join("vault_ops.rs"));
@@ -240,6 +261,29 @@ mod tests {
         let generate = &ssh[ssh.find("pub(super) fn on_ssh_generate(&self)").unwrap()..];
         let generate = &generate[..generate.find("\n    }\n").unwrap()];
         assert!(generate.contains("e.modified = now;"), "{}", generate);
+        // Reveal previous shows the previous value, never the value.
+        let reveal = &ops[ops.find("pub(super) fn on_vault_previous_reveal(&self, index: usize)").unwrap()..];
+        let reveal = &reveal[..reveal.find("\n    }\n").unwrap()];
+        assert!(reveal.contains("let Some(previous) = self.vault_panel.previous_value(index) else { return };"), "{}", reveal);
+        assert!(reveal.contains("self.vault_reveal.set_text(&previous);"), "{}", reveal);
+        assert!(!reveal.contains(".value"), "{}", reveal);
+        // Copy previous arms the clipboard guard with what was copied.
+        let copy = &ops[ops.find("pub(super) fn on_vault_previous_copy(&self, index: usize)").unwrap()..];
+        let copy = &copy[..copy.find("\n    }\n").unwrap()];
+        assert!(copy.contains("self.vault_panel.copy_previous_value(index)"), "{}", copy);
+        assert!(copy.contains("self.clipboard_guard.borrow_mut().on_copy(&copied_text);"), "{}", copy);
+        // A restored or cleared previous value is saved: the note is marked.
+        let shown = &ops[ops.find("fn show_changed(&mut self, index: usize)").unwrap()..];
+        let shown = &shown[..shown.find("\n    }\n").unwrap()];
+        assert!(shown.contains("self.form.show_vault_secret(index);"), "{}", shown);
+        assert!(shown.contains("self.form.mark_modified();"), "{}", shown);
+        // The history line of the selected secret is shown.
+        let buttons = &ops[ops.find("pub(super) fn update_vault_buttons(&self)").unwrap()..];
+        let buttons = &buttons[..buttons.find("\n    }\n").unwrap()];
+        assert!(buttons.contains("&crate::ui::editor::format_unix_local,"), "{}", buttons);
+        assert!(buttons.contains("self.vault_info.set_text(&info);"), "{}", buttons);
+        // The 4 items are greyed without a previous value.
+        assert!(ops.contains("let flags = if has_previous { MF_STRING } else { MF_STRING | MF_GRAYED };"));
         // The lock clears the history line with the rest of the panel.
         let lock = crate::read_source(dir.join("lock_ops.rs"));
         assert!(lock.contains("self.vault_info.set_text(\"\");"));

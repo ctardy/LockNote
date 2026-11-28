@@ -163,9 +163,21 @@ impl VaultPanel {
     /// clipboard guard). `None` when there is no such secret or it has no
     /// previous value.
     pub fn copy_previous_value(&self, global_idx: usize) -> Option<Result<String, String>> {
+        let previous = self.previous_value(global_idx)?;
+        Some(copy_secret_text(&previous))
+    }
+
+    /// A wiped copy of the previous value of secret `global_idx` (never
+    /// its value): what Reveal previous shows and Copy previous copies.
+    /// `None` when there is no such secret or it has no previous value.
+    pub fn previous_value(&self, global_idx: usize) -> Option<zeroize::Zeroizing<String>> {
         let secrets = self.secrets.borrow();
-        let previous = secrets.get(global_idx)?.previous.as_ref()?;
-        Some(copy_secret_text(previous))
+        secrets.get(global_idx)?.previous.as_ref().map(|p| zeroize::Zeroizing::new(p.clone()))
+    }
+
+    /// The name of secret `global_idx`, without copying its value.
+    pub fn name_of(&self, global_idx: usize) -> Option<String> {
+        self.secrets.borrow().get(global_idx).map(|s| s.name.clone())
     }
 }
 
@@ -197,7 +209,12 @@ pub fn history_text(
     let mut text = match entry.modified {
         Some(secs) => {
             let date = local(secs).unwrap_or_else(|e| {
-                eprintln!("WARN vault: local date unavailable, shown in UTC err={}", e);
+                // Logged once per run: the line is rebuilt on every change
+                // of selection and a lasting failure would flood the log.
+                static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                    eprintln!("WARN vault: local date unavailable, shown in UTC (logged once) err={}", e);
+                }
                 format!("{} UTC", crate::features::snapshots::format_timestamp(secs))
             });
             get_for(lang, "vault.modified").replace("{date}", &date)
@@ -842,6 +859,32 @@ mod tests {
         panel.add_secret(SecretEntry::new("k", "v", "Email"));
         assert_eq!(panel.copy_previous_value(0), None, "no previous value");
         assert_eq!(panel.copy_previous_value(7), None, "no such secret");
+    }
+
+    #[test]
+    fn previous_value_is_the_previous_one_never_the_value() {
+        let panel = VaultPanel::new();
+        panel.add_secret(SecretEntry::new("plain", "v", "Email"));
+        let mut e = SecretEntry::new("k", "current-value", "Email");
+        e.previous = Some("old\0v\u{e9}\r\nline".into());
+        panel.add_secret(e);
+        assert_eq!(panel.previous_value(1).as_deref().map(String::as_str), Some("old\0v\u{e9}\r\nline"));
+        assert_eq!(panel.previous_value(0), None, "no previous value");
+        assert_eq!(panel.previous_value(7), None, "no such secret");
+        assert_eq!(panel.name_of(1).as_deref(), Some("k"));
+        assert_eq!(panel.name_of(7), None);
+    }
+
+    #[test]
+    fn copy_previous_value_puts_the_previous_value_on_the_clipboard() {
+        // The clipboard write itself is a Windows call; the text it is
+        // given is pinned here (a mutant copying the value must fail).
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("vault_panel.rs"));
+        let body = &src[src.find("pub fn copy_previous_value(&self, global_idx: usize)").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains("let previous = self.previous_value(global_idx)?;"), "{}", body);
+        assert!(body.contains("Some(copy_secret_text(&previous))"), "{}", body);
+        assert!(!body.contains(".value"), "{}", body);
     }
 
     #[test]
