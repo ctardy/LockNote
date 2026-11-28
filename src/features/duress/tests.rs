@@ -146,7 +146,7 @@ fn a_slot_does_not_give_the_exact_size_of_its_text() {
 #[test]
 fn noise_has_the_shape_of_a_slot_and_opens_with_nothing() {
     let (payload, ctx) = enabled();
-    let noisy = ctx.with_noise();
+    let noisy = ctx.with_noise(slot_len_for(REAL.len()));
     assert_eq!(noisy.own(), ctx.own());
     assert_eq!(noisy.other().len(), ctx.other().len());
     assert_ne!(noisy.other(), ctx.other());
@@ -160,6 +160,47 @@ fn noise_has_the_shape_of_a_slot_and_opens_with_nothing() {
     let default_noise = noise_slot(0, kdf_params(DEFAULT_KDF));
     assert_eq!(default_noise.len(), BLOB_OVERHEAD + SLACK + BUCKET);
     assert_eq!(&default_noise[at..at + 12], &kdf_params(DEFAULT_KDF)[..]);
+}
+
+/// Reviewer pass 1: a disable after the real notes grew keeps both slots
+/// of the same size (the noise takes the size of the own slot when it is
+/// the larger one).
+#[test]
+fn disabling_after_the_notes_grew_leaves_two_slots_of_the_same_size() {
+    let (_, ctx) = enabled();
+    let grown = "LNGZ:".to_string() + &"r".repeat(3 * BUCKET);
+    let noisy = ctx.with_noise(slot_len_for(grown.len()));
+    let p = seal_payload(&grown, REAL_PW, Some(&noisy), FAST).unwrap();
+    let (a, b) = slots_of(&p);
+    assert_eq!(a.len(), b.len());
+    assert!(a.len() >= slot_len_for(grown.len()));
+    assert_eq!(open(&p, REAL_PW).unwrap().text.as_str(), grown);
+    // A smaller own slot keeps the size of the noise it replaces.
+    assert_eq!(ctx.with_noise(0).other().len(), ctx.other().len());
+}
+
+// ── Both slots under one password ──
+
+/// Refuter pass 1 (M11): a payload whose two slots open with the same
+/// password is refused, never opened as slot 0: slot 0 may be the decoy,
+/// and the real notes would vanish from view without an error.
+#[test]
+fn a_payload_whose_two_slots_open_with_one_password_is_refused() {
+    let size = slot_len_for(REAL.len()).max(slot_len_for(DECOY.len()));
+    let real = seal_slot(REAL, REAL_PW, FAST, size).unwrap();
+    let decoy = seal_slot(DECOY, REAL_PW, FAST, size).unwrap();
+    for payload in [assemble(0, &real, &decoy), assemble(1, &real, &decoy)] {
+        match open(&payload, REAL_PW) {
+            Err(CryptoError::InvalidInput(m)) => assert!(m.contains("both slots"), "{m}"),
+            Err(e) => panic!("expected InvalidInput, got {e:?}"),
+            Ok(o) => panic!("opened slot {:?} instead of refusing", o.slots.map(|s| s.own())),
+        }
+        for expect in [Expect::Any, Expect::Session(Some(0)), Expect::Session(Some(1))] {
+            assert!(matches!(open_expecting(&payload, REAL_PW, expect), Err(CryptoError::InvalidInput(_))), "{expect:?}");
+        }
+        // Another password is still a wrong password.
+        assert!(matches!(open(&payload, DECOY_PW), Err(CryptoError::HmacMismatch)));
+    }
 }
 
 // ── (4) A save only rewrites the slot of its session ──
@@ -279,6 +320,52 @@ fn a_new_password_that_opens_the_other_slot_is_detected() {
     assert!(!other_opens_with(&real, "something else"));
     let decoy = open(&payload, DECOY_PW).unwrap().slots.unwrap();
     assert!(other_opens_with(&decoy, REAL_PW));
+}
+
+/// Reviewer and refuter pass 1 (M4/M6): the rule both password changes
+/// apply. A password that opens the other slot does not fit, in either
+/// session; any other password does, and a single blob takes any password.
+/// Applied anyway, it would give a payload that no unlock opens.
+#[test]
+fn a_new_password_fits_unless_it_opens_the_other_slot() {
+    let (payload, _) = enabled();
+    let real = open(&payload, REAL_PW).unwrap();
+    let real_ctx = real.slots.clone().unwrap();
+    let decoy_ctx = open(&payload, DECOY_PW).unwrap().slots.unwrap();
+    assert!(!password_fits(Some(&real_ctx), DECOY_PW));
+    assert!(!password_fits(Some(&decoy_ctx), REAL_PW));
+    assert!(password_fits(Some(&real_ctx), "a brand new one"));
+    assert!(password_fits(Some(&real_ctx), REAL_PW), "keeping the same password fits");
+    assert!(password_fits(Some(&decoy_ctx), "a brand new one"));
+    assert!(password_fits(None, DECOY_PW));
+    assert!(password_fits(None, REAL_PW));
+    // Why: the real session saved under the duress password locks both out.
+    let locked_out = seal_payload(&real.text, DECOY_PW, Some(&real_ctx), FAST).unwrap();
+    assert!(matches!(open(&locked_out, DECOY_PW), Err(CryptoError::InvalidInput(_))));
+    assert!(matches!(open(&locked_out, REAL_PW), Err(CryptoError::HmacMismatch)));
+}
+
+// ── The slot a locked session expects ──
+
+/// Refuter pass 1 (M19): the lock screen and the unlock window after a lock
+/// expect the slot of the session. Each session reopens with its own
+/// password, never with the other one; a single blob expects no slot.
+#[test]
+fn a_locked_session_expects_its_own_slot() {
+    let (payload, _) = enabled();
+    for (pw, other_pw) in [(REAL_PW, DECOY_PW), (DECOY_PW, REAL_PW)] {
+        let session = open(&payload, pw).unwrap();
+        let own = session_slot(session.slots.as_ref());
+        assert_eq!(own, session.slots.as_ref().map(|s| s.own()));
+        assert!(own.is_some());
+        let reopened = open_expecting(&payload, pw, Expect::Session(own)).expect("its own password reopens it");
+        assert_eq!(reopened.text.as_str(), session.text.as_str());
+        assert!(matches!(open_expecting(&payload, other_pw, Expect::Session(own)), Err(CryptoError::HmacMismatch)));
+    }
+    let single = seal_payload(REAL, REAL_PW, None, FAST).unwrap();
+    let session = open(&single, REAL_PW).unwrap();
+    assert_eq!(session_slot(session.slots.as_ref()), None);
+    assert!(open_expecting(&single, REAL_PW, Expect::Session(session_slot(None))).is_ok());
 }
 
 // ── Validation of the duress password ──

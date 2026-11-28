@@ -75,11 +75,14 @@ impl SlotContext {
     pub fn other(&self) -> &[u8] {
         &self.other
     }
-    /// The same session with the other slot replaced by random bytes of the
-    /// same size (duress password disabled: the file keeps its size and its
-    /// shape).
-    pub fn with_noise(&self) -> SlotContext {
-        SlotContext { own: self.own, other: noise_slot(self.other.len(), params_of(&self.other)) }
+    /// The same session with the other slot replaced by random bytes of at
+    /// least the same size (duress password disabled: the file keeps its
+    /// size and its shape).
+    /// `min_len` is the size of this session's own slot (`slot_len_for` of
+    /// its note text): the noise is never smaller, so a disable after the
+    /// notes grew leaves two slots of the same size.
+    pub fn with_noise(&self, min_len: usize) -> SlotContext {
+        SlotContext { own: self.own, other: noise_slot(self.other.len().max(min_len), params_of(&self.other)) }
     }
 }
 
@@ -171,6 +174,12 @@ pub fn open_as(encrypted: &[u8], password: &str, own: Option<usize>) -> Result<O
         return Err(CryptoError::HmacMismatch);
     }
     Ok(opened)
+}
+
+/// The slot an unlock of this open session expects (lock screen, unlock
+/// window after a lock): its own, `None` for a single blob.
+pub fn session_slot(slots: Option<&SlotContext>) -> Option<usize> {
+    slots.map(|s| s.own)
 }
 
 /// Which slots an unlock may open.
@@ -378,6 +387,18 @@ pub fn decoy_body(base: &crate::settings::Settings, text: &str) -> Zeroizing<Str
 /// contents could no longer be opened).
 pub fn other_opens_with(slots: &SlotContext, password: &str) -> bool {
     crypto::decrypt(&slots.other, password).is_ok()
+}
+
+/// True when `new_password` may become the password of this session: a
+/// single blob takes any password; with two slots, a password that opens
+/// the other slot is refused (both slots would then open with it, `open`
+/// refuses that payload, and neither content could be reached again). One
+/// key derivation with two slots.
+pub fn password_fits(slots: Option<&SlotContext>, new_password: &str) -> bool {
+    match slots {
+        None => true,
+        Some(ctx) => !other_opens_with(ctx, new_password),
+    }
 }
 
 /// Levenshtein distance in characters (the duress password must not be a

@@ -51,6 +51,9 @@ pub(super) trait DuressSteps {
     fn confirm_password(&self) -> bool;
     /// The duress dialog.
     fn ask(&self, entry: Entry) -> Option<DuressRequest>;
+    /// Disable or replace: the current decoy is lost for good (the safety
+    /// backup holds the real notes only), asked once.
+    fn confirm_discard(&self) -> bool;
     /// No lock happened since the flow started (#30).
     fn still_valid(&self) -> bool;
     /// A safety backup of the note as it is (auto_backup, kind manual).
@@ -81,14 +84,20 @@ pub(super) fn run_duress(steps: &impl DuressSteps) -> DuressOutcome {
     let Some(request) = steps.ask(entry) else {
         return DuressOutcome::Cancelled;
     };
-    if !steps.still_valid() {
-        return DuressOutcome::Dropped;
-    }
     let disabling = matches!(request, DuressRequest::Disable);
-    if disabling && entry != (Entry::Owner { enabled: true }) {
+    let has_decoy = entry == (Entry::Owner { enabled: true });
+    if disabling && !has_decoy {
         // The dialog offers Disable only then; anything else is a bug.
         eprintln!("ERROR security: refused reason=nothing_to_disable");
         return DuressOutcome::Cancelled;
+    }
+    // Disable and Replace both destroy the current decoy.
+    if has_decoy && !steps.confirm_discard() {
+        return DuressOutcome::Cancelled;
+    }
+    // After the last dialog of the flow (#30).
+    if !steps.still_valid() {
+        return DuressOutcome::Dropped;
     }
     if let Err(e) = steps.safety_backup() {
         let outcome = DuressOutcome::BackupFailed(e);
@@ -131,6 +140,17 @@ impl DuressSteps for EditorDuress<'_> {
         crate::ui::dialogs::duress_dialog::DuressDialog::show(entry, min_len, &password)
     }
 
+    fn confirm_discard(&self) -> bool {
+        let title = t("duress.title");
+        let content = t("duress.confirm_discard");
+        self.form.confirm(&nwg::MessageParams {
+            title: &title,
+            content: &content,
+            buttons: nwg::MessageButtons::YesNo,
+            icons: nwg::MessageIcons::Warning,
+        })
+    }
+
     fn still_valid(&self) -> bool {
         self.form.still_valid(self.epoch)
     }
@@ -142,21 +162,8 @@ impl DuressSteps for EditorDuress<'_> {
     }
 
     fn stage(&self, request: DuressRequest) -> DuressRole {
-        let mut settings = self.form.settings.borrow_mut();
-        let previous = settings.duress;
-        let change = match request {
-            DuressRequest::Set { password, text } => {
-                settings.duress = DuressRole::Enabled;
-                SlotChange::Enable { body: duress::decoy_body(&settings, &text), password }
-            }
-            DuressRequest::Disable => {
-                settings.duress = DuressRole::Disabled;
-                SlotChange::Noise
-            }
-        };
-        drop(settings);
-        *self.form.slot_change.borrow_mut() = Some(change);
-        previous
+        // No dialog in between: both borrows end with this call.
+        stage_request(&mut self.form.settings.borrow_mut(), &mut self.form.slot_change.borrow_mut(), request)
     }
 
     fn save(&self) -> Result<(), String> {
@@ -164,8 +171,7 @@ impl DuressSteps for EditorDuress<'_> {
     }
 
     fn unstage(&self, previous: DuressRole) {
-        self.form.settings.borrow_mut().duress = previous;
-        *self.form.slot_change.borrow_mut() = None;
+        unstage_request(&mut self.form.settings.borrow_mut(), &mut self.form.slot_change.borrow_mut(), previous);
     }
 
     fn tell(&self, outcome: &DuressOutcome) {
@@ -177,6 +183,129 @@ impl DuressSteps for EditorDuress<'_> {
             DuressOutcome::Disabled => self.form.inform(&title, &t("duress.disabled")),
             DuressOutcome::Hidden | DuressOutcome::Cancelled | DuressOutcome::Dropped => {}
         }
+    }
+}
+
+/// Put a request in place for the next save: the claim on the other slot
+/// in the note's own (encrypted) settings, saved with it, and the change of
+/// the other slot. Returns the setting it replaced, for `unstage_request`.
+/// Without `Enabled` here the real notes would be saved without their
+/// claim, and their next session could neither replace nor disable the
+/// decoy (it would look like the decoy's).
+pub(super) fn stage_request(
+    settings: &mut crate::settings::Settings,
+    pending: &mut Option<SlotChange>,
+    request: DuressRequest,
+) -> DuressRole {
+    let previous = settings.duress;
+    let change = match request {
+        DuressRequest::Set { password, text } => {
+            settings.duress = DuressRole::Enabled;
+            SlotChange::Enable { body: duress::decoy_body(settings, &text), password }
+        }
+        DuressRequest::Disable => {
+            settings.duress = DuressRole::Disabled;
+            SlotChange::Noise
+        }
+    };
+    *pending = Some(change);
+    previous
+}
+
+/// Undo `stage_request` after a failed save: the setting it replaced comes
+/// back and nothing stays pending (a single-blob note never keeps a claim,
+/// whose `duress_slot` line would change the 2.2.0 format).
+pub(super) fn unstage_request(
+    settings: &mut crate::settings::Settings,
+    pending: &mut Option<SlotChange>,
+    previous: DuressRole,
+) {
+    settings.duress = previous;
+    *pending = None;
+}
+
+/// The payload of a save (`seal_for_save`): the note's text sealed as
+/// before (a single blob without slots), or its slot beside the other one,
+/// with `change` applied if any. The second value is the session's new
+/// slots, installed by the caller once written.
+pub(super) fn seal_with_change(
+    body: &str,
+    password: &str,
+    slots: Option<&SlotContext>,
+    change: Option<SlotChange>,
+    kdf: duress::Kdf,
+) -> Result<(Vec<u8>, Option<SlotContext>), crate::crypto::CryptoError> {
+    match change {
+        None => duress::seal_payload(body, password, slots, kdf).map(|p| (p, None)),
+        Some(SlotChange::Enable { body: decoy, password: decoy_password }) => {
+            let own = slots.map(|s| s.own());
+            duress::enable(body, password, &decoy, &decoy_password, own, kdf).map(|(p, ctx)| (p, Some(ctx)))
+        }
+        Some(SlotChange::Noise) => {
+            let Some(current) = slots else {
+                return Err(crate::crypto::CryptoError::InvalidInput("no second slot to disable".into()));
+            };
+            let ctx = current.with_noise(duress::slot_len_for(body.len()));
+            duress::seal_payload(body, password, Some(&ctx), kdf).map(|p| (p, Some(ctx)))
+        }
+    }
+}
+
+/// The steps of a password change (Security > Change password, File >
+/// Change password), in the order `apply_new_password` calls them.
+pub(super) trait PasswordSteps {
+    /// The new password does not open the other slot (`duress::password_fits`).
+    fn fits(&self, new_password: &str) -> bool;
+    /// Tell the user the password was refused.
+    fn refuse(&self);
+    /// Make it the session's password.
+    fn assign(&self, new_password: Zeroizing<String>);
+    /// The note has changes to save.
+    fn mark_modified(&self);
+    /// Offer to purge the backups made with the old password.
+    fn offer_purge(&self);
+}
+
+/// A new password: refused (and nothing changed) when it opens the other
+/// slot, else assigned, marked to save, then the purge offered. Returns
+/// whether it was applied.
+pub(super) fn apply_new_password(steps: &impl PasswordSteps, new_password: Zeroizing<String>) -> bool {
+    if !steps.fits(&new_password) {
+        eprintln!("INFO security: password change refused reason=unusable");
+        steps.refuse();
+        return false;
+    }
+    steps.assign(new_password);
+    steps.mark_modified();
+    steps.offer_purge();
+    true
+}
+
+/// `PasswordSteps` of the editor window.
+pub(super) struct EditorPassword<'a> {
+    pub(super) form: &'a EditorForm,
+}
+
+impl PasswordSteps for EditorPassword<'_> {
+    fn fits(&self, new_password: &str) -> bool {
+        // No dialog in between: the borrow ends with this call.
+        duress::password_fits(self.form.slots.borrow().as_ref(), new_password)
+    }
+
+    fn refuse(&self) {
+        self.form.inform(&t("security.title"), &t("security.pw_unusable"));
+    }
+
+    fn assign(&self, new_password: Zeroizing<String>) {
+        *self.form.password.borrow_mut() = new_password;
+    }
+
+    fn mark_modified(&self) {
+        self.form.mark_modified();
+    }
+
+    fn offer_purge(&self) {
+        self.form.offer_purge_auto_backups();
     }
 }
 
@@ -197,43 +326,15 @@ impl EditorForm {
         }
     }
 
-    /// The payload of a save: the note's text sealed as before (a single
-    /// blob without slots), or its slot beside the other one, with the
-    /// change staged by the duress flow if any. The second value is the
-    /// session's new slots, installed by the caller once written.
+    /// The payload of a save (`seal_with_change`), with the change staged by
+    /// the duress flow if any.
     pub(super) fn seal_for_save(
         &self,
         body: &str,
         password: &str,
     ) -> Result<(Vec<u8>, Option<SlotContext>), crate::crypto::CryptoError> {
         let change = self.slot_change.borrow_mut().take();
-        let slots = self.slots.borrow();
-        match change {
-            None => duress::seal_payload(body, password, slots.as_ref(), duress::DEFAULT_KDF).map(|p| (p, None)),
-            Some(SlotChange::Enable { body: decoy, password: decoy_password }) => {
-                let own = slots.as_ref().map(|s| s.own());
-                duress::enable(body, password, &decoy, &decoy_password, own, duress::DEFAULT_KDF)
-                    .map(|(p, ctx)| (p, Some(ctx)))
-            }
-            Some(SlotChange::Noise) => {
-                let Some(current) = slots.as_ref() else {
-                    return Err(crate::crypto::CryptoError::InvalidInput("no second slot to disable".into()));
-                };
-                let ctx = current.with_noise();
-                duress::seal_payload(body, password, Some(&ctx), duress::DEFAULT_KDF).map(|p| (p, Some(ctx)))
-            }
-        }
-    }
-
-    /// A new password must not open the other slot: both contents would then
-    /// answer to it and one could never be opened again. Runs one key
-    /// derivation when the note has two slots; no borrow is held after.
-    pub(super) fn password_fits_slots(&self, new_password: &str) -> bool {
-        // No dialog in between: the borrow ends with this function.
-        match self.slots.borrow().as_ref() {
-            None => true,
-            Some(ctx) => !duress::other_opens_with(ctx, new_password),
-        }
+        seal_with_change(body, password, self.slots.borrow().as_ref(), change, duress::DEFAULT_KDF)
     }
 }
 
@@ -247,6 +348,7 @@ mod tests {
         entry: Entry,
         confirm: bool,
         answer: RefCell<Option<DuressRequest>>,
+        discard: bool,
         valid: bool,
         backup: Result<(), String>,
         save: Result<(), String>,
@@ -260,6 +362,7 @@ mod tests {
             entry,
             confirm: true,
             answer: RefCell::new(answer),
+            discard: true,
             valid: true,
             backup: Ok(()),
             save: Ok(()),
@@ -285,6 +388,10 @@ mod tests {
         fn ask(&self, entry: Entry) -> Option<DuressRequest> {
             self.calls.borrow_mut().push(format!("ask {:?}", entry));
             self.answer.borrow_mut().take()
+        }
+        fn confirm_discard(&self) -> bool {
+            self.calls.borrow_mut().push("discard".into());
+            self.discard
         }
         fn still_valid(&self) -> bool {
             self.calls.borrow_mut().push("valid".into());
@@ -376,7 +483,7 @@ mod tests {
         assert_eq!(run_duress(&f), DuressOutcome::SaveFailed("write failed".into()));
         assert_eq!(
             calls(&f),
-            ["entry", "confirm", "ask Owner { enabled: true }", "valid", "backup", "stage", "save", "unstage", "tell SaveFailed(\"write failed\")"]
+            ["entry", "confirm", "ask Owner { enabled: true }", "discard", "valid", "backup", "stage", "save", "unstage", "tell SaveFailed(\"write failed\")"]
         );
         assert!(!*f.staged.borrow());
         assert_eq!(*f.role.borrow(), DuressRole::Enabled);
@@ -393,6 +500,196 @@ mod tests {
             assert_eq!(run_duress(&f), DuressOutcome::Cancelled);
             assert!(!calls(&f).contains(&"backup".to_string()));
         }
+    }
+
+    /// Reviewer pass 1 (minor): Disable and Replace destroy the current decoy
+    /// (the safety backup holds the real notes only): asked once, after the
+    /// dialog and before the lock check; No changes nothing. Setting a first
+    /// decoy, or one again after a disable, asks nothing.
+    #[test]
+    fn losing_the_current_decoy_is_confirmed_first() {
+        for answer in [set(), Some(DuressRequest::Disable)] {
+            let mut f = fake(Entry::Owner { enabled: true }, answer);
+            f.discard = false;
+            assert_eq!(run_duress(&f), DuressOutcome::Cancelled);
+            assert_eq!(calls(&f), ["entry", "confirm", "ask Owner { enabled: true }", "discard"]);
+            assert!(!*f.staged.borrow());
+        }
+        let f = fake(Entry::Owner { enabled: true }, set());
+        assert_eq!(run_duress(&f), DuressOutcome::Enabled);
+        assert_eq!(calls(&f), ["entry", "confirm", "ask Owner { enabled: true }", "discard", "valid", "backup", "stage", "save", "tell Enabled"]);
+        for entry in [Entry::Offer, Entry::Owner { enabled: false }] {
+            let f = fake(entry, set());
+            assert_eq!(run_duress(&f), DuressOutcome::Enabled);
+            assert!(!calls(&f).contains(&"discard".to_string()), "{entry:?}");
+        }
+    }
+
+    // ── The real stage, unstage and seal (reviewer M3, refuter M15) ──
+
+    const FAST: duress::Kdf = (8, 1, 1);
+    const REAL_PW: &str = "real password 1";
+    const DECOY_PW: &str = "groceries-2026";
+
+    fn set_request() -> DuressRequest {
+        DuressRequest::Set { password: Zeroizing::new(DECOY_PW.into()), text: Zeroizing::new("milk".into()) }
+    }
+
+    /// What `save_note` seals: the settings header over the note, compressed.
+    fn body_of(settings: &crate::settings::Settings, note: &str) -> Zeroizing<String> {
+        let combined = Zeroizing::new(settings.serialize(note));
+        Zeroizing::new(crate::features::compression::compress(&combined))
+    }
+
+    /// The settings and note text a session opened with `password` reads.
+    fn open_settings(payload: &[u8], password: &str) -> (crate::settings::Settings, String, Option<SlotContext>) {
+        let opened = duress::open(payload, password).expect("opens");
+        let text = crate::features::compression::decompress(&opened.text);
+        let (settings, note) = crate::settings::Settings::parse(&text);
+        (settings, note, opened.slots)
+    }
+
+    /// Reviewer pass 1 (M3): enabling claims the other slot in the real
+    /// notes' own settings, saved with them: their next session owns the
+    /// decoy (Replace / Disable offered), the decoy's session does not.
+    #[test]
+    fn enabling_saves_the_claim_on_the_other_slot_in_the_real_notes() {
+        let mut settings = crate::settings::Settings::default();
+        let mut pending = None;
+        let previous = stage_request(&mut settings, &mut pending, set_request());
+        assert_eq!(previous, DuressRole::None);
+        assert_eq!(settings.duress, DuressRole::Enabled);
+        assert!(matches!(&pending, Some(SlotChange::Enable { password, .. }) if password.as_str() == DECOY_PW));
+
+        let body = body_of(&settings, "the real notes");
+        let (payload, new_slots) = seal_with_change(&body, REAL_PW, None, pending.take(), FAST).unwrap();
+        assert!(duress::is_two_slot(&payload));
+        assert!(new_slots.is_some());
+
+        let (real, note, slots) = open_settings(&payload, REAL_PW);
+        assert_eq!(note, "the real notes");
+        assert_eq!(real.duress, DuressRole::Enabled);
+        let role = duress::reconcile(slots.as_ref(), real.duress);
+        assert_eq!(duress::entry(slots.as_ref(), role), Entry::Owner { enabled: true });
+        assert_eq!(slots.map(|s| s.own()), new_slots.map(|s| s.own()));
+
+        let (decoy, _, slots) = open_settings(&payload, DECOY_PW);
+        assert_eq!(decoy.duress, DuressRole::None);
+        assert_eq!(duress::entry(slots.as_ref(), duress::reconcile(slots.as_ref(), decoy.duress)), Entry::Hidden);
+    }
+
+    /// Disabling keeps the claim (as Disabled) and replaces the decoy by
+    /// noise: the real session can enable again, the duress password opens
+    /// nothing.
+    #[test]
+    fn disabling_saves_a_disabled_claim_and_noise() {
+        let mut settings = crate::settings::Settings::default();
+        let mut pending = None;
+        stage_request(&mut settings, &mut pending, set_request());
+        let (payload, slots) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, None, pending.take(), FAST).unwrap();
+        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        assert_eq!(previous, DuressRole::Enabled);
+        assert_eq!(settings.duress, DuressRole::Disabled);
+        assert!(matches!(pending, Some(SlotChange::Noise)));
+        let (disabled, _) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
+        assert_eq!(disabled.len(), payload.len());
+        let (real, _, slots) = open_settings(&disabled, REAL_PW);
+        assert_eq!(duress::entry(slots.as_ref(), real.duress), Entry::Owner { enabled: false });
+        assert!(matches!(duress::open(&disabled, DECOY_PW), Err(crate::crypto::CryptoError::HmacMismatch)));
+        // Noise without slots is an error, never a silent single blob.
+        assert!(seal_with_change("notes", REAL_PW, None, Some(SlotChange::Noise), FAST).is_err());
+    }
+
+    /// Refuter pass 1 (M15): a failed save is undone for real. A failed
+    /// enable on a single-blob note leaves no claim and nothing pending:
+    /// the next save is the 2.2.0 single blob, without a `duress_slot`
+    /// line. A failed disable keeps the decoy's claim as Enabled.
+    #[test]
+    fn unstaging_restores_the_setting_and_drops_the_change() {
+        let mut settings = crate::settings::Settings::default();
+        let mut pending = None;
+        let previous = stage_request(&mut settings, &mut pending, set_request());
+        unstage_request(&mut settings, &mut pending, previous);
+        assert_eq!(settings.duress, DuressRole::None);
+        assert!(pending.is_none());
+        let body = body_of(&settings, "notes");
+        assert!(!crate::features::compression::decompress(&body).contains("duress_slot"));
+        let (payload, new_slots) = seal_with_change(&body, REAL_PW, None, pending.take(), FAST).unwrap();
+        assert!(!duress::is_two_slot(&payload) && new_slots.is_none());
+        let plain = crate::crypto::decrypt(&payload, REAL_PW).expect("the reader of 2.2.0");
+        assert!(!crate::features::compression::decompress(&plain).contains("duress_slot"));
+
+        settings.duress = DuressRole::Enabled;
+        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        unstage_request(&mut settings, &mut pending, previous);
+        assert_eq!(settings.duress, DuressRole::Enabled);
+        assert!(pending.is_none());
+    }
+
+    // ── Password change (reviewer M4, refuter M6) ──
+
+    /// A fake whose check is the real rule over real slots.
+    struct FakePassword {
+        slots: Option<SlotContext>,
+        password: RefCell<String>,
+        modified: RefCell<bool>,
+        calls: RefCell<Vec<&'static str>>,
+    }
+
+    impl PasswordSteps for FakePassword {
+        fn fits(&self, new_password: &str) -> bool {
+            self.calls.borrow_mut().push("fits");
+            duress::password_fits(self.slots.as_ref(), new_password)
+        }
+        fn refuse(&self) {
+            self.calls.borrow_mut().push("refuse");
+        }
+        fn assign(&self, new_password: Zeroizing<String>) {
+            self.calls.borrow_mut().push("assign");
+            *self.password.borrow_mut() = new_password.to_string();
+        }
+        fn mark_modified(&self) {
+            self.calls.borrow_mut().push("modified");
+            *self.modified.borrow_mut() = true;
+        }
+        fn offer_purge(&self) {
+            self.calls.borrow_mut().push("purge");
+        }
+    }
+
+    fn password_fake(own_pw: &str) -> FakePassword {
+        let (payload, _) = duress::enable("real", REAL_PW, "decoy", DECOY_PW, None, FAST).unwrap();
+        FakePassword {
+            slots: duress::open(&payload, own_pw).unwrap().slots,
+            password: RefCell::new(own_pw.into()),
+            modified: RefCell::new(false),
+            calls: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// A new password that opens the other slot is refused in both sessions:
+    /// the session password and the modified flag stay as they were, and no
+    /// purge is offered.
+    #[test]
+    fn a_password_that_opens_the_other_slot_changes_nothing() {
+        for (own, other) in [(REAL_PW, DECOY_PW), (DECOY_PW, REAL_PW)] {
+            let f = password_fake(own);
+            assert!(!apply_new_password(&f, Zeroizing::new(other.into())));
+            assert_eq!(*f.calls.borrow(), ["fits", "refuse"]);
+            assert_eq!(f.password.borrow().as_str(), own);
+            assert!(!*f.modified.borrow());
+        }
+    }
+
+    #[test]
+    fn another_password_is_assigned_marked_then_the_purge_offered() {
+        let f = password_fake(REAL_PW);
+        assert!(apply_new_password(&f, Zeroizing::new("a brand new one".into())));
+        assert_eq!(*f.calls.borrow(), ["fits", "assign", "modified", "purge"]);
+        assert_eq!(f.password.borrow().as_str(), "a brand new one");
+        let mut single = password_fake(REAL_PW);
+        single.slots = None;
+        assert!(apply_new_password(&single, Zeroizing::new(DECOY_PW.into())), "a single blob takes any password");
     }
 
     /// The window wiring the fakes cannot see: the save path seals through
@@ -412,11 +709,29 @@ mod tests {
 
         let lock_ops = crate::read_source(dir.join("lock_ops.rs"));
         assert!(lock_ops.contains("crate::ui::dialogs::unlock::show_with_parent(&encrypted, parent, own)"));
+        // Both unlocks of an open session expect its slot (`session_slot`,
+        // tested in features::duress), computed nowhere else.
+        assert_eq!(lock_ops.matches("let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());").count(), 2);
+        assert_eq!(lock_ops.matches("let own").count(), 2);
         let overlay = &lock_ops[lock_ops.find("pub(super) fn on_unlock_overlay(&self)").expect("overlay")..];
         assert!(overlay.contains("crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::Expect::Session(own))"));
 
+        // Both password changes go through `apply_new_password` with the
+        // real steps, which check the other slot; nothing else assigns it.
         let prefs = crate::read_source(dir.join("prefs_ops.rs"));
-        assert_eq!(prefs.matches("self.password_fits_slots(").count(), 2, "both password changes");
+        assert_eq!(
+            prefs.matches("super::duress_ops::apply_new_password(&super::duress_ops::EditorPassword { form: self }, new_password);").count(),
+            2,
+            "both password changes"
+        );
+        assert!(!prefs.contains("self.password.borrow_mut()"));
+        let ops = crate::read_source(dir.join("duress_ops.rs"));
+        let steps = &ops[ops.find("impl PasswordSteps for EditorPassword<'_>").expect("steps")..];
+        assert!(steps[..steps.find("fn refuse").unwrap()].contains("duress::password_fits(self.form.slots.borrow().as_ref(), new_password)"));
+        let editor = &ops[ops.find("impl DuressSteps for EditorDuress<'_>").expect("duress steps")..];
+        assert!(editor.contains("stage_request(&mut self.form.settings.borrow_mut(), &mut self.form.slot_change.borrow_mut(), request)"));
+        assert!(editor.contains("unstage_request(&mut self.form.settings.borrow_mut(), &mut self.form.slot_change.borrow_mut(), previous);"));
+        assert!(ops.contains("seal_with_change(body, password, self.slots.borrow().as_ref(), change, duress::DEFAULT_KDF)"));
 
         // An import (.lnbak or another exe) keeps the claim on the other slot.
         let backup = crate::read_source(dir.join("backup_ops.rs"));

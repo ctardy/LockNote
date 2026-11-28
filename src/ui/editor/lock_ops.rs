@@ -30,7 +30,7 @@ impl EditorForm {
         let parent = if let nwg::ControlHandle::Hwnd(h) = self.window.handle { h as isize } else { 0 };
         // Duress password: only this session's slot unlocks it (the other
         // password is a wrong one here, after the same work).
-        let own = self.slots.borrow().as_ref().map(|s| s.own());
+        let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());
         // The unlock window is not a registered LockNote dialog: counted as
         // a modal through the guard (pass 5).
         let unlocked = {
@@ -636,7 +636,7 @@ impl EditorForm {
         self.lock_status_msg.set(Tone::Neutral, &t("unlock.decrypting"));
 
         // Duress password: only this session's slot lifts the lock.
-        let own = self.slots.borrow().as_ref().map(|s| s.own());
+        let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());
         match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::Expect::Session(own)) {
             Ok(opened) => {
                 self.restore_after_unlock(pw, opened);

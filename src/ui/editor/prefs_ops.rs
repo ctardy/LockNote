@@ -11,13 +11,7 @@ impl EditorForm {
         if let Some(new_password) = crate::ui::dialogs::create_password::show(min_len) {
             // Duress password: a password that opens the other slot is
             // refused (the same words in both sessions).
-            if !self.password_fits_slots(&new_password) {
-                self.inform(&t("security.title"), &t("security.pw_unusable"));
-                return;
-            }
-            *self.password.borrow_mut() = new_password;
-            self.mark_modified();
-            self.offer_purge_auto_backups();
+            super::duress_ops::apply_new_password(&super::duress_ops::EditorPassword { form: self }, new_password);
         }
     }
 
@@ -190,22 +184,12 @@ impl EditorForm {
                 settings.clipboard_clear = changes.clipboard_clear;
             }
             drop(settings);
+            // The other changes apply first, before any message.
+            self.mark_modified();
             // Duress password: a password that opens the other slot is
             // refused, the other changes still apply.
-            let new_password = match changes.new_password {
-                Some(p) if !self.password_fits_slots(&p) => {
-                    self.inform(&t("security.title"), &t("security.pw_unusable"));
-                    None
-                }
-                other => other,
-            };
-            let password_changed = new_password.is_some();
-            if let Some(new_password) = new_password {
-                *self.password.borrow_mut() = new_password;
-            }
-            self.mark_modified();
-            if password_changed {
-                self.offer_purge_auto_backups();
+            if let Some(new_password) = changes.new_password.take() {
+                super::duress_ops::apply_new_password(&super::duress_ops::EditorPassword { form: self }, new_password);
             }
             if changes.open_duress && self.still_valid(epoch) {
                 self.on_duress();
