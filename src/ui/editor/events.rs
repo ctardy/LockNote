@@ -719,7 +719,7 @@ impl EditorForm {
                                 }
                             };
                             match url {
-                                Err(err) => eprintln!("en_link: invalid range err={:?}", err),
+                                Err(err) => eprintln!("WARN en_link: invalid range err={:?}", err),
                                 Ok(url) => open_web_link(&url),
                             }
                         }

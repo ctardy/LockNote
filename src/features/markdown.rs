@@ -176,6 +176,8 @@ pub fn render(source: &str) -> Result<Rendered, RenderError> {
             out.span(start, Style::Code);
             Block::Code
         } else if let Some((level, title)) = super::outline::atx(line) {
+            // A copy of the note's heading: wiped when dropped.
+            let title = zeroize::Zeroizing::new(title);
             inline(&mut out, &title, 0);
             out.span(start, Style::Heading(level));
             Block::Heading(level)
@@ -772,6 +774,11 @@ fn push_rtf_char(out: &mut String, c: char) {
 /// faster than the number of runs (18 s for 49000 runs, measured). The
 /// text it shows is `r.text`, position for position. Links are underlined
 /// in the accent colour; the window marks them clickable (`CFE_LINK`).
+///
+/// The document is built in a `Zeroizing` string. The short-lived pieces
+/// pushed into it (one `\uN?` escape per non-ASCII UTF-16 unit, the
+/// control words of a style change) hold at most one code unit of the
+/// note, never a run of its text, so they are not wiped one by one.
 pub fn to_rtf(r: &Rendered, look: &RtfLook) -> zeroize::Zeroizing<String> {
     let mut out = zeroize::Zeroizing::new(String::with_capacity(r.text.len() * 2 + 512));
     out.push_str("{\\rtf1\\ansi\\deff0\\uc1");

@@ -220,7 +220,8 @@ impl EditorForm {
         let alt = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0;
 
         // The Markdown preview is left before any other shortcut acts (it
-        // acts on the editor, shown again); Esc only leaves it.
+        // acts on the editor, shown again); Esc then reaches on_escape,
+        // which only gives the focus back to the editor.
         if preview_closing_key(vk, ctrl, alt) && !(ctrl && shift && !alt && vk == 0x4D) {
             self.close_markdown_preview("shortcut");
         }

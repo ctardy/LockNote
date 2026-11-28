@@ -173,8 +173,14 @@ fn select(hwnd: HWND, start: usize, end: usize) {
 /// control refused the text or shows another length (the link positions
 /// would be wrong); a link that could not be marked is counted and logged.
 pub(super) fn apply_rendered(hwnd: HWND, r: &Rendered, look: &PreviewLook) -> Result<(), String> {
+    apply_rendered_expecting(hwnd, r, look, r.text.encode_utf16().count())
+}
+
+/// `apply_rendered`, the control having to show `expected` positions
+/// (the tests hand it another length to prove the check).
+fn apply_rendered_expecting(hwnd: HWND, r: &Rendered, look: &PreviewLook, expected: usize) -> Result<(), String> {
     send(hwnd, WM_SETREDRAW, 0, 0);
-    let result = fill(hwnd, r, look);
+    let result = fill(hwnd, r, look, expected);
     send(hwnd, WM_SETREDRAW, 1, 0);
     unsafe {
         let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), None, true);
@@ -182,7 +188,7 @@ pub(super) fn apply_rendered(hwnd: HWND, r: &Rendered, look: &PreviewLook) -> Re
     result
 }
 
-fn fill(hwnd: HWND, r: &Rendered, look: &PreviewLook) -> Result<(), String> {
+fn fill(hwnd: HWND, r: &Rendered, look: &PreviewLook, expected: usize) -> Result<(), String> {
     send(hwnd, EM_SETBKGNDCOLOR, 0, look.pal.editor_background.to_colorref() as isize);
     // One RTF document (ASCII), read in one pass: SETTEXTEX { ST_DEFAULT, CP_ACP }.
     let rtf = markdown::to_rtf(r, &look.rtf());
@@ -195,9 +201,7 @@ fn fill(hwnd: HWND, r: &Rendered, look: &PreviewLook) -> Result<(), String> {
     if set == 0 {
         return Err("the preview control refused the text (EM_SETTEXTEX)".to_string());
     }
-    let expected = r.text.encode_utf16().count();
-    let length: [u32; 2] = [GTL_PRECISE_NUMCHARS, CP_UTF16];
-    let shown = send(hwnd, EM_GETTEXTLENGTHEX, length.as_ptr() as usize, 0);
+    let shown = shown_length(hwnd);
     if usize::try_from(shown).ok() != Some(expected) {
         return Err(format!("the preview shows {} characters instead of {}", shown, expected));
     }
@@ -214,6 +218,83 @@ fn fill(hwnd: HWND, r: &Rendered, look: &PreviewLook) -> Result<(), String> {
         eprintln!("WARN markdown_preview: links not clickable count={} of={}", refused, r.links.len());
     }
     Ok(())
+}
+
+/// The number of RichEdit positions the control `hwnd` shows.
+fn shown_length(hwnd: HWND) -> isize {
+    let length: [u32; 2] = [GTL_PRECISE_NUMCHARS, CP_UTF16];
+    send(hwnd, EM_GETTEXTLENGTHEX, length.as_ptr() as usize, 0)
+}
+
+/// Empty the preview control `hwnd`: nothing of the note stays in it.
+pub(super) fn empty_preview(hwnd: HWND) {
+    send(hwnd, WM_SETTEXT, 0, [0u16].as_ptr() as isize);
+    let left = shown_length(hwnd);
+    if left != 0 {
+        eprintln!("ERROR markdown_preview: the control was not emptied units={}", left);
+    }
+}
+
+/// The window steps of opening and closing the preview (a fake in the
+/// sequence tests; `FormPreviewWindow` on the real window).
+pub(super) trait PreviewWindow {
+    /// Format `r` into the preview control; `Err` (why) when refused.
+    fn fill(&mut self, r: &Rendered) -> Result<(), String>;
+    /// Keep the links of `r` (for EN_LINK).
+    fn keep_links(&mut self, r: &Rendered);
+    /// Note the gutter state, mark the preview open, check the menu item.
+    fn mark_open(&mut self);
+    /// Lay the preview over the editor, hide the editor, focus the preview.
+    fn cover_editor(&mut self);
+    /// Mark the preview closed; `false` when it was not open.
+    fn mark_closed(&mut self) -> bool;
+    fn preview_has_focus(&self) -> bool;
+    fn hide_preview(&mut self);
+    /// Empty the preview control.
+    fn empty_preview(&mut self);
+    /// Drop the kept links (their URLs are wiped).
+    fn forget_links(&mut self);
+    fn show_editor(&mut self);
+    /// Show the gutter again if the preview hid it.
+    fn restore_gutter(&mut self);
+    fn uncheck_menu(&mut self);
+    /// Post the deferred gutter repaint.
+    fn post_gutter_repaint(&mut self);
+    fn focus_editor(&mut self);
+}
+
+/// Open steps: fill the control, then show it in place of the editor. A
+/// refused fill empties the control and leaves the editor shown.
+pub(super) fn show_steps<W: PreviewWindow>(w: &mut W, r: &Rendered) -> Result<(), String> {
+    if let Err(e) = w.fill(r) {
+        w.empty_preview();
+        return Err(e);
+    }
+    w.keep_links(r);
+    w.mark_open();
+    w.cover_editor();
+    Ok(())
+}
+
+/// Close steps, when open: hidden, emptied, links forgotten, the editor
+/// and the gutter shown again, the menu unchecked; the focus goes back to
+/// the editor if the preview had it. `false` when it was not open.
+pub(super) fn close_steps<W: PreviewWindow>(w: &mut W) -> bool {
+    if !w.mark_closed() {
+        return false;
+    }
+    let had_focus = w.preview_has_focus();
+    w.hide_preview();
+    w.empty_preview();
+    w.forget_links();
+    w.show_editor();
+    w.restore_gutter();
+    w.uncheck_menu();
+    w.post_gutter_repaint();
+    if had_focus {
+        w.focus_editor();
+    }
+    true
 }
 
 /// Set up the preview control once (build): no frame, no undo history,
@@ -246,79 +327,19 @@ impl EditorForm {
         }
     }
 
-    /// Show `r` over the editor: the control filled, then shown in place of
-    /// the editor and the gutter. The editor is not touched.
+    /// Show `r` over the editor (`show_steps`). The editor is not touched.
     fn show_markdown_preview(&self, r: &Rendered) -> Result<(), String> {
-        let Some(hwnd) = super::tom::hwnd_of(self.markdown_preview.handle) else {
-            return Err("the preview control has no window handle".to_string());
-        };
-        let body_half_points = (self.editor_font_state.borrow().size_pt * 2.0).round() as i32;
-        let look = PreviewLook { body_half_points, pal: crate::theme::current() };
-        surface::theme_scrollbars(hwnd);
-        if let Err(e) = apply_rendered(hwnd, r, &look) {
-            send(hwnd, WM_SETTEXT, 0, [0u16].as_ptr() as isize);
-            return Err(e);
-        }
-        // Copies that wipe their URL when dropped (markdown::Link).
-        self.markdown_preview_links.set(r.links.clone());
-        let gutter = *self.gutter_hwnd.borrow();
-        let gutter_shown = gutter != 0
-            && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(HWND(gutter as *mut _)) }.as_bool();
-        self.markdown_preview_hid_gutter.set(gutter_shown);
-        self.markdown_preview_open.set(true);
-        self.menu_view_markdown_preview.set_checked(true);
-        // Places the preview and hides the gutter.
-        self.layout_controls();
-        self.editor.set_visible(false);
-        self.markdown_preview.set_visible(true);
-        self.markdown_preview.set_focus();
-        Ok(())
+        show_steps(&mut FormPreviewWindow::new(self), r)
     }
 
-    /// Leave the preview, if open: hidden, emptied, its links forgotten, the
-    /// editor and the gutter shown again. Runs inside the editor's own
-    /// messages (WM_SETTEXT...): only `Cell`s and window calls, no borrow,
-    /// no layout (the gutter repaint is posted).
+    /// Leave the preview, if open (`close_steps`): hidden, emptied, its
+    /// links forgotten, the editor and the gutter shown again. Runs inside
+    /// the editor's own messages (WM_SETTEXT...): only `Cell`s and window
+    /// calls, no borrow held, no layout (the gutter repaint is posted).
     pub(super) fn close_markdown_preview(&self, reason: &str) {
-        if !self.markdown_preview_open.replace(false) {
-            return;
+        if close_steps(&mut FormPreviewWindow::new(self)) {
+            eprintln!("INFO markdown_preview: closed reason={}", reason);
         }
-        let preview = super::tom::hwnd_of(self.markdown_preview.handle);
-        let had_focus = preview.is_some_and(|h| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == h);
-        self.markdown_preview.set_visible(false);
-        // Nothing of the note stays in the preview.
-        if let Some(h) = preview {
-            send(h, WM_SETTEXT, 0, [0u16].as_ptr() as isize);
-        }
-        drop(self.markdown_preview_links.take());
-        self.editor.set_visible(true);
-        if self.markdown_preview_hid_gutter.replace(false) {
-            match self.gutter_hwnd.try_borrow().map(|g| *g) {
-                Ok(gutter) if gutter != 0 => unsafe {
-                    let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
-                        HWND(gutter as *mut _),
-                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNA,
-                    );
-                },
-                Ok(_) => {}
-                Err(_) => eprintln!("WARN markdown_preview: gutter handle borrowed, shown at the next layout"),
-            }
-        }
-        self.menu_view_markdown_preview.set_checked(false);
-        if let nwg::ControlHandle::Hwnd(win) = self.window.handle {
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-                    Some(HWND(win as *mut _)),
-                    0x8003, // WM_APP+3: deferred gutter repaint
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            }
-        }
-        if had_focus {
-            self.editor.set_focus();
-        }
-        eprintln!("INFO markdown_preview: closed reason={}", reason);
     }
 
     /// The preview control's window, to tell its notifications (0: none).
@@ -407,6 +428,114 @@ impl PreviewSteps for FormPreviewSteps<'_> {
 
     fn tell_unreadable(&mut self, e: &EditorTextError) {
         self.form.tell_unreadable("markdown_preview", e);
+    }
+}
+
+/// `PreviewWindow` on the real window.
+struct FormPreviewWindow<'a> {
+    form: &'a EditorForm,
+    hwnd: Option<HWND>,
+}
+
+impl<'a> FormPreviewWindow<'a> {
+    fn new(form: &'a EditorForm) -> Self {
+        FormPreviewWindow { form, hwnd: super::tom::hwnd_of(form.markdown_preview.handle) }
+    }
+}
+
+impl PreviewWindow for FormPreviewWindow<'_> {
+    fn fill(&mut self, r: &Rendered) -> Result<(), String> {
+        let Some(hwnd) = self.hwnd else {
+            return Err("the preview control has no window handle".to_string());
+        };
+        let body_half_points = (self.form.editor_font_state.borrow().size_pt * 2.0).round() as i32;
+        let look = PreviewLook { body_half_points, pal: crate::theme::current() };
+        surface::theme_scrollbars(hwnd);
+        apply_rendered(hwnd, r, &look)
+    }
+
+    /// Copies that wipe their URL when dropped (markdown::Link).
+    fn keep_links(&mut self, r: &Rendered) {
+        self.form.markdown_preview_links.set(r.links.clone());
+    }
+
+    fn mark_open(&mut self) {
+        let gutter = *self.form.gutter_hwnd.borrow();
+        let gutter_shown = gutter != 0
+            && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(HWND(gutter as *mut _)) }.as_bool();
+        self.form.markdown_preview_hid_gutter.set(gutter_shown);
+        self.form.markdown_preview_open.set(true);
+        self.form.menu_view_markdown_preview.set_checked(true);
+    }
+
+    fn cover_editor(&mut self) {
+        // Places the preview and hides the gutter.
+        self.form.layout_controls();
+        self.form.editor.set_visible(false);
+        self.form.markdown_preview.set_visible(true);
+        self.form.markdown_preview.set_focus();
+    }
+
+    fn mark_closed(&mut self) -> bool {
+        self.form.markdown_preview_open.replace(false)
+    }
+
+    fn preview_has_focus(&self) -> bool {
+        self.hwnd.is_some_and(|h| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == h)
+    }
+
+    fn hide_preview(&mut self) {
+        self.form.markdown_preview.set_visible(false);
+    }
+
+    fn empty_preview(&mut self) {
+        if let Some(h) = self.hwnd {
+            empty_preview(h);
+        }
+    }
+
+    fn forget_links(&mut self) {
+        drop(self.form.markdown_preview_links.take());
+    }
+
+    fn show_editor(&mut self) {
+        self.form.editor.set_visible(true);
+    }
+
+    fn restore_gutter(&mut self) {
+        if self.form.markdown_preview_hid_gutter.replace(false) {
+            match self.form.gutter_hwnd.try_borrow().map(|g| *g) {
+                Ok(gutter) if gutter != 0 => unsafe {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
+                        HWND(gutter as *mut _),
+                        windows::Win32::UI::WindowsAndMessaging::SW_SHOWNA,
+                    );
+                },
+                Ok(_) => {}
+                Err(_) => eprintln!("WARN markdown_preview: gutter handle borrowed, shown at the next layout"),
+            }
+        }
+    }
+
+    fn uncheck_menu(&mut self) {
+        self.form.menu_view_markdown_preview.set_checked(false);
+    }
+
+    fn post_gutter_repaint(&mut self) {
+        if let nwg::ControlHandle::Hwnd(win) = self.form.window.handle {
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    Some(HWND(win as *mut _)),
+                    0x8003, // WM_APP+3: deferred gutter repaint
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    }
+
+    fn focus_editor(&mut self) {
+        self.form.editor.set_focus();
     }
 }
 
@@ -537,6 +666,179 @@ mod tests {
         for vk in [0x10, 0x11, 0x12, 0xA2, 0xA3, 0x5B] {
             assert!(!preview_closing_key(vk, true, false), "modifier {vk:#x}");
         }
+    }
+
+    // ── Open and close steps (a fake window, see CONTRIBUTING) ──
+
+    /// A window that records each step and keeps what the real one keeps:
+    /// the control's text, the links, the editor's visibility.
+    #[derive(Default)]
+    struct FakeWindow {
+        log: Vec<&'static str>,
+        open: bool,
+        focused: bool,
+        control: String,
+        links: Vec<crate::features::markdown::Link>,
+        editor_shown: bool,
+        /// `fill` writes part of the text, then fails (the shown length).
+        fail: bool,
+    }
+
+    impl PreviewWindow for FakeWindow {
+        fn fill(&mut self, r: &Rendered) -> Result<(), String> {
+            self.log.push("fill");
+            self.control = r.text.clone();
+            if self.fail {
+                return Err("the preview shows 3 characters instead of 4".into());
+            }
+            Ok(())
+        }
+        fn keep_links(&mut self, r: &Rendered) {
+            self.log.push("keep_links");
+            self.links = r.links.clone();
+        }
+        fn mark_open(&mut self) {
+            self.log.push("mark_open");
+            self.open = true;
+        }
+        fn cover_editor(&mut self) {
+            self.log.push("cover_editor");
+            self.editor_shown = false;
+            self.focused = true;
+        }
+        fn mark_closed(&mut self) -> bool {
+            self.log.push("mark_closed");
+            std::mem::replace(&mut self.open, false)
+        }
+        fn preview_has_focus(&self) -> bool {
+            self.focused
+        }
+        fn hide_preview(&mut self) {
+            self.log.push("hide_preview");
+        }
+        fn empty_preview(&mut self) {
+            self.log.push("empty_preview");
+            self.control.clear();
+        }
+        fn forget_links(&mut self) {
+            self.log.push("forget_links");
+            self.links.clear();
+        }
+        fn show_editor(&mut self) {
+            self.log.push("show_editor");
+            self.editor_shown = true;
+        }
+        fn restore_gutter(&mut self) {
+            self.log.push("restore_gutter");
+        }
+        fn uncheck_menu(&mut self) {
+            self.log.push("uncheck_menu");
+        }
+        fn post_gutter_repaint(&mut self) {
+            self.log.push("post_gutter_repaint");
+        }
+        fn focus_editor(&mut self) {
+            self.log.push("focus_editor");
+            self.focused = false;
+        }
+    }
+
+    fn rendered(src: &str) -> Rendered {
+        crate::features::markdown::render(src).expect("rendered")
+    }
+
+    #[test]
+    fn opening_fills_keeps_the_links_then_covers_the_editor() {
+        let mut w = FakeWindow { editor_shown: true, ..FakeWindow::default() };
+        assert_eq!(show_steps(&mut w, &rendered("[a](https://e.com)")), Ok(()));
+        assert_eq!(w.log, ["fill", "keep_links", "mark_open", "cover_editor"]);
+        assert_eq!(w.links.len(), 1);
+        assert!(w.open && !w.editor_shown);
+    }
+
+    /// A refused fill (wrong length...) leaves nothing in the control, no
+    /// link kept, the preview closed and the editor shown.
+    #[test]
+    fn a_refused_fill_empties_the_control_and_keeps_the_editor() {
+        let mut w = FakeWindow { editor_shown: true, fail: true, ..FakeWindow::default() };
+        let r = rendered("secret [a](https://e.com)");
+        assert!(show_steps(&mut w, &r).is_err());
+        assert_eq!(w.log, ["fill", "empty_preview"]);
+        assert!(w.control.is_empty(), "{}", w.control);
+        assert!(w.links.is_empty() && !w.open && w.editor_shown);
+    }
+
+    /// Open then close: nothing of the note stays outside the tab (control
+    /// emptied, links dropped), the editor is shown and focused again.
+    #[test]
+    fn closing_empties_forgets_the_links_and_shows_the_editor() {
+        let mut w = FakeWindow { editor_shown: true, ..FakeWindow::default() };
+        show_steps(&mut w, &rendered("**secret** [a](https://e.com)")).expect("opened");
+        w.log.clear();
+        assert!(close_steps(&mut w));
+        assert_eq!(
+            w.log,
+            [
+                "mark_closed", "hide_preview", "empty_preview", "forget_links", "show_editor",
+                "restore_gutter", "uncheck_menu", "post_gutter_repaint", "focus_editor",
+            ]
+        );
+        assert!(w.control.is_empty() && w.links.is_empty());
+        assert!(w.editor_shown && !w.open);
+    }
+
+    #[test]
+    fn closing_without_the_focus_leaves_the_focus_alone() {
+        let mut w = FakeWindow { open: true, focused: false, control: "x".into(), ..FakeWindow::default() };
+        assert!(close_steps(&mut w));
+        assert!(!w.log.contains(&"focus_editor"), "{:?}", w.log);
+        assert!(w.control.is_empty() && w.editor_shown);
+    }
+
+    #[test]
+    fn closing_a_closed_preview_does_nothing() {
+        let mut w = FakeWindow::default();
+        assert!(!close_steps(&mut w));
+        assert_eq!(w.log, ["mark_closed"]);
+    }
+
+    /// Each step of the real window does what its name says (the fake
+    /// above cannot see these lines).
+    #[test]
+    fn the_real_window_steps_do_their_work() {
+        let me = source("markdown_preview.rs");
+        let real = &me[me.find("impl PreviewWindow for FormPreviewWindow<'_> {").expect("real window")..];
+        let step = |head: &str, needle: &str| {
+            let b = body(real, head);
+            assert!(b.contains(needle), "{head} must contain {needle}: {b}");
+        };
+        step("    fn fill(&mut self", "apply_rendered(hwnd, r, &look)");
+        step("    fn keep_links(&mut self", "self.form.markdown_preview_links.set(r.links.clone());");
+        step("    fn mark_open(&mut self", "self.form.markdown_preview_open.set(true);");
+        step("    fn mark_open(&mut self", "self.form.markdown_preview_hid_gutter.set(gutter_shown);");
+        step("    fn mark_open(&mut self", "self.form.menu_view_markdown_preview.set_checked(true);");
+        step("    fn cover_editor(&mut self", "self.form.layout_controls();");
+        step("    fn cover_editor(&mut self", "self.form.editor.set_visible(false);");
+        step("    fn cover_editor(&mut self", "self.form.markdown_preview.set_visible(true);");
+        step("    fn mark_closed(&mut self", "self.form.markdown_preview_open.replace(false)");
+        step("    fn preview_has_focus(&self", "GetFocus() } == h");
+        step("    fn hide_preview(&mut self", "self.form.markdown_preview.set_visible(false);");
+        step("    fn empty_preview(&mut self", "empty_preview(h);");
+        step("    fn forget_links(&mut self", "drop(self.form.markdown_preview_links.take());");
+        step("    fn show_editor(&mut self", "self.form.editor.set_visible(true);");
+        step("    fn restore_gutter(&mut self", "SW_SHOWNA");
+        step("    fn uncheck_menu(&mut self", "self.form.menu_view_markdown_preview.set_checked(false);");
+        step("    fn post_gutter_repaint(&mut self", "0x8003");
+        step("    fn focus_editor(&mut self", "self.form.editor.set_focus();");
+        let form = body(&me, "    fn show_markdown_preview(");
+        assert!(form.contains("show_steps(&mut FormPreviewWindow::new(self), r)"), "{form}");
+        let close = body(&me, "    pub(super) fn close_markdown_preview(");
+        assert!(close.contains("if close_steps(&mut FormPreviewWindow::new(self)) {"), "{close}");
+        let steps = &me[me.find("impl PreviewSteps for FormPreviewSteps").expect("steps")..];
+        assert!(body(steps, "    fn show(&mut self").contains("self.form.show_markdown_preview(rendered)"));
+        assert!(body(steps, "    fn close(&mut self").contains("self.form.close_markdown_preview(\"toggle\");"));
+        let empty = body(&me, "pub(super) fn empty_preview(hwnd: HWND) {");
+        assert!(empty.contains("send(hwnd, WM_SETTEXT, 0, [0u16].as_ptr() as isize);"), "{empty}");
     }
 
     // ── Wiring (the lines of the real window, see CONTRIBUTING) ──
@@ -756,6 +1058,35 @@ mod tests {
             let took = start.elapsed();
             eprintln!("INFO test: preview at the bounds runs={} links={} apply={:?}", rendered.runs(), rendered.links.len(), took);
             assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+        }
+
+        /// Emptying leaves nothing of the note in the control.
+        #[test]
+        fn live_emptying_leaves_nothing_in_the_preview() {
+            let r = make();
+            let rendered = markdown::render("# Secret\n**pin** 1234 [a](https://e.com)").expect("rendered");
+            let look = PreviewLook { body_half_points: 22, pal: crate::theme::current() };
+            apply_rendered(r.ed, &rendered, &look).expect("shown");
+            assert!(!text_of(r.ed).is_empty());
+            empty_preview(r.ed);
+            assert_eq!(text_of(r.ed), "");
+            assert_eq!(shown_length(r.ed), 0);
+        }
+
+        /// A control that shows another length than the rendered text is
+        /// refused (the link positions would be wrong), not shown.
+        #[test]
+        fn live_a_shown_length_other_than_the_rendered_text_is_refused() {
+            let r = make();
+            let rendered = markdown::render("ab [c](https://e.com)").expect("rendered");
+            let look = PreviewLook { body_half_points: 22, pal: crate::theme::current() };
+            let units = rendered.text.encode_utf16().count();
+            let err = apply_rendered_expecting(r.ed, &rendered, &look, units + 1).expect_err("refused");
+            assert_eq!(err, format!("the preview shows {} characters instead of {}", units, units + 1));
+            // No link is marked on a refused fill.
+            let (_, effects, _) = format_of(r.ed, 3, 4);
+            assert_eq!(effects & CFE_LINK, 0, "no link on a refused fill");
+            assert_eq!(apply_rendered_expecting(r.ed, &rendered, &look, units), Ok(()));
         }
 
         #[test]
