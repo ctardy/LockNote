@@ -6,6 +6,15 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Added
+- **Help in Sync with OpenBao**: a **Help** button in the window opens the
+  user guide's section on the sync in the browser (French guide in French,
+  English guide otherwise), at the version of the running LockNote. The
+  dialog and a fetch in progress stay as they are. The guide's section now
+  starts with how the sync works (one-way, manual, the two requests it
+  sends) and the token policy it needs (`list` on the path, `read` on its
+  secrets), with an example.
+
 ## [2.3.0] - 2026-11-28
 
 ### Added

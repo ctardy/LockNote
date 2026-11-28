@@ -890,7 +890,28 @@ computer: nothing is sent. Double click a secret (or select it and click
 
 Tools > Sync with OpenBao... copies the secrets of an OpenBao (or HashiCorp
 Vault) server into the vault. It only reads: nothing is ever sent to the
-server, and nothing is deleted from the vault.
+server, and nothing is deleted from the vault. The **Help** button of the
+window opens this section.
+
+**How it works.** A sync is one-way and manual: each time you click
+**Fetch**, LockNote lists the path on the server
+(`GET /v1/<mount>/metadata/<path>?list=true`), then reads each secret of it
+(`GET /v1/<mount>/data/<path>/<secret>`), with your token in the
+`X-Vault-Token` header. Nothing runs in the background and nothing is
+pushed back: edit a synced secret in LockNote and the server keeps its
+value; the next sync proposes to replace the local value with the server's.
+The server must use a **KV version 2** secrets engine, and the token needs
+`list` on the path and `read` on its secrets, for example (policy for the
+folder `team` of the mount `secret`):
+
+```hcl
+path "secret/metadata/team" { capabilities = ["list"] }
+path "secret/data/team/*"   { capabilities = ["read"] }
+```
+
+For a single secret (path `team/db`): `list` on `secret/metadata/team/db`
+and `read` on `secret/data/team/db`. Without the `list` right, the sync
+stops at "Access denied (401/403)...".
 
 1. **Server URL** (`https://host:8200`; plain `http` is only accepted for
    `127.0.0.1` / `localhost`), **KV v2 mount** (`secret` by default),

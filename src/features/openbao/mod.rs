@@ -54,6 +54,18 @@ use crate::features::vault::SecretEntry;
 pub const VAULT_CATEGORY: &str = "OpenBao";
 /// KV v2 mount proposed when none is configured (OpenBao's dev default).
 pub const DEFAULT_MOUNT: &str = "secret";
+
+/// The user guide's section on this sync, opened by the dialog's Help
+/// button: the guide of this version's tag (it describes this binary), in
+/// French for French, in English otherwise (no other guide exists).
+pub fn help_url(lang: crate::features::i18n::Language) -> String {
+    use crate::features::i18n::Language;
+    let page = match lang {
+        Language::French => "fr/guide-utilisateur.md#synchroniser-avec-openbao",
+        Language::English | Language::Spanish | Language::German => "en/user-guide.md#sync-with-openbao",
+    };
+    format!("https://github.com/{}/blob/v{}/docs/{}", crate::updater::github_repo(), env!("CARGO_PKG_VERSION"), page)
+}
 /// Timeout of one request, connection included.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// Largest response body read. A KV secret is small; a listing of
@@ -769,6 +781,52 @@ mod tests {
 
     fn cfg(url: &str, mount: &str, path: &str) -> SyncConfig {
         SyncConfig { url: url.into(), mount: mount.into(), path: path.into() }
+    }
+
+    // ── help link ──
+
+    /// GitHub's anchor for a Markdown heading: lower case, punctuation
+    /// dropped (hyphens kept), spaces turned into hyphens.
+    fn github_slug(heading: &str) -> String {
+        heading
+            .trim()
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-')
+            .map(|c| if c == ' ' { '-' } else { c })
+            .collect()
+    }
+
+    /// The Help button opens the guide of this very version (its tag), in
+    /// the user's language when a guide exists in it (English otherwise).
+    #[test]
+    fn the_help_link_opens_the_guide_section_of_this_version() {
+        use crate::features::i18n::Language;
+        let base = format!("https://github.com/ctardy/LockNote/blob/v{}/docs/", env!("CARGO_PKG_VERSION"));
+        assert_eq!(help_url(Language::English), format!("{base}en/user-guide.md#sync-with-openbao"));
+        assert_eq!(help_url(Language::French), format!("{base}fr/guide-utilisateur.md#synchroniser-avec-openbao"));
+        assert_eq!(help_url(Language::Spanish), help_url(Language::English));
+        assert_eq!(help_url(Language::German), help_url(Language::English));
+    }
+
+    /// The anchor of each link names exactly one heading of the guide in
+    /// the repository: renaming the section breaks this test, not the link.
+    #[test]
+    fn the_help_anchors_exist_once_in_the_guides() {
+        use crate::features::i18n::Language;
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for lang in [Language::English, Language::French] {
+            let url = help_url(lang);
+            let (path, anchor) = url.split_once('#').expect("anchor");
+            let file = &path[path.find("/docs/").expect("docs path") + 1..];
+            let guide = crate::read_source(root.join(file));
+            let found = guide
+                .lines()
+                .filter(|l| l.starts_with('#'))
+                .filter(|l| github_slug(l.trim_start_matches('#')) == anchor)
+                .count();
+            assert_eq!(found, 1, "{file}#{anchor}");
+        }
     }
 
     // ── configuration ──

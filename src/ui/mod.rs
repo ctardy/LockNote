@@ -30,6 +30,34 @@ fn t(key: &str) -> String {
     crate::features::i18n::get(key).to_string()
 }
 
+/// Open an http(s) URL in the default browser: a link clicked in the
+/// editor or in the Markdown preview, a dialog's Help button. ShellExecuteW
+/// instead of `cmd /c start`, which would re-parse `&`, `|` or `"` in the
+/// URL as shell syntax. Any other scheme is not opened. The URL is never
+/// logged.
+pub fn open_web_link(url: &str) {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        eprintln!("INFO en_link: not opened, not an http(s) link");
+        return;
+    }
+    let wide_op: Vec<u16> = "open\0".encode_utf16().collect();
+    let wide_url: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            windows::core::PCWSTR(wide_op.as_ptr()),
+            windows::core::PCWSTR(wide_url.as_ptr()),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW returns a value greater than 32 on success.
+    if (result.0 as isize) <= 32 {
+        eprintln!("WARN en_link: ShellExecute failed code={}", result.0 as isize);
+    }
+}
+
 /// Main UI entry point. Initializes NWG, settles the pending .tmp, opens the
 /// notes, handles password flow, launches editor.
 ///

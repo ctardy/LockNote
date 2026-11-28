@@ -993,7 +993,29 @@ panneau du coffre sur lui. Un verrouillage ferme la fenêtre.
 
 Outils > Synchroniser avec OpenBao... copie dans le coffre les secrets d'un
 serveur OpenBao (ou HashiCorp Vault). Elle ne fait que lire : rien n'est
-jamais envoyé au serveur, et rien n'est supprimé du coffre.
+jamais envoyé au serveur, et rien n'est supprimé du coffre. Le bouton
+**Aide** de la fenêtre ouvre cette section.
+
+**Comment ça marche.** La synchronisation est à sens unique et manuelle : à
+chaque clic sur **Récupérer**, LockNote liste le chemin sur le serveur
+(`GET /v1/<montage>/metadata/<chemin>?list=true`), puis lit chacun de ses
+secrets (`GET /v1/<montage>/data/<chemin>/<secret>`), avec votre jeton dans
+l'en-tête `X-Vault-Token`. Rien ne tourne en arrière-plan et rien n'est
+renvoyé : si vous modifiez un secret synchronisé dans LockNote, le serveur
+garde sa valeur ; la synchronisation suivante propose de remplacer la
+valeur locale par celle du serveur. Le serveur doit utiliser un moteur de
+secrets **KV version 2**, et le jeton doit avoir le droit `list` sur le
+chemin et `read` sur ses secrets, par exemple (politique pour le dossier
+`team` du montage `secret`) :
+
+```hcl
+path "secret/metadata/team" { capabilities = ["list"] }
+path "secret/data/team/*"   { capabilities = ["read"] }
+```
+
+Pour un seul secret (chemin `team/db`) : `list` sur
+`secret/metadata/team/db` et `read` sur `secret/data/team/db`. Sans le droit
+`list`, la synchronisation s'arrête sur « Accès refusé (401/403)... ».
 
 1. **URL du serveur** (`https://hôte:8200` ; le `http` en clair n'est
    accepté que vers `127.0.0.1` / `localhost`), **Point de montage KV v2**

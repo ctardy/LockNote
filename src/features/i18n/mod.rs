@@ -669,6 +669,7 @@ fn build_en() -> Dict {
     m.insert("openbao.fetch", "Fetch");
     m.insert("openbao.cancel_request", "Cancel");
     m.insert("openbao.close", "Close");
+    m.insert("openbao.help", "Help");
     m.insert("openbao.fetching", "Contacting {host}...");
     m.insert("openbao.cancelled", "Request cancelled.");
     m.insert("openbao.preview", "In the vault category \"{category}\": {adds} secret(s) to add, {updates} to replace.\n\n{details}\n\nImport now? Nothing is ever deleted, and nothing is sent to the server.");
@@ -1554,6 +1555,7 @@ fn build_fr() -> Dict {
     m.insert("openbao.fetch", "R\u{00e9}cup\u{00e9}rer");
     m.insert("openbao.cancel_request", "Annuler");
     m.insert("openbao.close", "Fermer");
+    m.insert("openbao.help", "Aide");
     m.insert("openbao.fetching", "Connexion \u{00e0} {host}...");
     m.insert("openbao.cancelled", "Requ\u{00ea}te annul\u{00e9}e.");
     m.insert("openbao.preview", "Dans la cat\u{00e9}gorie du coffre \u{00ab} {category} \u{00bb} : {adds} secret(s) \u{00e0} ajouter, {updates} \u{00e0} remplacer.\n\n{details}\n\nImporter maintenant ? Rien n'est jamais supprim\u{00e9}, et rien n'est envoy\u{00e9} au serveur.");
@@ -2432,6 +2434,7 @@ fn build_es() -> Dict {
     m.insert("openbao.fetch", "Obtener");
     m.insert("openbao.cancel_request", "Cancelar");
     m.insert("openbao.close", "Cerrar");
+    m.insert("openbao.help", "Ayuda");
     m.insert("openbao.fetching", "Conectando con {host}...");
     m.insert("openbao.cancelled", "Solicitud cancelada.");
     m.insert("openbao.preview", "En la categor\u{00ed}a del almac\u{00e9}n \"{category}\": {adds} secreto(s) para a\u{00f1}adir, {updates} para reemplazar.\n\n{details}\n\n\u{00bf}Importar ahora? Nunca se borra nada y no se env\u{00ed}a nada al servidor.");
@@ -3311,6 +3314,7 @@ fn build_de() -> Dict {
     m.insert("openbao.fetch", "Abrufen");
     m.insert("openbao.cancel_request", "Abbrechen");
     m.insert("openbao.close", "Schlie\u{00df}en");
+    m.insert("openbao.help", "Hilfe");
     m.insert("openbao.fetching", "Verbindung zu {host}...");
     m.insert("openbao.cancelled", "Anfrage abgebrochen.");
     m.insert("openbao.preview", "In der Tresor-Kategorie \"{category}\": {adds} Geheimnis(se) hinzuzuf\u{00fc}gen, {updates} zu ersetzen.\n\n{details}\n\nJetzt importieren? Es wird nie etwas gel\u{00f6}scht und nichts an den Server gesendet.");

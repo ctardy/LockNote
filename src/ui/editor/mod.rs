@@ -567,6 +567,7 @@ mod duress_ops;
 
 #[allow(unused_imports)]
 use self::helpers::*;
+use crate::ui::open_web_link;
 // The startup conflict dialog (ui/mod.rs) shows dates in the same format.
 pub(in crate::ui) use self::helpers::format_timestamp;
 pub(in crate::ui) use self::helpers::format_unix_local;

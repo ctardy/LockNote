@@ -1,7 +1,7 @@
 // Tools > Sync with OpenBao...: server URL, KV v2 mount, path and token,
 // Fetch (worker thread, like the SSH key generation: the network never runs
 // on the UI thread), Cancel (the request in flight is abandoned, its answer
-// ignored), Close.
+// ignored), Help (the user guide's section, in the browser), Close.
 //
 // A successful fetch closes the dialog and hands the result to the editor
 // (`ui::editor::openbao_flow`), which shows the preview and asks before
@@ -180,6 +180,8 @@ impl OpenBaoSyncDialog {
         let lbl_status = label(&window, &font, "", (20, 290), (w, 66));
         let btn_fetch = button(&window, &font, &t("openbao.fetch"), (20, 370), (140, 32));
         let btn_cancel = button(&window, &font, &t("openbao.cancel_request"), (170, 370), (140, 32));
+        // Opens the guide's section on this window in the browser.
+        let btn_help = button(&window, &font, &t("openbao.help"), (320, 370), (62, 32));
         let btn_close = button(&window, &font, &t("openbao.close"), (w + 20 - 110, 370), (110, 32));
         btn_cancel.set_enabled(false);
         super::bind_enter_to_button(window.handle, btn_fetch.handle);
@@ -300,6 +302,11 @@ impl OpenBaoSyncDialog {
                     btn_cancel.set_enabled(false);
                     lbl_status.set_text(&t("openbao.cancelled"));
                 }
+                nwg::Event::OnButtonClick if handle == btn_help.handle => {
+                    // The dialog and the fetch in flight stay as they are.
+                    eprintln!("INFO openbao: help opened");
+                    crate::ui::open_web_link(&openbao::help_url(crate::features::i18n::current_language()));
+                }
                 nwg::Event::OnButtonClick if handle == btn_close.handle => {
                     abandon();
                     txt_token.set_text("");
@@ -402,5 +409,18 @@ mod tests {
         assert!(code.contains("take_answer(&mut queue, current.get())"));
         // A poisoned lock cannot happen under panic=abort: fail fast.
         assert!(!code.contains("poisoned"));
+    }
+
+    /// The Help button opens the guide section in the browser and leaves
+    /// the dialog, and the fetch in flight, as they are.
+    #[test]
+    fn the_help_button_opens_the_guide_and_keeps_the_dialog() {
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/openbao_sync.rs"));
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("button(&window, &font, &t(\"openbao.help\")"));
+        let at = code.find("handle == btn_help.handle => {").expect("help handler");
+        let arm = &code[at..at + code[at..].find("\n                }").unwrap()];
+        assert!(arm.contains("crate::ui::open_web_link(&openbao::help_url(crate::features::i18n::current_language()))"));
+        assert!(!arm.contains("abandon()") && !arm.contains("stop_thread_dispatch"), "{arm}");
     }
 }
