@@ -531,6 +531,13 @@ impl EditorForm {
             .build(&mut menu_tools_ssh_agent)
             .expect("Failed to build SSH Agent menu item");
 
+        let mut menu_tools_openbao = nwg::MenuItem::default();
+        nwg::MenuItem::builder()
+            .text(&t("menu.tools.openbao"))
+            .parent(&menu_tools)
+            .build(&mut menu_tools_openbao)
+            .expect("Failed to build OpenBao sync menu item");
+
         // ── Menu: Help ──
         let mut menu_help = nwg::Menu::default();
         nwg::Menu::builder()
@@ -1570,6 +1577,7 @@ impl EditorForm {
             menu_tools_ssh,
             menu_tools_ssh_generate,
             menu_tools_ssh_agent,
+            menu_tools_openbao,
             // Help menu
             menu_help,
             menu_help_updates,

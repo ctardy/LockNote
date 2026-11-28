@@ -74,6 +74,7 @@ impl EditorForm {
             StegoExtract => &self.menu_tools_stego_extract,
             SshGenerate => &self.menu_tools_ssh_generate,
             SshAgent => &self.menu_tools_ssh_agent,
+            OpenBaoSync => &self.menu_tools_openbao,
             CheckUpdates => &self.menu_help_updates,
             About => &self.menu_help_about,
         }
@@ -156,6 +157,7 @@ impl EditorForm {
             StegoExtract => self.on_stego_extract(),
             SshGenerate => self.on_ssh_generate(),
             SshAgent => self.on_ssh_agent_load(),
+            OpenBaoSync => self.on_openbao_sync(),
             CheckUpdates => self.on_check_updates(),
             About => self.on_about(),
         }

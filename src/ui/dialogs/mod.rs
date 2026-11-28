@@ -25,6 +25,9 @@ pub mod prompt_edit;
 
 pub mod ssh_keygen;
 
+// Tools > Sync with OpenBao... (read-only pull into the vault)
+pub mod openbao_sync;
+
 pub mod totp_setup;
 
 pub mod totp_verify;

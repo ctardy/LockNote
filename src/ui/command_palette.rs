@@ -70,6 +70,7 @@ pub enum CommandId {
     StegoExtract,
     SshGenerate,
     SshAgent,
+    OpenBaoSync,
     CheckUpdates,
     About,
 }
@@ -138,6 +139,7 @@ pub const COMMANDS: &[Command] = &[
     Command { id: CommandId::StegoExtract, label_key: "menu.tools.stego_extract" },
     Command { id: CommandId::SshGenerate, label_key: "menu.tools.ssh_generate" },
     Command { id: CommandId::SshAgent, label_key: "menu.tools.ssh_agent" },
+    Command { id: CommandId::OpenBaoSync, label_key: "menu.tools.openbao" },
     Command { id: CommandId::CheckUpdates, label_key: "menu.help.update" },
     Command { id: CommandId::About, label_key: "menu.help.about" },
 ];

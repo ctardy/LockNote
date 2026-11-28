@@ -113,6 +113,7 @@ pub struct EditorForm {
     menu_tools_ssh: nwg::Menu,
     menu_tools_ssh_generate: nwg::MenuItem,
     menu_tools_ssh_agent: nwg::MenuItem,
+    menu_tools_openbao: nwg::MenuItem,
 
     // ── Menu: Help ──
     menu_help: nwg::Menu,
@@ -519,6 +520,8 @@ mod prompts_ops;
 mod search_all_ops;
 mod vault_audit_ops;
 mod ssh_ops;
+mod openbao_flow;
+mod openbao_ops;
 mod attach_ops;
 mod highlight;
 mod tom;
