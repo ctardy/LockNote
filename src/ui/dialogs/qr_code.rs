@@ -106,10 +106,10 @@ impl QrCodeDialog {
         };
 
         let window_handle = window.handle;
-        let handler = nwg::full_bind_event_handler(&window_handle, move |evt, _evt_data, handle| match evt {
-            nwg::Event::OnButtonClick if handle == btn_close.handle => nwg::stop_thread_dispatch(),
-            nwg::Event::OnWindowClose => nwg::stop_thread_dispatch(),
-            _ => {}
+        let handler = nwg::full_bind_event_handler(&window_handle, move |evt, _evt_data, handle| {
+            if ends_the_loop(&evt, handle == btn_close.handle) {
+                nwg::stop_thread_dispatch();
+            }
         });
 
         let owner_disabled = super::disable_owner(owner, true);
@@ -123,6 +123,18 @@ impl QrCodeDialog {
         let wiped = shared.borrow_mut().take();
         drop(wiped);
         Ok(())
+    }
+}
+
+/// Whether an event of the window ends its loop: the Close button, or a
+/// WM_CLOSE (the title bar's X, Esc through the dialog pass, and the lock,
+/// which posts WM_CLOSE to every registered dialog). Without it a lock
+/// would only hide the window and the loop would keep the matrix alive.
+fn ends_the_loop(evt: &nwg::Event, on_close_button: bool) -> bool {
+    match evt {
+        nwg::Event::OnWindowClose => true,
+        nwg::Event::OnButtonClick => on_close_button,
+        _ => false,
     }
 }
 
@@ -199,6 +211,40 @@ mod tests {
         // Only a Close button in v1: no file, no clipboard.
         assert_eq!(show.matches("nwg::Button::builder()").count(), 1);
         assert!(!show.contains("clipboard") && !show.contains("File"));
+    }
+
+    /// A WM_CLOSE (the lock) and the Close button end the loop, nothing else.
+    #[test]
+    fn a_close_or_the_close_button_ends_the_loop() {
+        use native_windows_gui as nwg;
+        assert!(super::ends_the_loop(&nwg::Event::OnWindowClose, false));
+        assert!(super::ends_the_loop(&nwg::Event::OnButtonClick, true));
+        assert!(!super::ends_the_loop(&nwg::Event::OnButtonClick, false));
+        assert!(!super::ends_the_loop(&nwg::Event::OnMouseMove, false));
+        assert!(!super::ends_the_loop(&nwg::Event::OnResize, false));
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/qr_code.rs"));
+        let show = &src[src.find("pub fn show(").unwrap()..src.find("fn ends_the_loop(").unwrap()];
+        assert!(
+            show.contains("if ends_the_loop(&evt, handle == btn_close.handle) {\n                nwg::stop_thread_dispatch();"),
+            "{}",
+            show
+        );
+        assert_eq!(show.matches("nwg::stop_thread_dispatch()").count(), 1);
+    }
+
+    /// The whole frame is painted white first (quiet zone and light
+    /// modules, whatever the theme), then the dark modules in black.
+    #[test]
+    fn the_frame_is_white_under_the_dark_modules() {
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/qr_code.rs"));
+        let paint = &src[src.find("fn paint(").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        assert!(paint.contains("let white = HBRUSH(GetStockObject(WHITE_BRUSH).0);"));
+        assert!(paint.contains("let black = HBRUSH(GetStockObject(BLACK_BRUSH).0);"));
+        let got_rect = paint.find("GetClientRect(hwnd, &mut area)").unwrap();
+        let fill = paint.find("FillRect(hdc, &area, white);").expect("white fill");
+        let dark = paint.find("FillRect(hdc, &RECT { left, top, right, bottom }, black);").expect("dark modules");
+        assert!(got_rect < fill && fill < dark);
+        assert_eq!(paint.matches("FillRect(").count(), 2);
     }
 
     /// The owner is disabled for the whole loop (no second QR window, no

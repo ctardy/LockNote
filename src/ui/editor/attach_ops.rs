@@ -546,10 +546,10 @@ impl super::qr_flow::QrSteps for FormQrSteps<'_> {
         match source {
             QrSource::Totp(i) => {
                 let settings = self.form.settings.borrow();
-                settings.totp_entries.get(i).map(|e| (e.name.clone(), Zeroizing::new(e.secret.clone())))
+                super::qr_flow::totp_entry(&settings.totp_entries, i)
             }
             // The cloned entry wipes its value when dropped.
-            QrSource::Secret(i) => self.form.vault_panel.get_secret(i).map(|e| (e.name.clone(), Zeroizing::new(e.value.clone()))),
+            QrSource::Secret(i) => self.form.vault_panel.get_secret(i).map(|e| super::qr_flow::secret_entry(&e)),
         }
     }
     fn confirm(&mut self, source: QrSource, name: &str) -> bool {

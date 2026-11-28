@@ -904,7 +904,7 @@ des accents. La recherche ne porte jamais sur les valeurs.
 
 - **Nouvelle catégorie…** (n'importe où) ;
 - **Renommer…** et **Supprimer** (sur une catégorie) ;
-- **Afficher en QR code…** (sur un secret) : sa valeur en code QR, après un
+- **Afficher en QR code…** (sur un secret) : sa valeur en QR code, après un
   avertissement (le code montre le secret en clair à quiconque voit l'écran).
   L'appareil photo d'un téléphone ou tout lecteur de QR code le lit. La
   fenêtre n'a que **Fermer**, est exclue des captures et du partage d'écran,
@@ -1031,7 +1031,7 @@ boutons Copier de LockNote.
 action est irréversible. »).
 
 **Transférer une clé sur un téléphone.** Sélectionnez-la, **QR**, puis répondez
-**Oui** à l'avertissement. La fenêtre affiche un code QR standard
+**Oui** à l'avertissement. La fenêtre affiche un QR code standard
 `otpauth://totp/` : scannez-le avec Google Authenticator, Aegis ou une autre
 application d'authentification, qui donne ensuite les mêmes codes que LockNote.
 Quiconque voit l'écran peut aussi le scanner : fermez la fenêtre une fois le

@@ -1293,7 +1293,7 @@ impl EditorForm {
             .text(&t("totp.qr"))
             .parent(&totp_frame)
             .position((194, 440))
-            .size((58, 26))
+            .size((super::qr_flow::TOTP_BTN_W, super::qr_flow::TOTP_BTN_H))
             .build(&mut totp_btn_qr)
             .expect("Failed to build TOTP QR button");
 

@@ -84,6 +84,38 @@ pub(super) fn outcome_line(source: QrSource, out: &QrOutcome) -> String {
     }
 }
 
+/// Width and height of a TOTP panel button (build.rs).
+pub(super) const TOTP_BTN_W: i32 = 58;
+pub(super) const TOTP_BTN_H: i32 = 26;
+/// Left edge of the QR button on the row of Copy / Add / Remove (the last
+/// one ends at 190).
+const TOTP_QR_FIRST_ROW_X: i32 = 194;
+/// Height of a row of buttons, gap included.
+pub(super) const TOTP_BTN_ROW: i32 = 30;
+
+/// Where the QR button of the TOTP panel goes in a panel whose controls
+/// are `inner_w` wide (from x = 8): `(x, dy)`, `dy` below the row of the
+/// other buttons. On that row when it fits, else alone on a second row
+/// (the panel can be shrunk to `MIN_PANEL_W`, and a child frame clips a
+/// button that overflows it).
+pub(super) fn totp_qr_button(inner_w: u32) -> (i32, i32) {
+    if TOTP_QR_FIRST_ROW_X + TOTP_BTN_W <= 8 + inner_w as i32 {
+        (TOTP_QR_FIRST_ROW_X, 0)
+    } else {
+        (8, TOTP_BTN_ROW)
+    }
+}
+
+/// The name and a copy of the TOTP key of entry `i` (`None` when gone).
+pub(super) fn totp_entry(entries: &[crate::settings::TotpEntry], i: usize) -> Option<(String, Zeroizing<String>)> {
+    entries.get(i).map(|e| (e.name.clone(), Zeroizing::new(e.secret.clone())))
+}
+
+/// The name and a copy of the value of a vault secret.
+pub(super) fn secret_entry(e: &crate::features::vault::SecretEntry) -> (String, Zeroizing<String>) {
+    (e.name.clone(), Zeroizing::new(e.value.clone()))
+}
+
 pub(super) fn show_qr<S: QrSteps>(s: &mut S, source: QrSource) -> QrOutcome {
     let Some((name, secret)) = s.entry(source) else {
         return QrOutcome::NoEntry;
@@ -231,6 +263,44 @@ mod tests {
         assert_eq!(outcome_line(QrSource::Totp(9), &QrOutcome::NoEntry), "ERROR qr: entry not found kind=totp");
     }
 
+    /// The QR button stays whole at every width the panel can take, on the
+    /// row of the other buttons when it fits (the default width keeps the
+    /// one-row look), else alone below them.
+    #[test]
+    fn the_totp_qr_button_fits_every_panel_width() {
+        use crate::ui::side_panel::{inner_width, MIN_PANEL_W};
+        for w in MIN_PANEL_W..=1200 {
+            let inner = inner_width(w);
+            let (x, dy) = totp_qr_button(inner);
+            assert!(x >= 8 && x + TOTP_BTN_W <= 8 + inner as i32, "w={w} x={x} inner={inner}");
+            if dy == 0 {
+                assert!(x >= 190 + 4, "w={w}: overlaps Remove");
+            } else {
+                assert_eq!(dy, TOTP_BTN_ROW, "w={w}");
+                assert!(TOTP_BTN_ROW > TOTP_BTN_H);
+            }
+        }
+        let default_inner = inner_width(crate::ui::totp_panel::TOTP_PANEL_WIDTH);
+        assert_eq!(totp_qr_button(default_inner), (194, 0));
+        assert_eq!(totp_qr_button(inner_width(MIN_PANEL_W)), (8, TOTP_BTN_ROW));
+    }
+
+    /// The text encoded is the entry's secret (the TOTP key, the vault
+    /// value), never its name or category.
+    #[test]
+    fn the_entry_gives_the_secret_not_the_name() {
+        let entries = vec![
+            crate::settings::TotpEntry { name: "GitHub".into(), secret: "JBSWY3DPEHPK3PXP".into() },
+            crate::settings::TotpEntry { name: "Mail".into(), secret: "GEZDGNBV".into() },
+        ];
+        let (name, key) = totp_entry(&entries, 1).unwrap();
+        assert_eq!((name.as_str(), key.as_str()), ("Mail", "GEZDGNBV"));
+        assert!(totp_entry(&entries, 2).is_none());
+        let secret = crate::features::vault::SecretEntry { name: "Bank".into(), value: "hunter2".into(), category: "Finance".into() };
+        let (name, value) = secret_entry(&secret);
+        assert_eq!((name.as_str(), value.as_str()), ("Bank", "hunter2"));
+    }
+
     /// Wiring the fakes cannot see: the buttons and the menu reach the flow,
     /// the steps go through confirm() / inform() and the modal guard.
     #[test]
@@ -253,7 +323,22 @@ mod tests {
         assert!(ops.contains("eprintln!(\"{}\", super::qr_flow::outcome_line(source, out));"), "log line");
         assert!(ops.contains("super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Totp(idx))"));
         assert!(ops.contains("super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Secret(index))"));
+        assert!(steps.contains("super::qr_flow::totp_entry(&settings.totp_entries, i)"), "{}", steps);
+        assert!(steps.contains(".get_secret(i).map(|e| super::qr_flow::secret_entry(&e))"), "{}", steps);
+        // The menu item only on a secret (not on a category or the root).
+        let menu = &vault[..vault.find("CMD_QR, windows::core::PCWSTR(qr_label.as_ptr())").expect("menu item")];
+        let cond = &menu[menu.rfind("if ").unwrap()..];
+        assert!(cond.starts_with("if secret.is_some() {"), "{}", cond);
+        assert!(vault.contains("Ok(sel) => (None, crate::ui::vault_panel::secret_index(&sel)),"));
         let layout = read("layout.rs");
-        assert!(layout.contains("self.totp_btn_qr.set_position(194, btn_y);"));
+        assert!(layout.contains("let (qr_x, qr_dy) = super::qr_flow::totp_qr_button(inner_w);"), "layout");
+        assert!(layout.contains("let list_h = (totp_h as i32) - 100 - qr_dy;"), "layout");
+        assert!(layout.contains("self.totp_btn_qr.set_position(qr_x, btn_y + qr_dy);"), "layout");
+        assert!(layout.contains("self.totp_lbl_status.set_position(8, btn_y + super::qr_flow::TOTP_BTN_ROW + qr_dy);"), "layout");
+        let build = read("build.rs");
+        assert!(
+            build.contains(".size((super::qr_flow::TOTP_BTN_W, super::qr_flow::TOTP_BTN_H))\n            .build(&mut totp_btn_qr)"),
+            "build"
+        );
     }
 }

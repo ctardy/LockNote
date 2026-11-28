@@ -161,10 +161,13 @@ impl EditorForm {
                 self.totp_frame.set_position(totp_x, tab_bar_h as i32);
                 self.totp_frame.set_size(totp_w, totp_h);
                 self.totp_frame.set_visible(true);
-                // Resize list box to fill the frame
-                let list_h = (totp_h as i32) - 100;
-                let list_h = if list_h < 50 { 50 } else { list_h as u32 };
                 let inner_w = crate::ui::side_panel::inner_width(totp_w);
+                // The QR button goes on a second row when the panel is
+                // too narrow for four buttons on one row.
+                let (qr_x, qr_dy) = super::qr_flow::totp_qr_button(inner_w);
+                // Resize list box to fill the frame
+                let list_h = (totp_h as i32) - 100 - qr_dy;
+                let list_h = if list_h < 50 { 50 } else { list_h as u32 };
                 self.totp_list.set_size(inner_w, list_h);
                 // Position countdown label at top
                 self.totp_lbl_countdown.set_position(8, 8);
@@ -176,9 +179,9 @@ impl EditorForm {
                 self.totp_btn_copy.set_position(8, btn_y);
                 self.totp_btn_add.set_position(70, btn_y);
                 self.totp_btn_remove.set_position(132, btn_y);
-                self.totp_btn_qr.set_position(194, btn_y);
+                self.totp_btn_qr.set_position(qr_x, btn_y + qr_dy);
                 // Status label below buttons
-                self.totp_lbl_status.set_position(8, btn_y + 30);
+                self.totp_lbl_status.set_position(8, btn_y + super::qr_flow::TOTP_BTN_ROW + qr_dy);
                 self.totp_lbl_status.set_size(inner_w, 18);
             } else {
                 self.totp_frame.set_visible(false);
