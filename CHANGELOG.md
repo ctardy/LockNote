@@ -6,6 +6,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-28
+
 ### Added
 - **Fold the vault categories**: a **Collapse all** / **Expand all** button
   beside the vault search field folds every category that holds a secret, or
