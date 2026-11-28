@@ -11,7 +11,8 @@
 // token and of the values wipe themselves).
 //
 // The stored token is never put into the field: an empty field means "use
-// the stored token".
+// the stored token", and only for the server it was stored for
+// (`openbao::token_for`): an edited or imported URL needs the token typed.
 
 use native_windows_gui as nwg;
 use std::cell::{Cell, RefCell};
@@ -46,17 +47,24 @@ pub fn error_message(e: &OpenBaoError) -> String {
         OpenBaoError::TooManyKeys(n) => t("openbao.err.too_many_keys")
             .replace("{count}", &n.to_string())
             .replace("{max}", &openbao::MAX_KEYS.to_string()),
+        OpenBaoError::TooMuchData => t("openbao.err.too_much_data").replace("{max}", &(openbao::MAX_TOTAL_BYTES / (1024 * 1024)).to_string()),
+        OpenBaoError::TokenForOtherServer => t("openbao.err.token_other_server"),
         OpenBaoError::Cancelled => t("openbao.err.cancelled"),
     }
 }
 
-/// The token a fetch uses: the typed one, else the stored one.
-pub fn token_to_use(typed: Zeroizing<String>, stored: &str) -> Zeroizing<String> {
-    if typed.is_empty() {
-        Zeroizing::new(stored.to_string())
-    } else {
-        typed
+/// Empty `queue` and return the answer of fetch `current` (0: none
+/// awaited); every other answer is dropped (its values wipe themselves).
+pub fn take_answer<R>(queue: &mut Vec<(u64, R)>, current: u64) -> Option<R> {
+    let mut found = None;
+    for (id, r) in queue.drain(..) {
+        if current != 0 && id == current && found.is_none() {
+            found = Some(r);
+        } else {
+            eprintln!("INFO openbao: answer of an abandoned fetch dropped id={}", id);
+        }
     }
+    found
 }
 
 /// What the dialog returns after a successful fetch.
@@ -67,9 +75,11 @@ pub struct Fetched {
     pub report: FetchReport,
 }
 
-/// The answer of the fetch in flight, tagged with its number: a cancelled
-/// fetch's answer arrives with an old number and is dropped.
-type Slot = Arc<Mutex<Option<(u64, Result<FetchReport, OpenBaoError>)>>>;
+/// The answers of the fetches, tagged with their number, in the order they
+/// came: a cancelled fetch's answer carries an old number and is dropped.
+/// A queue, not one slot: an abandoned fetch finishing late must not
+/// overwrite the answer of the current one.
+type Queue = Arc<Mutex<Vec<(u64, Result<FetchReport, OpenBaoError>)>>>;
 
 fn font() -> nwg::Font {
     let mut font = Default::default();
@@ -158,7 +168,9 @@ impl OpenBaoSyncDialog {
             .position((20, 256))
             .size((w, 25))
             .font(Some(&font))
-            // Kept as it was: on when a token is stored or none ever was.
+            // Checked at every opening: the token is remembered unless the
+            // user unchecks the box for this sync, which also forgets a
+            // stored one.
             .check_state(nwg::CheckBoxState::Checked)
             .build(&mut chk_remember)
             .expect("Failed to build remember checkbox");
@@ -181,7 +193,7 @@ impl OpenBaoSyncDialog {
             .build(&mut notice)
             .expect("Failed to build notice");
 
-        let slot: Slot = Arc::new(Mutex::new(None));
+        let queue: Queue = Arc::new(Mutex::new(Vec::new()));
         // Number of the fetch whose answer is awaited (0: none).
         let current = Rc::new(Cell::new(0u64));
         let next = Rc::new(Cell::new(0u64));
@@ -190,6 +202,8 @@ impl OpenBaoSyncDialog {
         let pending: Rc<RefCell<Option<(SyncConfig, Zeroizing<String>)>>> = Rc::new(RefCell::new(None));
         let result: Rc<RefCell<Option<Fetched>>> = Rc::new(RefCell::new(None));
         let stored = Zeroizing::new(stored_token.to_string());
+        // The server the stored token belongs to.
+        let stored_url = config.url.clone();
         let window_handle = window.handle;
 
         let result_c = result.clone();
@@ -217,7 +231,14 @@ impl OpenBaoSyncDialog {
                             return;
                         }
                     };
-                    let token = token_to_use(typed, &stored);
+                    let token = match openbao::token_for(typed, &stored, &stored_url, &config.url) {
+                        Ok(token) => token,
+                        Err(e) => {
+                            eprintln!("INFO openbao: token refused err={}", e);
+                            lbl_status.set_text(&error_message(&e));
+                            return;
+                        }
+                    };
                     if let Err(e) = openbao::validate_token(&token) {
                         eprintln!("INFO openbao: token refused err={}", e);
                         lbl_status.set_text(&error_message(&e));
@@ -233,30 +254,22 @@ impl OpenBaoSyncDialog {
                     btn_cancel.set_enabled(true);
                     lbl_status.set_text(&t("openbao.fetching").replace("{host}", endpoint.host()));
                     eprintln!("INFO openbao: fetch started host={} id={}", endpoint.host(), id);
-                    let (slot, sender) = (slot.clone(), notice.sender());
+                    let (queue, sender) = (queue.clone(), notice.sender());
                     std::thread::spawn(move || {
                         let r = openbao::fetch(&endpoint, &token, FetchLimits::default(), &flag);
                         drop(token);
-                        match slot.lock() {
-                            Ok(mut s) => *s = Some((id, r)),
-                            Err(_) => eprintln!("ERROR openbao: result slot poisoned id={}", id),
-                        }
+                        // No panic holds this lock (panic=abort): fail fast.
+                        queue.lock().expect("openbao answer queue").push((id, r));
                         sender.notice();
                     });
                 }
                 nwg::Event::OnNotice if handle == notice.handle => {
-                    let taken = match slot.lock() {
-                        Ok(mut s) => s.take(),
-                        Err(_) => {
-                            eprintln!("ERROR openbao: result slot poisoned");
-                            None
-                        }
+                    let id = current.get();
+                    let taken = {
+                        let mut queue = queue.lock().expect("openbao answer queue");
+                        take_answer(&mut queue, current.get())
                     };
-                    let Some((id, r)) = taken else { return };
-                    if id != current.get() {
-                        eprintln!("INFO openbao: answer of an abandoned fetch dropped id={}", id);
-                        return;
-                    }
+                    let Some(r) = taken else { return };
                     current.set(0);
                     btn_fetch.set_enabled(true);
                     btn_cancel.set_enabled(false);
@@ -329,6 +342,8 @@ mod tests {
             OpenBaoError::InvalidResponse("syntax".into()),
             OpenBaoError::TooLarge,
             OpenBaoError::TooManyKeys(900),
+            OpenBaoError::TooMuchData,
+            OpenBaoError::TokenForOtherServer,
             OpenBaoError::Cancelled,
         ];
         use crate::features::i18n::{set_language, Language};
@@ -344,11 +359,21 @@ mod tests {
         set_language(Language::English);
     }
 
+    /// Fetch 1 cancelled, fetch 2 started: whatever order their answers
+    /// land in, the one awaited is found and the old one dropped (a single
+    /// slot let fetch 1 overwrite fetch 2 and left the dialog waiting).
     #[test]
-    fn an_empty_field_uses_the_stored_token() {
-        assert_eq!(token_to_use(Zeroizing::new(String::new()), "hvs.STORED").as_str(), "hvs.STORED");
-        assert_eq!(token_to_use(Zeroizing::new("hvs.TYPED".into()), "hvs.STORED").as_str(), "hvs.TYPED");
-        assert_eq!(token_to_use(Zeroizing::new(String::new()), "").as_str(), "");
+    fn an_abandoned_answer_never_hides_the_current_one() {
+        let mut q: Vec<(u64, Result<u8, ()>)> = vec![(2, Ok(2)), (1, Ok(1))];
+        assert_eq!(take_answer(&mut q, 2), Some(Ok(2)));
+        assert!(q.is_empty());
+        let mut q: Vec<(u64, Result<u8, ()>)> = vec![(1, Ok(1)), (2, Err(()))];
+        assert_eq!(take_answer(&mut q, 2), Some(Err(())));
+        let mut q: Vec<(u64, Result<u8, ()>)> = vec![(1, Ok(1))];
+        assert_eq!(take_answer(&mut q, 2), None);
+        assert!(q.is_empty(), "old answers dropped");
+        let mut q: Vec<(u64, Result<u8, ()>)> = Vec::new();
+        assert_eq!(take_answer(&mut q, 0), None);
     }
 
     /// The window rules of the dialog, read from its code: registered for
@@ -368,5 +393,12 @@ mod tests {
         }
         assert!(!code.contains(".text()"), "fields are read with field_text, never nwg text()");
         assert!(code.contains("read_masked(txt_token.handle"));
+        // The stored token only goes to the server it was stored for.
+        assert!(code.contains("openbao::token_for(typed, &stored, &stored_url, &config.url)"));
+        assert!(!code.contains("token_to_use"));
+        // Every answer is queued, the awaited one picked out.
+        assert!(code.contains("take_answer(&mut queue, current.get())"));
+        // A poisoned lock cannot happen under panic=abort: fail fast.
+        assert!(!code.contains("poisoned"));
     }
 }

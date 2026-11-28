@@ -634,7 +634,7 @@ fn build_en() -> Dict {
     m.insert("openbao.mount", "KV v2 mount");
     m.insert("openbao.path", "Path (folder or secret, empty = whole mount)");
     m.insert("openbao.token", "Token");
-    m.insert("openbao.token.stored", "A token is stored in this note: leave the field empty to use it.");
+    m.insert("openbao.token.stored", "A token is stored in this note for this server: leave the field empty to use it.");
     m.insert("openbao.remember", "Remember the token in this note (encrypted)");
     m.insert("openbao.fetch", "Fetch");
     m.insert("openbao.cancel_request", "Cancel");
@@ -646,7 +646,7 @@ fn build_en() -> Dict {
     m.insert("openbao.preview.update", "Replace the value of: {names}");
     m.insert("openbao.preview.more", "(+{n} more)");
     m.insert("openbao.preview.ambiguous", "Left alone (name used more than once in the category): {names}");
-    m.insert("openbao.preview.skipped", "{unchanged} unchanged. Skipped on the server: {folders} sub-folder(s), {deleted} deleted secret(s), {invalid} invalid name(s).");
+    m.insert("openbao.preview.skipped", "{unchanged} unchanged. Skipped on the server: {folders} sub-folder(s), {deleted} deleted secret(s), {invalid} invalid name(s) or value(s), {large} value(s) too large.");
     m.insert("openbao.uptodate", "The vault already holds what the server holds.");
     m.insert("openbao.done", "{added} secret(s) added and {updated} replaced in \"{category}\". Save to keep them.");
     m.insert("openbao.err.invalid_url", "The server URL must be https://host[:port], without a path.");
@@ -655,7 +655,7 @@ fn build_en() -> Dict {
     m.insert("openbao.err.invalid_path", "The path holds an invalid segment (empty, . or .., ? or #).");
     m.insert("openbao.err.empty_token", "Type a token.");
     m.insert("openbao.err.invalid_token", "The token holds spaces or characters a token cannot hold.");
-    m.insert("openbao.err.forbidden", "Access denied (403): the token is wrong, expired, or not allowed to read this path.");
+    m.insert("openbao.err.forbidden", "Access denied (401/403): the token is wrong, expired, or not allowed to read this path.");
     m.insert("openbao.err.not_found", "Nothing found at this path (404).");
     m.insert("openbao.err.status", "The server answered with HTTP status {status}.");
     m.insert("openbao.err.network", "Cannot reach the server: {detail}");
@@ -664,6 +664,8 @@ fn build_en() -> Dict {
     m.insert("openbao.err.too_large", "The server's answer is too large.");
     m.insert("openbao.err.too_many_keys", "The folder holds {count} keys; at most {max} are read at once. Choose a narrower path.");
     m.insert("openbao.err.cancelled", "Request cancelled.");
+    m.insert("openbao.err.too_much_data", "The secrets at this path add up to more than {max} MiB: choose a narrower path.");
+    m.insert("openbao.err.token_other_server", "The stored token belongs to another server: type the token for this one.");
     // Password generator
     m.insert("menu.tools.passgen", "&Password Generator...");
     m.insert("vault.generate", "Generate...");
@@ -1479,7 +1481,7 @@ fn build_fr() -> Dict {
     m.insert("openbao.mount", "Point de montage KV v2");
     m.insert("openbao.path", "Chemin (dossier ou secret, vide = tout le montage)");
     m.insert("openbao.token", "Jeton");
-    m.insert("openbao.token.stored", "Un jeton est enregistr\u{00e9} dans cette note : laissez le champ vide pour l'utiliser.");
+    m.insert("openbao.token.stored", "Un jeton est enregistr\u{00e9} dans cette note pour ce serveur : laissez le champ vide pour l'utiliser.");
     m.insert("openbao.remember", "M\u{00e9}moriser le jeton dans cette note (chiffr\u{00e9})");
     m.insert("openbao.fetch", "R\u{00e9}cup\u{00e9}rer");
     m.insert("openbao.cancel_request", "Annuler");
@@ -1491,7 +1493,7 @@ fn build_fr() -> Dict {
     m.insert("openbao.preview.update", "Remplacer la valeur de : {names}");
     m.insert("openbao.preview.more", "(+{n} autres)");
     m.insert("openbao.preview.ambiguous", "Laiss\u{00e9}s tels quels (nom pr\u{00e9}sent plusieurs fois dans la cat\u{00e9}gorie) : {names}");
-    m.insert("openbao.preview.skipped", "{unchanged} inchang\u{00e9}(s). Ignor\u{00e9}s sur le serveur : {folders} sous-dossier(s), {deleted} secret(s) supprim\u{00e9}(s), {invalid} nom(s) invalide(s).");
+    m.insert("openbao.preview.skipped", "{unchanged} inchang\u{00e9}(s). Ignor\u{00e9}s sur le serveur : {folders} sous-dossier(s), {deleted} secret(s) supprim\u{00e9}(s), {invalid} nom(s) ou valeur(s) invalide(s), {large} valeur(s) trop volumineuse(s).");
     m.insert("openbao.uptodate", "Le coffre contient d\u{00e9}j\u{00e0} ce que contient le serveur.");
     m.insert("openbao.done", "{added} secret(s) ajout\u{00e9}(s) et {updated} remplac\u{00e9}(s) dans \u{00ab} {category} \u{00bb}. Enregistrez pour les conserver.");
     m.insert("openbao.err.invalid_url", "L'URL du serveur doit \u{00ea}tre https://h\u{00f4}te[:port], sans chemin.");
@@ -1500,7 +1502,7 @@ fn build_fr() -> Dict {
     m.insert("openbao.err.invalid_path", "Le chemin contient un segment invalide (vide, . ou .., ? ou #).");
     m.insert("openbao.err.empty_token", "Saisissez un jeton.");
     m.insert("openbao.err.invalid_token", "Le jeton contient des espaces ou des caract\u{00e8}res qu'un jeton ne peut pas contenir.");
-    m.insert("openbao.err.forbidden", "Acc\u{00e8}s refus\u{00e9} (403) : jeton faux, expir\u{00e9} ou sans droit de lecture sur ce chemin.");
+    m.insert("openbao.err.forbidden", "Acc\u{00e8}s refus\u{00e9} (401/403) : jeton faux, expir\u{00e9} ou sans droit de lecture sur ce chemin.");
     m.insert("openbao.err.not_found", "Rien \u{00e0} ce chemin (404).");
     m.insert("openbao.err.status", "Le serveur a r\u{00e9}pondu avec le statut HTTP {status}.");
     m.insert("openbao.err.network", "Serveur injoignable : {detail}");
@@ -1509,6 +1511,8 @@ fn build_fr() -> Dict {
     m.insert("openbao.err.too_large", "La r\u{00e9}ponse du serveur est trop volumineuse.");
     m.insert("openbao.err.too_many_keys", "Le dossier contient {count} cl\u{00e9}s ; {max} au plus sont lues \u{00e0} la fois. Choisissez un chemin plus pr\u{00e9}cis.");
     m.insert("openbao.err.cancelled", "Requ\u{00ea}te annul\u{00e9}e.");
+    m.insert("openbao.err.too_much_data", "Les secrets de ce chemin d\u{00e9}passent {max} Mio au total : choisissez un chemin plus pr\u{00e9}cis.");
+    m.insert("openbao.err.token_other_server", "Le jeton enregistr\u{00e9} appartient \u{00e0} un autre serveur : saisissez le jeton de celui-ci.");
     // Password generator
     m.insert("menu.tools.passgen", "&G\u{00e9}n\u{00e9}rateur de mots de passe...");
     m.insert("vault.generate", "G\u{00e9}n\u{00e9}rer...");
@@ -2317,7 +2321,7 @@ fn build_es() -> Dict {
     m.insert("openbao.mount", "Montaje KV v2");
     m.insert("openbao.path", "Ruta (carpeta o secreto, vac\u{00ed}a = todo el montaje)");
     m.insert("openbao.token", "Token");
-    m.insert("openbao.token.stored", "Hay un token guardado en esta nota: deje el campo vac\u{00ed}o para usarlo.");
+    m.insert("openbao.token.stored", "Hay un token guardado en esta nota para este servidor: deje el campo vac\u{00ed}o para usarlo.");
     m.insert("openbao.remember", "Recordar el token en esta nota (cifrado)");
     m.insert("openbao.fetch", "Obtener");
     m.insert("openbao.cancel_request", "Cancelar");
@@ -2329,7 +2333,7 @@ fn build_es() -> Dict {
     m.insert("openbao.preview.update", "Reemplazar el valor de: {names}");
     m.insert("openbao.preview.more", "(+{n} m\u{00e1}s)");
     m.insert("openbao.preview.ambiguous", "Sin cambios (nombre presente varias veces en la categor\u{00ed}a): {names}");
-    m.insert("openbao.preview.skipped", "{unchanged} sin cambios. Omitidos en el servidor: {folders} subcarpeta(s), {deleted} secreto(s) borrado(s), {invalid} nombre(s) no v\u{00e1}lido(s).");
+    m.insert("openbao.preview.skipped", "{unchanged} sin cambios. Omitidos en el servidor: {folders} subcarpeta(s), {deleted} secreto(s) borrado(s), {invalid} nombre(s) o valor(es) no v\u{00e1}lido(s), {large} valor(es) demasiado grande(s).");
     m.insert("openbao.uptodate", "El almac\u{00e9}n ya contiene lo que contiene el servidor.");
     m.insert("openbao.done", "{added} secreto(s) a\u{00f1}adido(s) y {updated} reemplazado(s) en \"{category}\". Guarde para conservarlos.");
     m.insert("openbao.err.invalid_url", "La URL del servidor debe ser https://host[:puerto], sin ruta.");
@@ -2338,7 +2342,7 @@ fn build_es() -> Dict {
     m.insert("openbao.err.invalid_path", "La ruta contiene un segmento no v\u{00e1}lido (vac\u{00ed}o, . o .., ? o #).");
     m.insert("openbao.err.empty_token", "Escriba un token.");
     m.insert("openbao.err.invalid_token", "El token contiene espacios o caracteres que un token no puede contener.");
-    m.insert("openbao.err.forbidden", "Acceso denegado (403): token incorrecto, caducado o sin permiso de lectura en esta ruta.");
+    m.insert("openbao.err.forbidden", "Acceso denegado (401/403): token incorrecto, caducado o sin permiso de lectura en esta ruta.");
     m.insert("openbao.err.not_found", "No hay nada en esta ruta (404).");
     m.insert("openbao.err.status", "El servidor respondi\u{00f3} con el estado HTTP {status}.");
     m.insert("openbao.err.network", "No se puede contactar con el servidor: {detail}");
@@ -2347,6 +2351,8 @@ fn build_es() -> Dict {
     m.insert("openbao.err.too_large", "La respuesta del servidor es demasiado grande.");
     m.insert("openbao.err.too_many_keys", "La carpeta contiene {count} claves; se leen como m\u{00e1}ximo {max} a la vez. Elija una ruta m\u{00e1}s precisa.");
     m.insert("openbao.err.cancelled", "Solicitud cancelada.");
+    m.insert("openbao.err.too_much_data", "Los secretos de esta ruta suman m\u{00e1}s de {max} MiB: elija una ruta m\u{00e1}s precisa.");
+    m.insert("openbao.err.token_other_server", "El token guardado pertenece a otro servidor: escriba el token de este.");
     // Password generator
     m.insert("menu.tools.passgen", "&Generador de contrase\u{00f1}as...");
     m.insert("vault.generate", "Generar...");
@@ -3156,7 +3162,7 @@ fn build_de() -> Dict {
     m.insert("openbao.mount", "KV-v2-Mount");
     m.insert("openbao.path", "Pfad (Ordner oder Geheimnis, leer = ganzer Mount)");
     m.insert("openbao.token", "Token");
-    m.insert("openbao.token.stored", "In dieser Notiz ist ein Token gespeichert: Feld leer lassen, um es zu verwenden.");
+    m.insert("openbao.token.stored", "In dieser Notiz ist ein Token f\u{00fc}r diesen Server gespeichert: Feld leer lassen, um es zu verwenden.");
     m.insert("openbao.remember", "Token in dieser Notiz merken (verschl\u{00fc}sselt)");
     m.insert("openbao.fetch", "Abrufen");
     m.insert("openbao.cancel_request", "Abbrechen");
@@ -3168,7 +3174,7 @@ fn build_de() -> Dict {
     m.insert("openbao.preview.update", "Wert ersetzen von: {names}");
     m.insert("openbao.preview.more", "(+{n} weitere)");
     m.insert("openbao.preview.ambiguous", "Unver\u{00e4}ndert gelassen (Name mehrfach in der Kategorie): {names}");
-    m.insert("openbao.preview.skipped", "{unchanged} unver\u{00e4}ndert. Auf dem Server \u{00fc}bersprungen: {folders} Unterordner, {deleted} gel\u{00f6}schte(s) Geheimnis(se), {invalid} ung\u{00fc}ltige(r) Name(n).");
+    m.insert("openbao.preview.skipped", "{unchanged} unver\u{00e4}ndert. Auf dem Server \u{00fc}bersprungen: {folders} Unterordner, {deleted} gel\u{00f6}schte(s) Geheimnis(se), {invalid} ung\u{00fc}ltige(r) Name(n) oder Wert(e), {large} zu gro\u{00df}e(r) Wert(e).");
     m.insert("openbao.uptodate", "Der Tresor enth\u{00e4}lt bereits, was der Server enth\u{00e4}lt.");
     m.insert("openbao.done", "{added} Geheimnis(se) hinzugef\u{00fc}gt und {updated} ersetzt in \"{category}\". Speichern, um sie zu behalten.");
     m.insert("openbao.err.invalid_url", "Die Server-URL muss https://host[:port] sein, ohne Pfad.");
@@ -3177,7 +3183,7 @@ fn build_de() -> Dict {
     m.insert("openbao.err.invalid_path", "Der Pfad enth\u{00e4}lt ein ung\u{00fc}ltiges Segment (leer, . oder .., ? oder #).");
     m.insert("openbao.err.empty_token", "Ein Token eingeben.");
     m.insert("openbao.err.invalid_token", "Das Token enth\u{00e4}lt Leerzeichen oder Zeichen, die ein Token nicht enthalten kann.");
-    m.insert("openbao.err.forbidden", "Zugriff verweigert (403): Token falsch, abgelaufen oder ohne Leserecht auf diesen Pfad.");
+    m.insert("openbao.err.forbidden", "Zugriff verweigert (401/403): Token falsch, abgelaufen oder ohne Leserecht auf diesen Pfad.");
     m.insert("openbao.err.not_found", "Unter diesem Pfad gibt es nichts (404).");
     m.insert("openbao.err.status", "Der Server antwortete mit HTTP-Status {status}.");
     m.insert("openbao.err.network", "Server nicht erreichbar: {detail}");
@@ -3186,6 +3192,8 @@ fn build_de() -> Dict {
     m.insert("openbao.err.too_large", "Die Antwort des Servers ist zu gro\u{00df}.");
     m.insert("openbao.err.too_many_keys", "Der Ordner enth\u{00e4}lt {count} Schl\u{00fc}ssel; h\u{00f6}chstens {max} werden auf einmal gelesen. Einen genaueren Pfad w\u{00e4}hlen.");
     m.insert("openbao.err.cancelled", "Anfrage abgebrochen.");
+    m.insert("openbao.err.too_much_data", "Die Geheimnisse unter diesem Pfad sind zusammen gr\u{00f6}\u{00df}er als {max} MiB: w\u{00e4}hlen Sie einen engeren Pfad.");
+    m.insert("openbao.err.token_other_server", "Das gespeicherte Token geh\u{00f6}rt zu einem anderen Server: geben Sie das Token f\u{00fc}r diesen ein.");
     // Password generator
     m.insert("menu.tools.passgen", "&Passwortgenerator...");
     m.insert("vault.generate", "Generieren...");

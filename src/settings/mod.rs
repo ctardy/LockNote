@@ -642,8 +642,8 @@ impl Settings {
             ("openbao_path", &self.openbao_path),
             ("openbao_token", &self.openbao_token),
         ] {
-            if value.contains(['\n', '\r']) {
-                eprintln!("WARN settings: {} holds a line break, not written", key);
+            if !openbao_value_writable(value) {
+                eprintln!("WARN settings: {} holds a line break or the settings footer, not written", key);
             }
         }
         let mut len = ByteCount(0);
@@ -747,7 +747,9 @@ impl Settings {
             }
             // OpenBao sync: only once set, so a note that never synced keeps
             // the header of earlier versions. A value with a line break would
-            // inject a key: never written (the dialog refuses it first).
+            // inject a key, one holding the footer would end the block early
+            // (the keys after it, the token, would show in the note text):
+            // never written (the dialog refuses both first).
             for (key, value) in [
                 ("openbao_url", &self.openbao_url),
                 ("openbao_mount", &self.openbao_mount),
@@ -757,7 +759,7 @@ impl Settings {
                 if value.is_empty() {
                     continue;
                 }
-                if value.contains(['\n', '\r']) {
+                if !openbao_value_writable(value) {
                     // Logged by `serialize` (this runs twice per save).
                     continue;
                 }
@@ -773,6 +775,12 @@ impl Settings {
         w.write_char('\n')?;
         w.write_str(note_text)
     }
+}
+
+/// An OpenBao value can go on one settings line: no line break, and not the
+/// footer (`parse` ends the block at the first footer found).
+fn openbao_value_writable(value: &str) -> bool {
+    !value.contains(['\n', '\r']) && !value.contains(FOOTER)
 }
 
 /// The first pass of `Settings::serialize`: counts the bytes it would write.
@@ -938,6 +946,25 @@ mod tests {
         s.openbao_token = "t\r\nx".into();
         let text = s.serialize("");
         assert!(!text.contains("openbao_path") && !text.contains("openbao_token") && !text.contains("theme=light"), "{text}");
+    }
+
+    /// The settings block ends at the first footer found: a value holding it
+    /// would end the block early and show the keys after it (the token) in
+    /// the note text. Such a value is not written (the dialog refuses `[`
+    /// and `]` first; this is the last guard).
+    #[test]
+    fn an_openbao_value_holding_the_settings_footer_is_not_written() {
+        let mut s = Settings::default();
+        s.openbao_url = "https://h".into();
+        s.openbao_path = "x/[/LOCKNOTE_SETTINGS]".into();
+        s.openbao_mount = "[/LOCKNOTE_SETTINGS]".into();
+        s.openbao_token = "hvs.PROBE-TOKEN".into();
+        let text = s.serialize("note");
+        let (back, note) = Settings::parse(&text);
+        assert_eq!(note, "note", "{text}");
+        assert_eq!(back.openbao_token, "hvs.PROBE-TOKEN");
+        assert_eq!(back.openbao_url, "https://h");
+        assert_eq!((back.openbao_path.as_str(), back.openbao_mount.as_str()), ("", ""));
     }
 
     #[test]

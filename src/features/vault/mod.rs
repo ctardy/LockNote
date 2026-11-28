@@ -73,7 +73,7 @@ use zeroize::Zeroizing;
 
 /// Ceiling on a single secret's value accumulator. Defensive bound for a
 /// malformed `[SECRET:…]` block without its `[/SECRET]` terminator.
-const MAX_SECRET_VALUE: usize = 1 * 1024 * 1024; // 1 MiB per secret value
+pub(crate) const MAX_SECRET_VALUE: usize = 1 * 1024 * 1024; // 1 MiB per secret value
 
 impl SecretEntry {
     /// Entry in one of the 7 default categories (unknown → General). Test

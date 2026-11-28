@@ -89,8 +89,8 @@ pub(super) fn run<S: OpenBaoSteps>(s: &mut S, epoch: u64) -> Outcome {
         }
     };
     let category = found.clone().unwrap_or_else(|| VAULT_CATEGORY.to_string());
-    let FetchReport { secrets: fetched, skipped_folders, skipped_deleted, skipped_invalid } = report;
-    let counts = FetchReport { secrets: Vec::new(), skipped_folders, skipped_deleted, skipped_invalid };
+    let FetchReport { secrets: fetched, skipped_folders, skipped_deleted, skipped_invalid, skipped_too_large } = report;
+    let counts = FetchReport { secrets: Vec::new(), skipped_folders, skipped_deleted, skipped_invalid, skipped_too_large };
     let plan = plan_import(&s.secrets(), &category, fetched);
     eprintln!(
         "INFO openbao: plan adds={} updates={} unchanged={} ambiguous={}",
@@ -163,7 +163,8 @@ fn details_text(plan: &ImportPlan, report: &FetchReport) -> String {
             .replace("{unchanged}", &plan.unchanged.to_string())
             .replace("{folders}", &report.skipped_folders.to_string())
             .replace("{deleted}", &report.skipped_deleted.to_string())
-            .replace("{invalid}", &report.skipped_invalid.to_string()),
+            .replace("{invalid}", &report.skipped_invalid.to_string())
+            .replace("{large}", &report.skipped_too_large.to_string()),
     );
     out
 }
@@ -397,9 +398,9 @@ mod tests {
             unchanged: 3,
             ambiguous: vec!["dup/f".into()],
         };
-        let report = FetchReport { skipped_folders: 2, skipped_deleted: 1, skipped_invalid: 4, ..FetchReport::default() };
+        let report = FetchReport { skipped_folders: 2, skipped_deleted: 1, skipped_invalid: 4, skipped_too_large: 7, ..FetchReport::default() };
         let text = preview_text(&plan, &report, "OpenBao");
-        for needle in ["\"OpenBao\"", "20", "n0/f", "n14/f", "u/f", "dup/f", "(+5", "3", "2", "4"] {
+        for needle in ["\"OpenBao\"", "20", "n0/f", "n14/f", "u/f", "dup/f", "(+5", "3", "2", "4", "7"] {
             assert!(text.contains(needle), "{needle} missing in {text}");
         }
         assert!(!text.contains("n15/f"), "{text}");
@@ -436,6 +437,36 @@ mod tests {
         assert!(build.contains(".text(&t(\"menu.tools.openbao\"))\n            .parent(&menu_tools)"), "under Tools, greyed with it while locked");
     }
 
+    /// The window stores the configuration through the tested function
+    /// (`openbao::store_in_settings`: token replaced in place or forgotten).
+    #[test]
+    fn the_window_stores_through_the_tested_function() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let ops = crate::read_source(dir.join("openbao_ops.rs"));
+        let store = &ops[ops.find("fn store_settings(").unwrap()..];
+        let store = &store[..store.find("
+    }
+").unwrap()];
+        assert!(store.contains("crate::features::openbao::store_in_settings(&mut self.form.settings.borrow_mut(), config, token);"), "{store}");
+        assert!(store.contains("self.form.mark_modified();"), "{store}");
+    }
+
+    /// A backup or exe import keeps this note's token only through
+    /// `keep_local_secrets` (same server only), applied before the imported
+    /// settings replace the current ones.
+    #[test]
+    fn an_import_applies_keep_local_secrets_before_replacing_the_settings() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let ops = crate::read_source(dir.join("backup_ops.rs"));
+        let apply = &ops[ops.find("pub(super) fn apply_backup(").unwrap()..];
+        let apply = &apply[..apply.find("
+    }
+").unwrap()];
+        let keep = apply.find("crate::features::backup::keep_local_secrets(&current, &mut settings);").expect("keep_local_secrets called");
+        let replace = apply.find("*self.settings.borrow_mut() = settings;").expect("settings replaced");
+        assert!(keep < replace, "{apply}");
+    }
+
     #[test]
     fn every_openbao_text_exists_in_every_language() {
         use crate::features::i18n::{get, set_language, Language};
@@ -449,6 +480,7 @@ mod tests {
             "openbao.err.empty_token", "openbao.err.invalid_token", "openbao.err.forbidden", "openbao.err.not_found",
             "openbao.err.status", "openbao.err.network", "openbao.err.timeout", "openbao.err.invalid_response",
             "openbao.err.too_large", "openbao.err.too_many_keys", "openbao.err.cancelled",
+            "openbao.err.too_much_data", "openbao.err.token_other_server",
         ];
         for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
             set_language(lang);
@@ -461,7 +493,8 @@ mod tests {
                 ("openbao.preview.update", &["{names}"][..]),
                 ("openbao.preview.more", &["{n}"][..]),
                 ("openbao.preview.ambiguous", &["{names}"][..]),
-                ("openbao.preview.skipped", &["{unchanged}", "{folders}", "{deleted}", "{invalid}"][..]),
+                ("openbao.preview.skipped", &["{unchanged}", "{folders}", "{deleted}", "{invalid}", "{large}"][..]),
+                ("openbao.err.too_much_data", &["{max}"][..]),
                 ("openbao.done", &["{added}", "{updated}", "{category}"][..]),
                 ("openbao.fetching", &["{host}"][..]),
                 ("openbao.err.status", &["{status}"][..]),

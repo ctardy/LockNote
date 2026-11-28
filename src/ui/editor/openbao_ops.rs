@@ -89,17 +89,8 @@ impl OpenBaoSteps for FormOpenBaoSteps<'_> {
     }
 
     fn store_settings(&mut self, config: &SyncConfig, token: Option<&str>) {
-        {
-            let mut s = self.form.settings.borrow_mut();
-            s.openbao_url = config.url.clone();
-            s.openbao_mount = config.mount.clone();
-            s.openbao_path = config.path.clone();
-            // The previous token is wiped in place, never freed as it stands.
-            zeroize::Zeroize::zeroize(&mut s.openbao_token);
-            if let Some(token) = token {
-                s.openbao_token.push_str(token);
-            }
-        }
+        // The borrow ends with the statement (nothing shown meanwhile).
+        crate::features::openbao::store_in_settings(&mut self.form.settings.borrow_mut(), config, token);
         self.form.mark_modified();
     }
 

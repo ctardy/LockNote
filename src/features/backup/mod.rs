@@ -200,12 +200,24 @@ fn portable_settings(settings: &Settings) -> Settings {
     s
 }
 
-/// Secrets of this note that an import never brings and must not drop:
-/// copied from the current settings `from` into the imported `into` (the
-/// OpenBao token, see `portable_settings`).
+/// Secrets of this note that an import never brings and must not drop
+/// silently: copied from the current settings `from` into the imported
+/// `into` (the OpenBao token, see `portable_settings`).
+///
+/// The token belongs to one server: it is kept only when the import names
+/// the same server (`openbao::same_server`). Otherwise it is dropped (INFO
+/// log), so a crafted backup or exe cannot point the sync at a host of its
+/// choice and receive this note's token there.
 pub fn keep_local_secrets(from: &Settings, into: &mut Settings) {
     zeroize::Zeroize::zeroize(&mut into.openbao_token);
-    into.openbao_token.push_str(&from.openbao_token);
+    if from.openbao_token.is_empty() {
+        return;
+    }
+    if crate::features::openbao::same_server(&from.openbao_url, &into.openbao_url) {
+        into.openbao_token.push_str(&from.openbao_token);
+    } else {
+        eprintln!("INFO openbao: stored token dropped reason=server_changed");
+    }
 }
 
 /// Append `s` as a JSON string literal. Hand-written so secrets go straight
@@ -1301,17 +1313,39 @@ mod tests {
     }
 
     /// Restoring a backup (or importing an exe) keeps the token this note
-    /// holds: the import carries none, and must not drop it silently.
+    /// holds when the import names the same server: the import carries
+    /// none, and must not drop it silently.
     #[test]
-    fn an_import_keeps_this_notes_openbao_token() {
+    fn an_import_keeps_this_notes_openbao_token_for_the_same_server() {
         let mut current = Settings::default();
+        current.openbao_url = "https://vault.example.com:8200".into();
         current.openbao_token = "hvs.LOCAL".into();
-        let mut imported = decode(&encode(&sample(), PW, FAST).unwrap(), PW).unwrap().settings;
+        let mut b = sample();
+        b.settings.openbao_url = "https://VAULT.example.com:8200/".into();
+        let mut imported = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap().settings;
         keep_local_secrets(&current, &mut imported);
         assert_eq!(imported.openbao_token, "hvs.LOCAL");
         let mut none = Settings::default();
         keep_local_secrets(&Settings::default(), &mut none);
         assert_eq!(none.openbao_token, "");
+    }
+
+    /// The token is tied to its server: an import that names another
+    /// server (or none) does not get it, otherwise a crafted backup could
+    /// send this note's token to a host of its choice at the next sync.
+    #[test]
+    fn an_import_naming_another_server_drops_the_openbao_token() {
+        let mut current = Settings::default();
+        current.openbao_url = "https://vault.example.com".into();
+        current.openbao_token = "hvs.LOCAL".into();
+        for url in ["https://evil.example.com", "https://vault.example.com:8443", "", "garbage"] {
+            let mut b = sample();
+            b.settings.openbao_url = url.into();
+            let mut imported = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap().settings;
+            keep_local_secrets(&current, &mut imported);
+            assert_eq!(imported.openbao_token, "", "{url:?}");
+            assert_eq!(imported.openbao_url, url, "the imported configuration itself is taken");
+        }
     }
 
     #[test]

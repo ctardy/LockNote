@@ -22,8 +22,15 @@
 //     in a URL, a log line or an error message.
 //   * Redirects are not followed (the token header must not reach another
 //     host): a 3xx is an error.
-//   * Every request has a timeout, every body a size cap, a listing a key
-//     cap; the caller can cancel between requests (`cancel`).
+//   * The stored token belongs to the server it was stored for and is only
+//     sent there (`token_for`, `same_server`; an import keeps it only for
+//     the same server, `backup::keep_local_secrets`).
+//   * Every request has a timeout and the whole fetch a deadline, every
+//     body a size cap, a listing a key cap, every value a size cap that
+//     keeps it readable from the vault, a fetch a cap on its values in all;
+//     the caller can cancel between requests (`cancel`).
+//   * Mount, path and token never hold `[` nor `]`: they are stored in the
+//     settings block, whose footer they could otherwise carry.
 //   * Nothing is applied here: `plan_import` says what an import would add
 //     or update, the window shows it and asks before `apply_plan` runs. A
 //     local secret is never overwritten without that confirmation and never
@@ -54,6 +61,18 @@ pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 pub const MAX_KEYS: usize = 500;
 /// Longest token accepted (OpenBao tokens are about 100 characters).
 pub const MAX_TOKEN_CHARS: usize = 4096;
+/// Longest value kept from one field (after a non-string value is turned
+/// into its JSON text). Escaped for the vault block, a value grows by at
+/// most one byte per line, so twice this stays under the vault reader's cap
+/// (`vault::MAX_SECRET_VALUE`): a kept value always reads back.
+pub const MAX_FIELD_BYTES: usize = 256 * 1024;
+/// Most bytes of values one fetch brings (keeps the note far below the
+/// size it can be reopened with).
+pub const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+/// Longest vault name (`{secret}/{field}`) kept, in characters.
+pub const MAX_NAME_CHARS: usize = 200;
+/// Deadline of a whole fetch (listing and every read).
+pub const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What the user configures. Stored in the settings (`openbao_url`,
 /// `openbao_mount`, `openbao_path`); the token is kept apart.
@@ -169,6 +188,10 @@ pub enum OpenBaoError {
     TooLarge,
     /// A folder with more than `MAX_KEYS` keys.
     TooManyKeys(usize),
+    /// The values of one fetch add up to more than `MAX_TOTAL_BYTES`.
+    TooMuchData,
+    /// The field is empty and the stored token belongs to another server.
+    TokenForOtherServer,
     Cancelled,
 }
 
@@ -189,6 +212,8 @@ impl std::fmt::Display for OpenBaoError {
             Self::InvalidResponse(m) => write!(f, "invalid answer: {}", m),
             Self::TooLarge => write!(f, "answer larger than {} bytes", MAX_RESPONSE_BYTES),
             Self::TooManyKeys(n) => write!(f, "{} keys, more than the {} read at once", n, MAX_KEYS),
+            Self::TooMuchData => write!(f, "values larger than {} bytes in all", MAX_TOTAL_BYTES),
+            Self::TokenForOtherServer => write!(f, "the stored token belongs to another server"),
             Self::Cancelled => write!(f, "cancelled"),
         }
     }
@@ -215,6 +240,8 @@ pub struct FetchReport {
     /// Fields whose vault name would be invalid (`[`, `]`, control
     /// character, empty) or a duplicate.
     pub skipped_invalid: usize,
+    /// Fields whose value is longer than `MAX_FIELD_BYTES`.
+    pub skipped_too_large: usize,
 }
 
 /// Limits of one fetch (tests use small ones).
@@ -223,12 +250,79 @@ pub struct FetchLimits {
     pub timeout: Duration,
     pub max_bytes: usize,
     pub max_keys: usize,
+    pub max_field_bytes: usize,
+    pub max_total_bytes: usize,
+    pub total_timeout: Duration,
 }
 
 impl Default for FetchLimits {
     fn default() -> Self {
-        FetchLimits { timeout: REQUEST_TIMEOUT, max_bytes: MAX_RESPONSE_BYTES, max_keys: MAX_KEYS }
+        FetchLimits {
+            timeout: REQUEST_TIMEOUT,
+            max_bytes: MAX_RESPONSE_BYTES,
+            max_keys: MAX_KEYS,
+            max_field_bytes: MAX_FIELD_BYTES,
+            max_total_bytes: MAX_TOTAL_BYTES,
+            total_timeout: FETCH_TIMEOUT,
+        }
     }
+}
+
+/// Both URLs are valid and name the same server: same scheme, host and port
+/// (compared as written, case aside: `:443` and no port differ). The stored
+/// token belongs to one server and is only ever sent to it.
+pub fn same_server(a: &str, b: &str) -> bool {
+    match (validate_url(a), validate_url(b)) {
+        (Ok((a, _, _)), Ok((b, _, _))) => a == b,
+        _ => false,
+    }
+}
+
+/// The token a fetch to `url` uses: the typed one; else the stored one, but
+/// only if it was stored for that server (`stored_url`). An imported or
+/// edited URL never receives the stored token unless it is typed again.
+pub fn token_for(typed: Zeroizing<String>, stored_token: &str, stored_url: &str, url: &str) -> Result<Zeroizing<String>, OpenBaoError> {
+    if !typed.is_empty() {
+        return Ok(typed);
+    }
+    if stored_token.is_empty() {
+        return Err(OpenBaoError::EmptyToken);
+    }
+    if !same_server(stored_url, url) {
+        return Err(OpenBaoError::TokenForOtherServer);
+    }
+    Ok(Zeroizing::new(stored_token.to_string()))
+}
+
+/// Store a configuration in the settings. `token`: Some replaces the stored
+/// token, None forgets it. The previous token is wiped in place first, so
+/// nothing of it is left (not even after a shorter one) nor freed unwiped.
+pub fn store_in_settings(s: &mut crate::settings::Settings, config: &SyncConfig, token: Option<&str>) {
+    s.openbao_url = config.url.clone();
+    s.openbao_mount = config.mount.clone();
+    s.openbao_path = config.path.clone();
+    s.openbao_token.zeroize();
+    if let Some(token) = token {
+        s.openbao_token.push_str(token);
+    }
+}
+
+/// A character that changes how a name is shown without being seen
+/// (bidirectional controls, zero-width and other invisible format
+/// characters): refused in a vault name, it could mislead the preview.
+fn is_invisible_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
 }
 
 /// Check the configuration; nothing is sent.
@@ -245,15 +339,17 @@ pub fn validate(config: &SyncConfig) -> Result<Endpoint, OpenBaoError> {
 }
 
 /// `s` split on `/`: every segment non-empty, not `.` nor `..`, without a
-/// control character, `?` or `#`. `None` when one is not; an empty `s`
-/// gives no segment.
+/// control character, `?`, `#`, `[` or `]`. `None` when one is not; an
+/// empty `s` gives no segment. `[` and `]` are refused because the value is
+/// stored in the settings block, which a `[/LOCKNOTE_SETTINGS]` inside it
+/// would end early (same rule as the vault category names).
 fn split_segments(s: &str) -> Option<Vec<String>> {
     if s.is_empty() {
         return Some(Vec::new());
     }
     let mut out = Vec::new();
     for seg in s.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." || seg.chars().any(|c| c.is_control() || c == '?' || c == '#') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.chars().any(|c| c.is_control() || matches!(c, '?' | '#' | '[' | ']')) {
             return None;
         }
         out.push(seg.to_string());
@@ -291,12 +387,14 @@ fn validate_url(url: &str) -> Result<(String, String, bool), OpenBaoError> {
     Ok((format!("{}://{}", scheme, authority.as_str().to_ascii_lowercase()), host, loopback))
 }
 
-/// Check a token before it is sent (it goes in a header line).
+/// Check a token before it is sent (it goes in a header line) or stored
+/// (in the settings block: no `[` nor `]`, see `split_segments`; OpenBao
+/// tokens never hold them).
 pub fn validate_token(token: &str) -> Result<(), OpenBaoError> {
     if token.is_empty() {
         return Err(OpenBaoError::EmptyToken);
     }
-    if token.len() > MAX_TOKEN_CHARS || !token.bytes().all(|b| b.is_ascii_graphic()) {
+    if token.len() > MAX_TOKEN_CHARS || !token.bytes().all(|b| b.is_ascii_graphic() && b != b'[' && b != b']') {
         return Err(OpenBaoError::InvalidToken);
     }
     Ok(())
@@ -306,14 +404,22 @@ pub fn validate_token(token: &str) -> Result<(), OpenBaoError> {
 pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &AtomicBool) -> Result<FetchReport, OpenBaoError> {
     validate_token(token)?;
     let agent = agent(limits.timeout, endpoint.loopback);
+    let started = std::time::Instant::now();
     let get = |url: &str| -> Result<(u16, Option<WipedJson>), OpenBaoError> {
         if cancel.load(Ordering::SeqCst) {
             return Err(OpenBaoError::Cancelled);
         }
-        get_json(&agent, url, token, limits.max_bytes)
+        // The whole fetch has a deadline; a request never runs past it.
+        let left = limits.total_timeout.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            eprintln!("WARN openbao: fetch deadline reached host={} ms={}", endpoint.host, started.elapsed().as_millis());
+            return Err(OpenBaoError::Timeout);
+        }
+        get_json(&agent, url, token, limits.max_bytes, left.min(limits.timeout))
     };
     let mut report = FetchReport::default();
-    let started = std::time::Instant::now();
+    // Bytes of values kept so far (`MAX_TOTAL_BYTES`).
+    let mut total = 0usize;
 
     let (status, listing) = get(&endpoint.list_url())?;
     eprintln!("INFO openbao: list host={} status={}", endpoint.host, status);
@@ -330,9 +436,15 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
                     report.skipped_folders += 1;
                     continue;
                 }
+                // `.` and `..` would be normalized into another path by some
+                // layers; a `/` inside is not a key of this folder.
+                if key.is_empty() || key == "." || key == ".." || key.contains('/') {
+                    report.skipped_invalid += 1;
+                    continue;
+                }
                 let (status, body) = get(&endpoint.data_url(std::slice::from_ref(&key)))?;
                 match status {
-                    200 => add_fields(&mut report, &key, body)?,
+                    200 => add_fields(&mut report, &key, body, &limits, &mut total)?,
                     // Current version deleted: KV v2 answers 404 for it.
                     404 => report.skipped_deleted += 1,
                     other => return Err(status_error(other)),
@@ -346,7 +458,7 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
             };
             let (status, body) = get(&endpoint.data_url(&[]))?;
             match status {
-                200 => add_fields(&mut report, &name, body)?,
+                200 => add_fields(&mut report, &name, body, &limits, &mut total)?,
                 404 => return Err(OpenBaoError::NotFound),
                 other => return Err(status_error(other)),
             }
@@ -354,12 +466,14 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
         other => return Err(status_error(other)),
     }
     eprintln!(
-        "INFO openbao: fetched host={} fields={} skipped_folders={} skipped_deleted={} skipped_invalid={} ms={}",
+        "INFO openbao: fetched host={} fields={} bytes={} skipped_folders={} skipped_deleted={} skipped_invalid={} skipped_too_large={} ms={}",
         endpoint.host,
         report.secrets.len(),
+        total,
         report.skipped_folders,
         report.skipped_deleted,
         report.skipped_invalid,
+        report.skipped_too_large,
         started.elapsed().as_millis()
     );
     Ok(report)
@@ -394,9 +508,16 @@ fn wipe_value(v: &mut Value) {
 
 /// One GET: the status and, for a 2xx or a 404, the JSON body (`None` when
 /// empty or, for a 404, not JSON). The body is read up to `max_bytes` into
-/// a buffer allocated once and wiped on drop.
-fn get_json(agent: &ureq::Agent, url: &str, token: &str, max_bytes: usize) -> Result<(u16, Option<WipedJson>), OpenBaoError> {
-    let response = agent.get(url).header("X-Vault-Token", token).call().map_err(map_ureq_error)?;
+/// a buffer allocated once and wiped on drop. `timeout` bounds the request.
+fn get_json(agent: &ureq::Agent, url: &str, token: &str, max_bytes: usize, timeout: Duration) -> Result<(u16, Option<WipedJson>), OpenBaoError> {
+    let response = agent
+        .get(url)
+        .config()
+        .timeout_global(Some(timeout))
+        .build()
+        .header("X-Vault-Token", token)
+        .call()
+        .map_err(map_ureq_error)?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) && status != 404 {
         return Ok((status, None));
@@ -423,7 +544,25 @@ fn map_ureq_error(e: ureq::Error) -> OpenBaoError {
     match e {
         ureq::Error::Timeout(_) => OpenBaoError::Timeout,
         ureq::Error::Io(io) => map_io_error(io),
-        other => OpenBaoError::Network(other.to_string()),
+        other => OpenBaoError::Network(network_category(&other)),
+    }
+}
+
+/// What kind of network failure, never the library's whole text: it can
+/// quote the requested URL, hence the mount and path (a secret name). Shown
+/// to the user and logged.
+fn network_category(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::HostNotFound => "host not found".into(),
+        ureq::Error::ConnectionFailed => "connection failed".into(),
+        ureq::Error::Io(io) => format!("I/O error ({:?})", io.kind()),
+        // Static texts and certificate checks: no URL in them.
+        ureq::Error::Tls(m) => format!("TLS: {}", m),
+        ureq::Error::Rustls(r) => format!("TLS: {}", r),
+        ureq::Error::Pem(_) => "certificate store error".into(),
+        ureq::Error::InvalidProxyUrl | ureq::Error::ConnectProxyFailed(_) => "proxy error".into(),
+        ureq::Error::Protocol(_) | ureq::Error::LargeResponseHeader(..) | ureq::Error::BodyStalled => "protocol error".into(),
+        _ => "other error".into(),
     }
 }
 
@@ -435,7 +574,7 @@ fn map_io_error(e: std::io::Error) -> OpenBaoError {
     match ureq::Error::from(e) {
         ureq::Error::Timeout(_) => OpenBaoError::Timeout,
         ureq::Error::BodyExceedsLimit(_) => OpenBaoError::TooLarge,
-        other => OpenBaoError::Network(other.to_string()),
+        other => OpenBaoError::Network(network_category(&other)),
     }
 }
 
@@ -452,8 +591,14 @@ fn listed_keys(v: &Value) -> Result<Vec<String>, OpenBaoError> {
 }
 
 /// The fields of one KV v2 read, as `{secret}/{field}` entries. `data.data`
-/// null: version deleted or destroyed, skipped and counted.
-fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>) -> Result<(), OpenBaoError> {
+/// null: version deleted or destroyed, skipped and counted. Skipped and
+/// counted too: a name that is invalid, misleading, too long or a
+/// duplicate; a value holding a NUL (the vault's escape byte, it would not
+/// read back as fetched); a value over `max_field_bytes` once converted (it
+/// could not be read back from the vault, and the secrets after it with
+/// it). `total` adds up the kept values: past `max_total_bytes` the whole
+/// fetch fails.
+fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>, limits: &FetchLimits, total: &mut usize) -> Result<(), OpenBaoError> {
     let body = body.ok_or_else(|| OpenBaoError::InvalidResponse("empty secret".into()))?;
     let data = body
         .0
@@ -470,16 +615,31 @@ fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>) -
     };
     for (field, value) in fields {
         let name = format!("{}/{}", secret, field);
-        let valid = !field.is_empty() && !name.chars().any(|c| c == '[' || c == ']' || c.is_control());
+        let valid = !field.is_empty()
+            && name.chars().count() <= MAX_NAME_CHARS
+            && !name.chars().any(|c| c == '[' || c == ']' || c.is_control() || is_invisible_format(c));
         if !valid || report.secrets.iter().any(|s| s.name == name) {
             report.skipped_invalid += 1;
             continue;
         }
-        let value = match value {
+        let value: Zeroizing<String> = Zeroizing::new(match value {
             Value::String(s) => s.clone(),
             other => other.to_string(),
-        };
-        report.secrets.push(RemoteSecret { name, value });
+        });
+        if value.contains('\0') {
+            report.skipped_invalid += 1;
+            continue;
+        }
+        if value.len() > limits.max_field_bytes {
+            report.skipped_too_large += 1;
+            continue;
+        }
+        *total += value.len();
+        if *total > limits.max_total_bytes {
+            eprintln!("WARN openbao: fetch refused reason=too_much_data limit={}", limits.max_total_bytes);
+            return Err(OpenBaoError::TooMuchData);
+        }
+        report.secrets.push(RemoteSecret { name, value: value.to_string() });
     }
     Ok(())
 }
@@ -644,6 +804,8 @@ mod tests {
         Hang(Duration),
         /// A 200 whose body is `n` bytes.
         Huge(usize),
+        /// Wait this long, then answer.
+        Slow(Duration, u16, String),
     }
 
     struct Seen {
@@ -688,6 +850,14 @@ mod tests {
                             );
                         }
                         Reply::Hang(d) => std::thread::sleep(d),
+                        Reply::Slow(d, status, body) => {
+                            std::thread::sleep(d);
+                            let _ = write!(
+                                stream,
+                                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            );
+                        }
                         Reply::Huge(n) => {
                             let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n");
                             let chunk = vec![b' '; 64 * 1024];
@@ -920,6 +1090,195 @@ mod tests {
         let mut secrets = Vec::new(); // emptied meanwhile
         assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan), (0, 0));
         assert!(secrets.is_empty());
+    }
+
+    // ── pass 2: settings markers, sizes, names, deadline, token binding ──
+
+    /// A mount, path or token holding `[` or `]` could carry the settings
+    /// footer into the settings block (the token would then show in the
+    /// note text): refused before anything is stored or sent.
+    #[test]
+    fn reserved_marker_characters_are_refused_in_mount_path_and_token() {
+        for path in ["x/[/LOCKNOTE_SETTINGS]", "a[b", "a]b"] {
+            assert_eq!(validate(&cfg("https://h", "secret", path)).unwrap_err(), OpenBaoError::InvalidPath, "{path:?}");
+        }
+        for mount in ["[/LOCKNOTE_SETTINGS]", "kv]"] {
+            assert_eq!(validate(&cfg("https://h", mount, "")).unwrap_err(), OpenBaoError::InvalidMount, "{mount:?}");
+        }
+        for token in ["hvs.[/LOCKNOTE_SETTINGS]", "a]b"] {
+            assert_eq!(validate_token(token), Err(OpenBaoError::InvalidToken), "{token:?}");
+        }
+    }
+
+    /// Every value kept fits the vault reader's cap even when each of its
+    /// lines needs the escape byte: written and read back with a secret
+    /// after it, nothing is lost.
+    #[test]
+    fn a_kept_value_always_reads_back_from_the_vault() {
+        assert!(2 * MAX_FIELD_BYTES + 1 < crate::features::vault::MAX_SECRET_VALUE);
+        let line = "[/SECRET]\n";
+        // Every line starts with a marker (escaped). No trailing line break:
+        // the vault drops one from any value (its own rule, not this lane's).
+        let mut worst = line.repeat(MAX_FIELD_BYTES / line.len());
+        worst.pop();
+        assert!(!worst.ends_with('\n') && worst.len() > MAX_FIELD_BYTES - line.len());
+        let secrets = vec![
+            SecretEntry::in_category("big/v", &worst, VAULT_CATEGORY),
+            SecretEntry::in_category("after/v", "kept", VAULT_CATEGORY),
+        ];
+        let known = vec![VAULT_CATEGORY.to_string()];
+        let (back, _) = crate::features::vault::parse_with_categories(&crate::features::vault::serialize(&secrets), &known);
+        assert_eq!(back, secrets);
+    }
+
+    /// `1e15` (4 bytes) becomes `1000000000000000.0` (18 bytes): an answer
+    /// under the size cap can turn into a value the vault cannot read back.
+    /// Such a field is skipped and counted; the secrets after it survive.
+    #[test]
+    fn a_value_that_grows_past_the_field_cap_is_skipped_and_counted() {
+        let n = (MAX_RESPONSE_BYTES - 200) / 5;
+        let big = format!("[{}1e15]", "1e15,".repeat(n - 1));
+        let body = kv(&format!(r#"{{"big":{big},"small":"ok"}}"#));
+        assert!(body.len() <= MAX_RESPONSE_BYTES);
+        let (base, _seen) = serve(move |line| {
+            if line.contains("metadata") {
+                Reply::Json(404, "{}".into())
+            } else {
+                Reply::Json(200, body.clone())
+            }
+        });
+        let r = run(&base, "app", quick()).expect("fetch");
+        assert_eq!(names(&r), [("app/small", "ok")]);
+        assert_eq!(r.skipped_too_large, 1);
+        let mut secrets = vec![SecretEntry::in_category("before", "1", VAULT_CATEGORY)];
+        let plan = plan_import(&secrets, VAULT_CATEGORY, r.secrets.clone());
+        apply_plan(&mut secrets, VAULT_CATEGORY, &plan);
+        secrets.push(SecretEntry::in_category("after", "2", VAULT_CATEGORY));
+        let known = vec![VAULT_CATEGORY.to_string()];
+        let (back, _) = crate::features::vault::parse_with_categories(&crate::features::vault::serialize(&secrets), &known);
+        assert_eq!(back, secrets, "every secret reads back");
+    }
+
+    #[test]
+    fn the_values_of_one_fetch_are_capped_in_all() {
+        let (base, _seen) = serve(|line| match line {
+            l if l.contains("metadata") => Reply::Json(200, r#"{"data":{"keys":["a","b","c"]}}"#.into()),
+            _ => Reply::Json(200, kv(&format!(r#"{{"v":"{}"}}"#, "x".repeat(400)))),
+        });
+        let limits = FetchLimits { max_total_bytes: 1000, ..quick() };
+        assert_eq!(run(&base, "team", limits).unwrap_err(), OpenBaoError::TooMuchData);
+        assert_eq!(run(&base, "team", FetchLimits { max_total_bytes: 1200, ..quick() }).expect("fits").secrets.len(), 3);
+    }
+
+    /// A NUL at the start of a line is the vault's escape byte: such a value
+    /// would not read back as fetched.
+    #[test]
+    fn a_value_holding_a_nul_is_skipped() {
+        let (base, _seen) = serve(|line| match line {
+            l if l.contains("metadata") => Reply::Json(404, "{}".into()),
+            _ => Reply::Json(200, kv(r#"{"a":"\u0000[SECRET:x]","b":"line\n\u0000x","c":"fine"}"#)),
+        });
+        let r = run(&base, "s", quick()).expect("fetch");
+        assert_eq!(names(&r), [("s/c", "fine")]);
+        assert_eq!(r.skipped_invalid, 2);
+    }
+
+    /// Names that would mislead or flood the preview: too long, or holding
+    /// a bidirectional / invisible format character.
+    #[test]
+    fn misleading_or_overlong_names_are_skipped() {
+        let long = "f".repeat(MAX_NAME_CHARS);
+        let body = kv(&format!(r#"{{"ok":"1","{long}":"2","a\u202Eb":"3","zw\u200Bj":"4","bom\uFEFF":"5"}}"#));
+        let (base, _seen) = serve(move |line| match line {
+            l if l.contains("metadata") => Reply::Json(404, "{}".into()),
+            _ => Reply::Json(200, body.clone()),
+        });
+        let r = run(&base, "s", quick()).expect("fetch");
+        assert_eq!(names(&r), [("s/ok", "1")]);
+        assert_eq!(r.skipped_invalid, 4);
+    }
+
+    /// `.` and `..` would be normalized into another path by some layers,
+    /// and a `/` in the middle of a key is not a key of this folder: such
+    /// listed keys are skipped and never requested.
+    #[test]
+    fn dot_keys_and_keys_with_a_slash_are_skipped_without_a_request() {
+        let (base, seen) = serve(|line| match line {
+            l if l.contains("metadata") => Reply::Json(200, r#"{"data":{"keys":[".","..","a/b","ok"]}}"#.into()),
+            l if l.contains("/data/team/ok ") => Reply::Json(200, kv(r#"{"v":"1"}"#)),
+            _ => Reply::Json(500, "{}".into()),
+        });
+        let r = run(&base, "team", quick()).expect("fetch");
+        assert_eq!(names(&r), [("ok/v", "1")]);
+        assert_eq!(r.skipped_invalid, 3);
+        assert_eq!(seen.lock().unwrap().len(), 2, "only the listing and the valid key");
+    }
+
+    /// Each request has its timeout, the whole fetch a deadline too: a
+    /// server answering every request slowly cannot hold it for hours.
+    #[test]
+    fn the_whole_fetch_has_a_deadline() {
+        let (base, seen) = serve(|line| match line {
+            l if l.contains("metadata") => Reply::Json(200, r#"{"data":{"keys":["a","b","c","d","e","f"]}}"#.into()),
+            _ => Reply::Slow(Duration::from_millis(250), 200, kv(r#"{"v":"1"}"#)),
+        });
+        let limits = FetchLimits { total_timeout: Duration::from_millis(600), ..quick() };
+        assert_eq!(run(&base, "team", limits).unwrap_err(), OpenBaoError::Timeout);
+        assert!(seen.lock().unwrap().len() < 7, "stopped before reading every key");
+    }
+
+    /// The text of a network error may hold the requested URL, hence the
+    /// mount and path: only a category is kept (it is logged and shown).
+    #[test]
+    fn a_network_error_does_not_carry_the_url() {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let e = validate(&cfg(&format!("http://127.0.0.1:{port}"), "mountname", "pathname")).unwrap();
+        let err = fetch(&e, TOKEN, quick(), &AtomicBool::new(false)).unwrap_err();
+        let OpenBaoError::Network(detail) = &err else { panic!("{err:?}") };
+        for leak in ["mountname", "pathname", "/v1/", "127.0.0.1", TOKEN] {
+            assert!(!detail.contains(leak) && !err.to_string().contains(leak), "{leak} in {err}");
+        }
+        assert!(!detail.is_empty());
+    }
+
+    #[test]
+    fn same_server_compares_scheme_host_and_port() {
+        assert!(same_server("https://Vault.example.com:8200/", " https://vault.example.com:8200"));
+        assert!(!same_server("https://vault.example.com:8200", "https://vault.example.com:8201"));
+        assert!(!same_server("https://vault.example.com", "https://evil.example.com"));
+        assert!(!same_server("https://vault.example.com", "http://vault.example.com"));
+        assert!(!same_server("", ""), "no server, no match");
+        assert!(!same_server("not a url", "not a url"));
+    }
+
+    /// The stored token is only sent to the server it was stored for: an
+    /// imported or edited URL never receives it unless it is typed again.
+    #[test]
+    fn the_stored_token_only_goes_to_its_own_server() {
+        let typed = |s: &str| Zeroizing::new(s.to_string());
+        let same = token_for(typed(""), "hvs.STORED", "https://vault.example.com", "https://VAULT.example.com/").unwrap();
+        assert_eq!(same.as_str(), "hvs.STORED");
+        assert_eq!(
+            token_for(typed(""), "hvs.STORED", "https://vault.example.com", "https://evil.example.com").unwrap_err(),
+            OpenBaoError::TokenForOtherServer
+        );
+        assert_eq!(token_for(typed("hvs.TYPED"), "hvs.STORED", "https://a", "https://b").unwrap().as_str(), "hvs.TYPED");
+        assert_eq!(token_for(typed(""), "", "https://a", "https://a").unwrap_err(), OpenBaoError::EmptyToken);
+    }
+
+    /// Storing the configuration replaces the token in place (a shorter one
+    /// after a longer one leaves nothing of it) or forgets it.
+    #[test]
+    fn storing_replaces_or_forgets_the_token() {
+        let mut s = crate::settings::Settings::default();
+        let c = cfg("https://h", "kv", "team");
+        store_in_settings(&mut s, &c, Some("hvs.LONGER-TOKEN"));
+        assert_eq!((s.openbao_url.as_str(), s.openbao_mount.as_str(), s.openbao_path.as_str()), ("https://h", "kv", "team"));
+        assert_eq!(s.openbao_token, "hvs.LONGER-TOKEN");
+        store_in_settings(&mut s, &c, Some("hvs.S"));
+        assert_eq!(s.openbao_token, "hvs.S");
+        store_in_settings(&mut s, &c, None);
+        assert_eq!(s.openbao_token, "", "not remembered: forgotten");
     }
 
     #[test]
