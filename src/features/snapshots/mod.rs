@@ -115,6 +115,9 @@ pub fn parse(input: &str) -> (Vec<Snapshot>, String) {
     // Grows without leaving copies; the text read is wiped once in its
     // snapshot (issue #42).
     let mut current_content = WipingString::new();
+    // Lines of `current_content` starting with `\x00`: unescaping removes one
+    // byte from each, so the ceiling is measured on the content as read.
+    let mut escaped_lines = 0usize;
 
     for line in block.split('\n') {
         let trimmed = line.trim_start();
@@ -134,6 +137,7 @@ pub fn parse(input: &str) -> (Vec<Snapshot>, String) {
                     let content = Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())));
                     snapshots.push(Snapshot::with_name(ts, &current_name, &content));
                     current_content.clear();
+                    escaped_lines = 0;
                     current_name.clear();
                 }
 
@@ -156,6 +160,7 @@ pub fn parse(input: &str) -> (Vec<Snapshot>, String) {
                 let content = Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())));
                 snapshots.push(Snapshot::with_name(ts, &current_name, &content));
                 current_content.clear();
+                escaped_lines = 0;
                 current_name.clear();
             }
             continue;
@@ -166,11 +171,22 @@ pub fn parse(input: &str) -> (Vec<Snapshot>, String) {
                 current_content.push('\n');
             }
             current_content.push_str(line);
-            if current_content.len() > MAX_SNAPSHOT_CONTENT {
+            if line.starts_with('\x00') {
+                escaped_lines += 1;
+            }
+            // The ceiling is on the content as read, not on its escaped form:
+            // each line starting with `\x00` loses that byte when unescaped
+            // (issue 058).
+            if current_content.len() - escaped_lines > MAX_SNAPSHOT_CONTENT {
                 // Malformed / malicious snapshot — abandon it and stop
                 // parsing further. The outer payload is HMAC-verified, so
                 // this only protects against a vault whose author is the
                 // attacker.
+                eprintln!(
+                    "WARN snapshots: a snapshot over {} bytes was dropped kept={}",
+                    MAX_SNAPSHOT_CONTENT,
+                    snapshots.len()
+                );
                 current_ts = None;
                 current_content.clear();
                 current_name.clear();
@@ -413,5 +429,64 @@ mod tests {
         let (parsed, _) = parse(&serialized);
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].content, "");
+    }
+
+    #[test]
+    fn snapshot_of_nul_lines_under_the_limit_keeps_the_history() {
+        // Lines starting with `\x00` are escaped (issue 058): 12 MB as read
+        // take 18 MB in the block. The ceiling is on the content as read, so
+        // this snapshot and the one after it are kept.
+        let mut big = "\x00\n".repeat(6_000_000);
+        big.push_str("\x00x");
+        let snaps = vec![Snapshot::new(1, &big), Snapshot::new(2, "after")];
+        let (parsed, _) = parse(&serialize(&snaps));
+        let ts: Vec<u64> = parsed.iter().map(|s| s.timestamp).collect();
+        assert_eq!(ts, [1, 2]);
+        assert!(parsed[0].content == big, "big snapshot changed");
+    }
+
+    #[test]
+    fn old_snapshot_of_marker_lines_under_the_limit_is_read() {
+        // What an older LockNote wrote for a snapshot holding tab blocks: each
+        // `[TAB:…]` line escaped with one `\x00`. Measured as read, it fits.
+        let line = "[TAB:x]\n";
+        let mut big = line.repeat(MAX_SNAPSHOT_CONTENT / line.len());
+        big.pop();
+        let snaps = vec![Snapshot::new(1, &big), Snapshot::new(2, "after")];
+        let (parsed, _) = parse(&serialize(&snaps));
+        let ts: Vec<u64> = parsed.iter().map(|s| s.timestamp).collect();
+        assert_eq!(ts, [1, 2]);
+        assert!(parsed[0].content == big, "big snapshot changed");
+    }
+
+    #[test]
+    fn unterminated_snapshot_over_the_limit_is_still_dropped() {
+        // Plain lines, then lines that read as empty ones (one byte each as
+        // read: the line break): both go over the ceiling as read.
+        for unit in ["y\n", "\x00\n"] {
+            let mut input = String::from("[LOCKNOTE_HISTORY]\n[SNAP:1]\na\n[/SNAP]\n[SNAP:2]\n");
+            let count = if unit == "y\n" { MAX_SNAPSHOT_CONTENT / 2 + 1 } else { MAX_SNAPSHOT_CONTENT + 2 };
+            input.push_str(&unit.repeat(count));
+            input.push_str("[SNAP:3]\nb\n[/SNAP]\n[/LOCKNOTE_HISTORY]");
+            let (parsed, _) = parse(&input);
+            let ts: Vec<u64> = parsed.iter().map(|s| s.timestamp).collect();
+            assert_eq!(ts, [1], "unit {:?}", unit);
+        }
+    }
+
+    #[test]
+    fn nul_line_count_restarts_with_each_snapshot() {
+        // A snapshot of escaped lines left open, then short ones: the count of
+        // one snapshot must not carry over to the next.
+        let mut input = String::from("[LOCKNOTE_HISTORY]\n[SNAP:1]\n");
+        input.push_str(&"\x00\x00\n".repeat(1000));
+        input.push_str("[SNAP:2]\ny\n[/SNAP]\n[SNAP:3]\n");
+        input.push_str(&"\x00\x00\n".repeat(1000));
+        input.push_str("[/SNAP]\n[SNAP:4]\nz\n[/SNAP]\n[/LOCKNOTE_HISTORY]");
+        let (parsed, _) = parse(&input);
+        let ts: Vec<u64> = parsed.iter().map(|s| s.timestamp).collect();
+        assert_eq!(ts, [1, 2, 3, 4]);
+        assert_eq!(parsed[1].content, "y");
+        assert_eq!(parsed[3].content, "z");
     }
 }

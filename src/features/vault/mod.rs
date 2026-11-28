@@ -1057,4 +1057,22 @@ mod tests {
         assert_eq!(names, ["a"]);
         assert!(parsed[0].value == first, "first value changed");
     }
+
+    #[test]
+    fn nul_line_count_restarts_when_a_secret_follows_an_unclosed_one() {
+        // An unterminated secret of escaped lines, then a new `[SECRET:…]`:
+        // its count must not carry over to the next values.
+        let mut input = String::from("[LOCKNOTE_VAULT]\n[SECRET:a]\n");
+        input.push_str(&"\x00\x00\n".repeat(1000));
+        input.push_str("[SECRET:b]\ny\n[/SECRET]\n[SECRET:c]\n");
+        input.push_str(&"y".repeat(MAX_SECRET_VALUE - 10));
+        input.push_str("\n[/SECRET]\n[/LOCKNOTE_VAULT]");
+        let (parsed, _) = parse(&input);
+        let names: Vec<&str> = parsed.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+        let mut first = "\x00\n".repeat(999);
+        first.push('\x00');
+        assert_eq!(parsed[0].value, first);
+        assert_eq!(parsed[1].value, "y");
+    }
 }
