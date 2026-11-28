@@ -263,6 +263,29 @@ mod tests {
     }
 
     #[test]
+    fn one_kind_of_finding_alone_is_still_reported() {
+        let dup_only = audit(&[
+            SecretEntry::in_category("A", "same-Value-42!x", "General"),
+            SecretEntry::in_category("B", "same-Value-42!x", "General"),
+        ]);
+        assert!(dup_only.weak.is_empty() && !dup_only.duplicates.is_empty(), "{dup_only:?}");
+        assert_eq!(summary(&dup_only, &tr), "<audit.summary.found>");
+        let weak_only = audit(&[SecretEntry::in_category("A", "aaaa", "General")]);
+        assert!(weak_only.duplicates.is_empty() && !weak_only.weak.is_empty(), "{weak_only:?}");
+        assert_eq!(summary(&weak_only, &tr), "<audit.summary.found>");
+    }
+
+    #[test]
+    fn the_lock_close_ends_the_window_loop() {
+        // The lock closes the window with WM_CLOSE (cancel_open_dialogs):
+        // only this arm ends its modal loop, without a choice.
+        let src = crate::read_source("src/ui/dialogs/vault_audit.rs");
+        let code = &src[..src.find("#[cfg(test)]").expect("test module")];
+        let code: String = code.split_whitespace().collect();
+        assert!(code.contains("nwg::Event::OnWindowClose=>nwg::stop_thread_dispatch(),"), "OnWindowClose arm missing");
+    }
+
+    #[test]
     fn the_texts_exist_in_every_language_with_their_placeholders() {
         use crate::features::i18n::{get, set_language, Language};
         let _g = crate::features::i18n::test_support::lang_guard();

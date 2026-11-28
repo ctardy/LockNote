@@ -293,6 +293,22 @@ mod tests {
     }
 
     #[test]
+    fn groups_follow_the_first_secret_not_the_order_of_the_values() {
+        // The value of secret 0 sorts after the value of secret 1: the
+        // groups still come in the order of their first secret, so the list
+        // does not tell how the values compare.
+        let r = audit(&[
+            s("Z", "zzz-Value-42!xQ", "General"),
+            s("A", "aaa-Value-42!xQ", "General"),
+            s("A2", "aaa-Value-42!xQ", "General"),
+            s("Z2", "zzz-Value-42!xQ", "General"),
+        ]);
+        assert_eq!(r.duplicates.len(), 2, "{r:?}");
+        assert_eq!(names(&r.duplicates[0]), ["Z", "Z2"]);
+        assert_eq!(names(&r.duplicates[1]), ["A", "A2"]);
+    }
+
+    #[test]
     fn duplicates_are_exact_case_and_spaces_count() {
         let r = audit(&[
             s("A", "Shared-Value-42!x", "General"),
@@ -368,6 +384,10 @@ mod tests {
         assert!(weak_reasons("9876543210").contains(&WeakReason::Sequence));
         assert!(weak_reasons("aaaaaaaaaaaaaa").contains(&WeakReason::Repetition));
         assert!(weak_reasons("Ab1!Ab1!Ab1!Ab1!").contains(&WeakReason::Repetition));
+        // A unit exactly half the value long is a repetition too.
+        assert!(weak_reasons("abab").contains(&WeakReason::Repetition));
+        assert!(weak_reasons("MyPass!MyPass!").contains(&WeakReason::Repetition));
+        assert!(!weak_reasons("MyPass!MyPass?").contains(&WeakReason::Repetition));
         let fine = weak_reasons("t7#Kq9!vWz2@Lp");
         assert!(!fine.contains(&WeakReason::Sequence) && !fine.contains(&WeakReason::Repetition));
         // Two characters are not a sequence worth reporting on their own.
@@ -398,6 +418,7 @@ mod tests {
         assert_eq!(not_a_password("short", crate::features::ssh_keys::VAULT_CATEGORY), Some(Skip::SshKey));
         assert_eq!(not_a_password("", "General"), Some(Skip::Empty));
         assert_eq!(not_a_password("line1\r\nline2", "General"), Some(Skip::MultiLine));
+        assert_eq!(not_a_password("line1\rline2", "General"), Some(Skip::MultiLine));
         assert_eq!(not_a_password("short", "General"), None);
         let r = audit(&[s("id", "ssh-ed25519 AAAA x", "General"), s("weak", "abc", "General")]);
         assert_eq!(r.skipped.len(), 1);
