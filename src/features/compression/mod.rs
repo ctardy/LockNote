@@ -99,8 +99,9 @@ pub fn compress(input: &str) -> Result<String, CompressError> {
     compress_bounded(input, MAX_PLAINTEXT_BYTES)
 }
 
-/// `compress` with the cap as a parameter (tests use a small one).
-fn compress_bounded(input: &str, limit: usize) -> Result<String, CompressError> {
+/// `compress` with the cap as a parameter (tests use a small one, also
+/// through the save's `compress_for_save_bounded`).
+pub(crate) fn compress_bounded(input: &str, limit: usize) -> Result<String, CompressError> {
     if input.len() > limit {
         eprintln!("WARN compression: refused op=compress reason=too_large size={} limit={}", input.len(), limit);
         return Err(CompressError::TooLarge { size: input.len(), limit });

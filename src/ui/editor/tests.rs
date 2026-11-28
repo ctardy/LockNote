@@ -2063,6 +2063,29 @@
         assert!(!msg.contains("{size}") && !msg.contains("{limit}"), "{msg}");
     }
 
+    /// The refusal itself, through the save's own step with a small cap: a
+    /// note over the cap is Failed with the too-large message, never an
+    /// empty (or any) compressed text that would be encrypted and written,
+    /// then opened as an empty note. At the cap it compresses and reads back.
+    #[test]
+    fn the_save_refuses_a_note_over_the_cap() {
+        use crate::features::compression::CompressError;
+        let over = file_ops::compress_for_save_bounded("abcdef", 5);
+        assert_eq!(
+            over.clone().map(|c| c.to_string()),
+            Err(file_ops::save_refused_too_large(CompressError::TooLarge { size: 6, limit: 5 })),
+            "a note over the cap must not be handed to the encryption"
+        );
+        assert!(matches!(over, Err(file_ops::SaveFailure::Failed(_))));
+        let at = file_ops::compress_for_save_bounded("abcde", 5).expect("at the cap");
+        assert_eq!(crate::features::compression::decompress(&at).unwrap(), "abcde");
+        // The production step is this one with the shared cap.
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/file_ops.rs"));
+        assert!(src.contains(
+            "pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {\n    compress_for_save_bounded(combined, crate::features::compression::MAX_PLAINTEXT_BYTES)\n}"
+        ));
+    }
+
     /// Nothing is written, nothing is marked clean when the compression
     /// refuses: the `?` sits before the encryption and the write.
     #[test]

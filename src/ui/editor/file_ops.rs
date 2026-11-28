@@ -9,7 +9,8 @@ use super::*;
 pub(super) enum SaveFailure {
     /// Refused before anything was done (empty password).
     Refused(String),
-    /// The encryption or the write failed.
+    /// The note is over the compression cap (nothing written), or the
+    /// encryption or the write failed.
     Failed(String),
 }
 
@@ -26,7 +27,12 @@ impl SaveFailure {
 /// `decompress` reads back is refused here, before anything is encrypted
 /// or written (up to 2.2.0 it was written, then opened empty).
 pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {
-    match crate::features::compression::compress(combined) {
+    compress_for_save_bounded(combined, crate::features::compression::MAX_PLAINTEXT_BYTES)
+}
+
+/// `compress_for_save` with the cap as a parameter (tests use a small one).
+pub(super) fn compress_for_save_bounded(combined: &str, limit: usize) -> Result<Zeroizing<String>, SaveFailure> {
+    match crate::features::compression::compress_bounded(combined, limit) {
         Ok(compressed) => Ok(Zeroizing::new(compressed)),
         Err(e) => Err(save_refused_too_large(e)),
     }
