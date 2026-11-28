@@ -173,9 +173,16 @@ impl EditorForm {
         self.send_editor_message(0x00B7, 0, 0); // EM_SCROLLCARET
     }
 
-    /// Open the vault panel on the secret found. When the entry at that
-    /// index is no longer it, its name is searched instead.
+    /// Open the vault panel on the secret found (`open_vault_on_secret`).
     fn search_all_open_vault(&self, index: usize, name: &str, category: &str) {
+        self.open_vault_on_secret(index, name, category);
+    }
+
+    /// Open the vault panel on the secret `index`, named `name` in
+    /// `category` when it was listed (search in all tabs, vault audit).
+    /// When the entry at that index is no longer it, its name is searched
+    /// instead.
+    pub(super) fn open_vault_on_secret(&self, index: usize, name: &str, category: &str) {
         if !self.vault_panel.is_visible() {
             self.on_toggle_vault();
         }
@@ -183,7 +190,7 @@ impl EditorForm {
         if sa::same_entry(current.as_ref().map(|e| (e.name.as_str(), e.category.as_str())), name, category) {
             self.show_vault_secret(index);
         } else {
-            eprintln!("INFO search_all: vault entry moved, its name is searched");
+            eprintln!("INFO vault: listed entry moved, its name is searched");
             self.suppress_tree_events.set(true);
             self.vault_search.set_text(name);
             self.suppress_tree_events.set(false);

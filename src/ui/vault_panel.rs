@@ -137,6 +137,13 @@ impl VaultPanel {
         self.secrets.borrow().iter().map(|s| (s.name.clone(), s.category.clone())).collect()
     }
 
+    /// The audit of the secrets (Tools > Vault Audit...), made on the
+    /// panel's own borrow: no value is copied or handed out, the report
+    /// holds names, categories and indexes only.
+    pub fn audit(&self) -> crate::features::vault::audit::Report {
+        crate::features::vault::audit::audit(&self.secrets.borrow())
+    }
+
     /// Get a secret by global index.
     pub fn get_secret(&self, global_idx: usize) -> Option<SecretEntry> {
         self.secrets.borrow().get(global_idx).cloned()

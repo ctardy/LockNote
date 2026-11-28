@@ -447,6 +447,13 @@ impl EditorForm {
             .build(&mut menu_tools_vault)
             .expect("Failed to build Vault Manager menu item");
 
+        let mut menu_tools_vault_audit = nwg::MenuItem::default();
+        nwg::MenuItem::builder()
+            .text(&t("menu.tools.vault_audit"))
+            .parent(&menu_tools)
+            .build(&mut menu_tools_vault_audit)
+            .expect("Failed to build Vault Audit menu item");
+
         let mut menu_tools_prompts = nwg::MenuItem::default();
         nwg::MenuItem::builder()
             .text(&t("menu.tools.prompts"))
@@ -1493,6 +1500,7 @@ impl EditorForm {
             // Tools menu
             menu_tools,
             menu_tools_vault,
+            menu_tools_vault_audit,
             menu_tools_prompts,
             menu_tools_passgen,
             menu_tools_totp,

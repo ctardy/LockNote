@@ -12,6 +12,7 @@
 
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+pub mod audit;
 pub mod categories;
 
 /// A single secret entry in the vault.

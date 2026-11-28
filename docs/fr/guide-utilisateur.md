@@ -856,6 +856,25 @@ secret de cette catégorie) pour l'y déplacer. Échap annule.
 **Après une modification**, le coffre est enregistré au prochain
 enregistrement de la note.
 
+**Audit du coffre.** Outils > **Audit du coffre...** (ou la palette de
+commandes) liste, dans une fenêtre en lecture seule :
+
+- **Même valeur qu'un autre secret** : les secrets qui ont exactement la même
+  valeur, par groupe ;
+- **Faibles** : les valeurs de moins de 12 caractères, d'une seule sorte de
+  caractères (que des minuscules, que des chiffres...), une suite (abc, 321),
+  une répétition (aaa, abab) ou un mot de passe très courant (password,
+  azerty, 123456..., y compris suivi de chiffres ou de symboles, comme
+  « Password123! ») ;
+- **Non vérifiés : pas un mot de passe** : les clés SSH, les liens
+  otpauth://, les valeurs sur plusieurs lignes et les valeurs vides. Leur
+  solidité n'est pas jugée, mais les doublons sont quand même cherchés.
+
+Seuls les noms et les catégories sont affichés, jamais une valeur. La
+vérification se fait sur cet ordinateur : rien n'est envoyé. Double-cliquez sur
+un secret (ou sélectionnez-le puis **Ouvrir dans le coffre**) pour ouvrir le
+panneau du coffre sur lui. Un verrouillage ferme la fenêtre.
+
 ## 10. Prompts
 
 **Ce que ça fait.** Range des textes que vous réutilisez (par exemple des

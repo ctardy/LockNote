@@ -552,6 +552,18 @@ If no secrets, only tab data is returned.
 - **Error**: if the tree cannot be built (unknown category, comparison failure) a single translated node `vault.tree.error` is shown, never an empty tree
 - Leaf lParam = storage index + 1; categories carry 0. No tree item handle is kept across rebuilds
 
+### Vault audit (Unreleased)
+
+Tools > Vault Audit... (and its command palette row): a read-only window listing the secrets that share a value and the weak ones. Pure checks in `features/vault/audit.rs`, window `ui/dialogs/vault_audit.rs`, flow `ui/editor/vault_audit_ops.rs` (`AuditSteps`, sequence tests with a fake).
+
+- **Offline**: everything runs on this computer, nothing is sent, no dependency added. No breach list is consulted
+- **No value leaves the vault**: the report is made by `VaultPanel::audit` on the panel's own borrow and holds the index, name and category of each secret flagged and the rules broken, never a value. Duplicates are found by sorting the indexes on the borrowed values and comparing them in place (no copy, no digest); the working copies the weak rules make of a value (its characters, its lower-case form) are held in `Zeroizing`. The window never reads a secret. Logs: counts only (`vault_audit: report total= duplicate_groups= duplicates= weak= skipped=`)
+- **Duplicates**: the same value, exactly (case and spaces count, no Unicode normalisation), as at least one other secret; empty values excepted. Groups ordered by their first secret, members in storage order. Values not checked for strength (below) are still compared: the same key stored twice is reported
+- **Not checked for strength** ("not a password", listed apart with the reason): an empty value; a value on several lines (`\n` or `\r`); an SSH key (a single line starting with `-----BEGIN ` and holding `PRIVATE KEY-----`, or an OpenSSH public key line `ssh-ed25519 `, `ssh-rsa `, `ssh-dss `, `ecdsa-sha2-`, `sk-...`); an `otpauth://` link (ASCII case ignored); any value of the category `SSH Keys` (`ssh_keys::VAULT_CATEGORY`, where Tools > SSH Keys stores keys). Decided on the content, not on the category name alone, because categories are the user's own and translated. TOTP seeds of the TOTP manager live in their own block and are not audited
+- **Weak** (every rule broken is listed, in this order): fewer than 12 characters (`MIN_LENGTH`, Unicode characters, not bytes); one kind of character only (lower case, upper case, digits, other; Unicode classes `char::is_lowercase` / `is_uppercase` / `is_numeric`); the whole value a sequence of 3+ characters going up or down by one code point (case ignored: `abcdef`, `987654`); the whole value one shorter unit repeated (`aaaa`, `abab`); a password of the built-in `COMMON` list (35 entries, lower case: password, azerty, qwerty, 123456, motdepasse, passwort, contraseña...), alone or followed by characters that are not letters (`Password123!`)
+- **Window**: summary line (`audit.summary.empty` / `.clean` / `.found`), then sections `audit.section.duplicates` (one `audit.group` heading per group), `audit.section.weak`, `audit.section.skipped`; a row is `audit.row` ("name (category)") followed by its reasons. Open in vault, Enter or a double click on a secret's row opens the vault panel with it selected (search cleared if it would hide it), or with its name searched if the vault changed meanwhile (`open_vault_on_secret`, shared with Search All Tabs). A heading row opens nothing. Modal (main window disabled), refused while locked or under the curtain; a lock closes the window like Close (WM_CLOSE, no choice) and a choice made before a lock is dropped (`still_valid(epoch)`)
+- **No data format change**: nothing is stored; the report is rebuilt each time the window opens
+
 ---
 
 ## 8a. Prompts
@@ -703,6 +715,7 @@ Base64 encoding adds ~33% overhead, partially compensated by GZip compression.
 | `indent.rs`, `lists.rs` | block indent / outdent (Tab, Shift+Tab), numbered lists and checkboxes (Enter, Ctrl+Enter) |
 | `line_ops.rs`, `case_ops.rs` | Alt+Up/Down and Edit > Lines, Edit > Convert Case |
 | `palette_ops.rs`, `search_all_ops.rs` | command palette, Search All Tabs |
+| `vault_audit_ops.rs` | Tools > Vault Audit (`AuditSteps`, report from the vault panel) |
 | `heading_flow.rs`, `compare_flow.rs` | Go to Heading, Compare with Last Save |
 | `zoom.rs` | zoom and live editor font |
 | `tom.rs` | RichEdit Text Object Model (`EM_GETOLEINTERFACE` -> `ITextDocument`): `without_undo`, `resume_undo`, `selection_ends` |

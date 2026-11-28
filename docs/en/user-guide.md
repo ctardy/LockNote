@@ -770,6 +770,23 @@ category) to move it there. Esc cancels the drag.
 
 **After a change**, the vault is saved with the next save of the note.
 
+**Vault audit.** Tools > **Vault Audit...** (or the command palette) lists, in
+a read-only window:
+
+- **Same value as another secret**: secrets that share exactly the same value,
+  by group;
+- **Weak**: values with fewer than 12 characters, one kind of character only
+  (only lower case, only digits...), a sequence (abc, 321), a repetition (aaa,
+  abab) or a very common password (password, azerty, 123456..., also with
+  digits or symbols after it, such as "Password123!");
+- **Not checked: not a password**: SSH keys, otpauth:// links, values on
+  several lines and empty values. They are not judged on strength, but still
+  compared for duplicates.
+
+Only names and categories are shown, never a value. The check runs on this
+computer: nothing is sent. Double click a secret (or select it and click
+**Open in vault**) to open the vault panel on it. A lock closes the window.
+
 ## 10. Prompts
 
 **What it does.** Stores texts you reuse (for example prompts for an AI tool)

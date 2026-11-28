@@ -95,6 +95,7 @@ pub struct EditorForm {
     // ── Menu: Tools ──
     menu_tools: nwg::Menu,
     menu_tools_vault: nwg::MenuItem,
+    menu_tools_vault_audit: nwg::MenuItem,
     menu_tools_prompts: nwg::MenuItem,
     menu_tools_totp: nwg::MenuItem,
     menu_tools_attachments: nwg::MenuItem,
@@ -484,6 +485,7 @@ mod help_ops;
 mod vault_ops;
 mod prompts_ops;
 mod search_all_ops;
+mod vault_audit_ops;
 mod ssh_ops;
 mod attach_ops;
 mod highlight;

@@ -6,6 +6,29 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Added
+- **Reopen Closed Tab** (Tab > Reopen Closed Tab, Ctrl+Shift+T, also in the
+  command palette): brings back the last tab closed in this session, with its
+  name, colour and text, at its former place (at the end when that place no
+  longer exists), and makes it active. Up to 10 closed tabs are kept, the
+  most recent first. They live in memory only: never written to the note or
+  to a backup, and wiped when LockNote locks, imports a backup or closes. The
+  menu item is greyed while no tab was closed; at 20 tabs a message says the
+  limit is reached and the closed tab stays available. Reopening is not an
+  undoable edit (Ctrl+Z does not close the tab again); it marks the note
+  modified.
+- **Vault audit** (Tools > Vault Audit..., also in the command palette): a
+  read-only window that lists the secrets sharing the same value (grouped)
+  and the weak ones, with the reasons: fewer than 12 characters, one kind of
+  character only, a sequence (abc, 321), a repetition (aaa, abab), or a very
+  common password from a short built-in list (also with digits or symbols
+  after it, "Password123!"). SSH keys, otpauth:// links, values on several
+  lines and empty values are listed apart as "not a password" and not
+  checked for strength (still compared for duplicates). Names and categories
+  only, never a value; everything runs on this computer, nothing is sent.
+  Double click (or Open in vault) opens the vault panel on the secret. A lock
+  closes the window.
+
 ### Changed
 - **Housekeeping** (no change in behaviour): the unused Settings dialog
   (opened only by the screenshot tool; File > Settings opens Preferences and
@@ -22,17 +45,6 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   buttons (labels, padlock, count badge) are scaled to the DPI of the window,
   like the dialogs. Moving the window to a screen with another scale
   (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
-### Added
-- **Reopen Closed Tab** (Tab > Reopen Closed Tab, Ctrl+Shift+T, also in the
-  command palette): brings back the last tab closed in this session, with its
-  name, colour and text, at its former place (at the end when that place no
-  longer exists), and makes it active. Up to 10 closed tabs are kept, the
-  most recent first. They live in memory only: never written to the note or
-  to a backup, and wiped when LockNote locks, imports a backup or closes. The
-  menu item is greyed while no tab was closed; at 20 tabs a message says the
-  limit is reached and the closed tab stays available. Reopening is not an
-  undoable edit (Ctrl+Z does not close the tab again); it marks the note
-  modified.
 
 ## [2.2.0] - 2026-11-28
 

@@ -9,6 +9,7 @@ pub mod compare_dialog;
 pub mod find_replace;
 pub mod regex_search;
 pub mod search_all;
+pub mod vault_audit;
 pub mod about;
 pub mod preferences_dialog;
 pub mod security_dialog;
