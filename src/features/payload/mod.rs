@@ -1367,6 +1367,25 @@ mod tests {
         assert!(lost.is_empty(), "{} of {} cases did not round-trip:\n{}", lost.len(), total, lost.join("\n"));
     }
 
+    // Lines that really start with U+0000 (pasted, imported from a .lnbak or
+    // another exe) come back whole from every block, and from the plain
+    // default single tab, which is written raw. The texts do not end with
+    // `\n`: a tab or a vault value drops one trailing line break, with or
+    // without NUL (historical, not this case); a prompt keeps it, so the
+    // `\x00\n` ending is checked there.
+    #[test]
+    fn blocks_keep_lines_starting_with_nul() {
+        for text in ["a\n\0b\n\0\0c\n\0[TAB:x]\n\0[LOCKNOTE_VAULT]\n\0", "\0\r\n\0\0[/LOCKNOTE_TABS]\r\nz\n\0\nend"] {
+            let tabs = vec![NoteTab::with_content("A", text, None), NoteTab::with_content("B", text, Some("blue"))];
+            let prompts = vec![PromptEntry::new("p", text, "Work")];
+            let secrets = vec![SecretEntry::new("s", text, "Email")];
+            assert_eq!(roundtrip_diff(&tabs, &prompts, &secrets, &[], &SessionState::default()), None, "{:?}", text);
+            assert_eq!(roundtrip_diff(&default_tab(text), &[], &[], &[], &SessionState::default()), None, "{:?}", text);
+        }
+        let prompts = vec![PromptEntry::new("p", "a\n\0\n", "Work"), PromptEntry::new("q", "\0\n", "Work")];
+        assert_eq!(roundtrip_diff(&default_tab("note"), &prompts, &[], &[], &SessionState::default()), None);
+    }
+
     // The cases the plan names: a prompt holding its own end marker, the
     // vault and prompts headers, NUL, CRLF; a tab holding the prompts header
     // on a line of its own.

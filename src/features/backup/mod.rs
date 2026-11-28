@@ -1281,6 +1281,34 @@ mod tests {
         assert_eq!(vault_like_2_2_0(&json), expected);
     }
 
+    /// Lines starting with U+0000 survive the whole data path: .lnbak export
+    /// and import (JSON, no payload escape), then the exe payload written by
+    /// the save and read back (startup and Import from another LockNote).
+    #[test]
+    fn lines_starting_with_nul_survive_backup_import_then_exe_payload() {
+        let text = "a\n\0b\n\0\0c\r\n\0[TAB:x]\n\0[LOCKNOTE_VAULT]\n\0";
+        let mut b = sample();
+        b.tabs = vec![NoteTab::with_content("A", text, None), NoteTab::with_content("B", text, Some("blue"))];
+        b.snapshots.clear();
+        b.attachments.clear();
+        b.secrets = vec![SecretEntry::in_category("k", text, "Work")];
+        b.prompts = vec![PromptEntry::new("p", text, "Cat")];
+        let imported = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+        assert_eq!(tab_view(&imported.tabs), tab_view(&b.tabs));
+        assert_eq!(imported.prompts, b.prompts);
+        assert_eq!(imported.secrets, b.secrets);
+
+        let state = crate::features::session_state::SessionState::default();
+        let note = crate::features::payload::compose(&imported.tabs, &imported.prompts, &imported.secrets, &[], &state);
+        let settings = sample().settings;
+        let plain = crate::features::compression::compress(&settings.serialize(&note));
+        let payload = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
+        let got = decode_exe_payload(&payload, PW).unwrap();
+        assert_eq!(tab_view(&got.tabs), tab_view(&b.tabs));
+        assert_eq!(got.prompts, b.prompts);
+        assert_eq!(got.secrets, b.secrets);
+    }
+
     #[test]
     fn empty_backup_has_one_default_tab() {
         let mut b = sample();

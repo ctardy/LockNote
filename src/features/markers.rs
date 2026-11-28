@@ -6,10 +6,11 @@
 // inside some of them (a tab, a prompt, a vault value, an old snapshot), so two rules
 // keep text and structure apart (issue 050):
 //
-//   * Writing: a line of user text that starts with ANY reserved marker gets
-//     a `\x00` prefix, whatever block it is written in. Before, each block
-//     escaped its own markers only, and a tab holding `[LOCKNOTE_VAULT]` was
-//     cut there on reload.
+//   * Writing: a line of user text that starts with ANY reserved marker, or
+//     with `\x00` itself, gets a `\x00` prefix, whatever block it is written
+//     in. Before, each block escaped its own markers only, and a tab holding
+//     `[LOCKNOTE_VAULT]` was cut there on reload; and a line already starting
+//     with `\x00` was written as is, so reading dropped that byte (issue 058).
 //   * Reading: a block header or footer is recognized only when it is a whole
 //     line of its own. Inside a line, or behind `\x00`, it is text.
 //
@@ -87,7 +88,9 @@ fn starts_with_reserved(line: &str) -> bool {
 }
 
 /// Escape user text before it is written inside a block: every line starting
-/// with a reserved marker gets a `\x00` prefix.
+/// with a reserved marker or with `\x00` gets a `\x00` prefix, so
+/// `unescape_content` (and the reader of every older version, which removes
+/// one `\x00` per line too) gives the text back exactly.
 #[cfg(test)]
 pub fn escape_content(content: &str) -> String {
     let mut out = WipingString::with_capacity(content.len() + 1);
@@ -104,7 +107,10 @@ pub fn write_escaped(out: &mut WipingString, content: &str) {
         if i > 0 {
             out.push('\n');
         }
-        if starts_with_reserved(line) {
+        // A line starting with `\x00` is escaped too (issue 058): reading
+        // removes one `\x00` from every line. Byte 0 only, no trim: a NUL
+        // behind a space or a `\r` is never removed, so it needs no prefix.
+        if starts_with_reserved(line) || line.starts_with('\x00') {
             out.push('\x00');
         }
         out.push_str(line);
@@ -264,6 +270,70 @@ mod tests {
         assert_eq!(escape_content("\n"), "\n\n");
     }
 
+    // Texts holding lines that really start with U+0000. None ends with `\n`:
+    // a text ending with one does not round-trip on its own (see
+    // `trailing_line_break_behaviour_is_the_historical_one`), the block
+    // parsers make up for it.
+    const NUL_TEXTS: [&str; 8] = [
+        "\x00b",
+        "a\n\x00b",
+        "\x00\x00b",
+        "\x00",
+        "\x00[TAB:x]",
+        "\x00[LOCKNOTE_VAULT]",
+        "a\r\n\x00\r\nb",
+        "a\n\x00",
+    ];
+
+    #[test]
+    fn escape_round_trips_lines_starting_with_nul() {
+        for t in NUL_TEXTS {
+            assert_eq!(unescape_content(&escape_content(t)), t, "{:?}", t);
+        }
+        assert_eq!(escape_content("\x00b"), "\x00\x00b");
+        assert_eq!(escape_content("a\n\x00[TAB:x]"), "a\n\x00\x00[TAB:x]");
+        assert_eq!(escape_content("\x00\n"), "\x00\x00\n\n");
+        // A raw double-NUL line read from an older file no longer shrinks at
+        // every save.
+        assert_eq!(escape_content(&unescape_content("\x00\x00b")), "\x00\x00b");
+    }
+
+    #[test]
+    fn nul_inside_or_after_whitespace_is_left_alone() {
+        // `unescape_content` removes byte 0 only: these lines need no prefix
+        // and must stay byte for byte.
+        for t in [" \x00x", "\r\x00x", "a\x00b", "a\n \x00b"] {
+            assert_eq!(escape_content(t), t, "{:?}", t);
+            assert_eq!(unescape_content(t), t, "{:?}", t);
+        }
+    }
+
+    // A frozen copy of the reading every version before 2.3 does (one `\x00`
+    // removed per line, issue 050 and before): files written now must read
+    // the same there.
+    fn old_unescape(content: &str) -> String {
+        let mut out = String::new();
+        for line in content.split('\n') {
+            if let Some(rest) = line.strip_prefix('\x00') {
+                out.push_str(rest);
+            } else {
+                out.push_str(line);
+            }
+            out.push('\n');
+        }
+        if out.ends_with('\n') && !content.ends_with('\n') {
+            out.pop();
+        }
+        out
+    }
+
+    #[test]
+    fn old_reader_strips_one_nul() {
+        for t in NUL_TEXTS {
+            assert_eq!(old_unescape(&escape_content(t)), t, "{:?}", t);
+        }
+    }
+
     #[test]
     fn escaped_text_never_holds_a_marker_line() {
         for m in RESERVED {
@@ -273,6 +343,8 @@ mod tests {
                 format!("a\n{}\nb", m),
                 format!("a\r\n{}\r\nb", m),
                 format!("{}\n{}\n{}", m, m, m),
+                format!("\x00{}", m),
+                format!("a\n\x00{}\r\nb", m),
             ] {
                 let escaped = escape_content(&text);
                 for any in RESERVED {

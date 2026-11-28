@@ -327,7 +327,7 @@ The payload mixes structure (the blocks) and user text (a tab, a prompt, a vault
 
 A line is what `\n` separates; a `\r` before the `\n` (the editor produces `\r\n`) belongs to the line.
 
-**Writing (escaping).** Every line of user text written inside a block that starts with *any* reserved marker (leading whitespace ignored, anything may follow the marker) is prefixed with a null byte `\x00`: `[LOCKNOTE_VAULT]` → `\x00[LOCKNOTE_VAULT]`, `  [TAB:x]` → `\x00  [TAB:x]`. This applies to the text of a tab, the text of a prompt and the value of a vault secret, with the same list (`markers::escape_content`). Known limit (all blocks): a line that already starts with `\x00` is not escaped and loses that byte on reload. A marker inside a line (`see [LOCKNOTE_VAULT] here`) is not escaped. Reading removes the `\x00` that starts a line (`markers::unescape_content`).
+**Writing (escaping).** Every line of user text written inside a block that starts with *any* reserved marker (leading whitespace ignored, anything may follow the marker) is prefixed with a null byte `\x00`: `[LOCKNOTE_VAULT]` → `\x00[LOCKNOTE_VAULT]`, `  [TAB:x]` → `\x00  [TAB:x]`. This applies to the text of a tab, the text of a prompt and the value of a vault secret, with the same list (`markers::escape_content`). A line that already starts with `\x00` is escaped the same way (`\x00b` → `\x00\x00b`; byte 0 only, a `\x00` behind a space or a `\r` is left alone), so reading, which removes one `\x00`, gives it back; a reader of an earlier version removes one `\x00` per line too and reads it right. Before issue 058 such a line was written unescaped and lost that byte on reload: a `\x00` lost in a file written by 2.2.0 or earlier cannot be recovered. A marker inside a line (`see [LOCKNOTE_VAULT] here`) is not escaped. Reading removes the `\x00` that starts a line (`markers::unescape_content`).
 
 **Reading (recognition).** The header or footer of a block is recognized only when it is a whole line of its own: at the start of a line, followed by the end of the line (an optional `\r` is accepted). Inside a line, behind `\x00`, indented or followed by other characters, it is text (`markers::find_marker_line`). This is how the history, prompts, vault, attachments and session state blocks are found: the first such header line (`[LOCKNOTE_STATE]` and `[LOCKNOTE_PROMPTS]`: the last one, and the block must end the text its reader is given: only whitespace after its footer line). The tabs block is what is left once they are removed: its header must start that text, otherwise the text is the plain single tab. Inside a block, the inner markers and the footer are matched line by line as before (leading whitespace ignored, never on a line starting with `\x00`).
 
@@ -483,8 +483,9 @@ A line of a tab's text that starts with a reserved marker is escaped with a null
 | `[LOCKNOTE_VAULT]`, `[/LOCKNOTE_VAULT]`, `[SECRET:`, `[/SECRET]` | `\x00` + the line |
 | `[LOCKNOTE_ATTACHMENTS]`, `[/LOCKNOTE_ATTACHMENTS]`, `[FILE:`, `[/FILE]` | `\x00` + the line |
 | `[LOCKNOTE_STATE]`, `[/LOCKNOTE_STATE]` | `\x00` + the line |
+| `\x00` | `\x00` + the line |
 
-Unescape: remove the `\x00` that starts a line during parse. Versions up to 1.2.23 only escaped the first two rows.
+Unescape: remove the `\x00` that starts a line during parse. Versions up to 1.2.23 only escaped the first two rows; versions up to 2.2.0 did not escape the last one.
 
 ### Tab Numbering
 
@@ -569,6 +570,7 @@ Same rule and same list as tabs (§5, *Reserved markers, escaping and block reco
 | `[/SECRET]` | `\x00[/SECRET]` |
 | `[LOCKNOTE_VAULT]`, `[/LOCKNOTE_VAULT]` | `\x00[LOCKNOTE_VAULT]`, `\x00[/LOCKNOTE_VAULT]` |
 | any other reserved marker (tabs, history, attachments, session state) | `\x00` + the line |
+| `\x00` | `\x00` + the line |
 
 Versions up to 1.2.23 only escaped the vault's own markers: a value holding a `[LOCKNOTE_ATTACHMENTS]` line lost what followed, and the secrets after it.
 
@@ -661,7 +663,7 @@ in three points
 ### Downgrade to 1.2.24 (decision of issue 058)
 
 1.2.24 does not know the block. Its tabs, vault, attachments and session state stay intact in every case (`downgrade_*` tests in `features::payload`); **the prompts are not reliably kept in any case**:
-- **Single default tab** (plain text): its reader hands the prompts block to the tab as text, but 1.2.24 puts that text in the edit control as it is, and the `\x00` of the first escaped line (a prompt line starting with a marker) ends the text there (`WM_SETTEXT`). What 1.2.24 shows, and saves, is cut at that point.
+- **Single default tab** (plain text): its reader hands the prompts block to the tab as text, but 1.2.24 puts that text in the edit control as it is, and the `\x00` of the first escaped line (a prompt line starting with a marker or with `\x00`) ends the text there (`WM_SETTEXT`). What 1.2.24 shows, and saves, is cut at that point.
 - **Tabs block** (several tabs, a renamed or coloured tab): 1.2.24 stops reading at `[/LOCKNOTE_TABS]`, so it does not show the prompts, and a save by 1.2.24 drops them.
 
 Rule: once prompts are saved, do not go back to 1.2.24. If a downgrade is needed anyway, export a full backup first: the `.lnbak` keeps the prompts for a later import by this version (1.2.24 itself ignores the `prompts` field when it imports the file, contract point 9 below).
@@ -1096,7 +1098,7 @@ JSON is used instead of the marker text of the exe payload: markers are fragile 
 7. `src/features/backup/fixtures/v1_basic.lnbak` (password `fixture-v1`), `v1_all_settings.lnbak` (password `fixture-v1-settings`, every setting set, TOTP included), `v1_prompts.lnbak` (password `fixture-v1-prompts`, issue 058: three prompts, `:` in a name, markers and CRLF in a text; written once by `json_tool` pack) and `v1_vault_history.lnbak` (password `fixture-v1-vault-history`, 2.3: vault dates and previous values, NUL, Unicode, CRLF and every vault marker in a previous value, an empty previous value, a secret without history; written once by `json_tool` pack, test `frozen_v1_vault_history_fixture_still_decodes`) are frozen format-1 files. `frozen_v1_fixture_still_decodes`, `frozen_v1_all_settings_fixture_still_decodes`, `frozen_v1_prompts_fixture_still_decodes` and `frozen_v1_vault_history_fixture_still_decodes` must pass forever (the first two also check they hold no prompt). Never regenerate them; a new format gets its own fixtures.
 8. The `settings` string is the text of `Settings::serialize` and is read by `Settings::parse` (section 6: unknown keys ignored, invalid values fall back to defaults). That text is part of the format: a renamed key, a changed default or a narrower range must keep reading old backups the same way, or bump `FORMAT`. `Settings::parse` is the one tolerant reader; every other field of the backup is strict.
 9. Known limit: a reader ignores fields a newer writer added inside the same format, so import followed by export drops them.
-10. The escaping of the exe payload (`\x00` before a line starting with a reserved marker, section 5) is not part of this format: tabs, snapshots and vault values are JSON strings and carry such lines as they are (`reserved_markers_travel_as_plain_json_text`, `hostile_content_survives`). Issue 050 changed the exe payload only; `FORMAT` stayed 1.
+10. The escaping of the exe payload (`\x00` before a line starting with a reserved marker or with `\x00`, section 5) is not part of this format: tabs, snapshots and vault values are JSON strings and carry such lines as they are (`reserved_markers_travel_as_plain_json_text`, `hostile_content_survives`). Issue 050 changed the exe payload only; `FORMAT` stayed 1.
 
 Adding a field to `Settings` stops `every_settings_field_has_a_decision` from compiling until the field is classified: it travels (add it to `settings_roundtrip_every_field`) or it is machine state (reset it in `portable_settings`).
 

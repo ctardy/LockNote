@@ -564,15 +564,14 @@ mod tests {
         }
     }
 
-    // Known limit shared by every block (tabs, vault, prompts): the escape
-    // prefix is `\x00` and a line that already starts with `\x00` is not
-    // escaped, so reading drops that first `\x00`. Not specific to prompts,
-    // reported with issue 058; kept here so a change is deliberate.
+    // Shared by every block (tabs, vault, prompts): a line that already
+    // starts with `\x00` is escaped too, so reading, which drops one `\x00`,
+    // gives it back (issue 058).
     #[test]
-    fn line_starting_with_nul_loses_it_like_every_block() {
+    fn line_starting_with_nul_round_trips_like_every_block() {
         let (back, _) = parse(&serialize(&[p("n", "a\n\0b", "c")]));
-        assert_eq!(back[0].text, "a\nb");
-        assert_eq!(crate::features::markers::unescape_content(&crate::features::markers::escape_content("\0b")), "b");
+        assert_eq!(back[0].text, "a\n\0b");
+        assert_eq!(crate::features::markers::unescape_content(&crate::features::markers::escape_content("\0b")), "\0b");
     }
 
     #[test]

@@ -169,6 +169,15 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   like the dialogs. Moving the window to a screen with another scale
   (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
 
+### Fixed
+- **A line starting with a NUL character lost it on reload**: a line of a
+  tab, a prompt or a vault value that starts with a NUL character (pasted,
+  or brought in by a backup import or an import from another LockNote) is
+  now saved escaped, so it is no longer lost when the note is written and
+  read back. The file stays readable by earlier versions, which read the
+  line correctly. NULs already lost by earlier versions cannot be
+  recovered.
+
 ## [2.2.0] - 2026-11-28
 
 ### Added
