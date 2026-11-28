@@ -211,10 +211,10 @@ mod tests {
         assert_eq!(f.vault[1].modified, None);
     }
 
-    /// Wiring of the real window: the menu items run these flows, the
-    /// question goes through `confirm`, the change through
-    /// `update_secret_if_unchanged`, and the edit / add / SSH paths date the
-    /// change of value.
+    /// The date of a change is shown on the local clock: shaped like a
+    /// timestamp, refused out of range, and converting it back to UTC with
+    /// the machine's time zone gives the instant itself (a UTC date shown
+    /// as local fails wherever the zone is not UTC at that date).
     #[test]
     fn local_date_of_a_change_is_shaped_like_a_timestamp_or_refused() {
         // Out of FILETIME range: an error (the caller shows UTC), no panic.
@@ -234,8 +234,39 @@ mod tests {
             }
         }
         assert!(shown.starts_with("2025-11-2") && shown.ends_with(":40"), "{}", shown);
+        // Winter and summer (daylight saving time), away from any change of
+        // rule: 2025-01-15 12:00:00 and 2025-07-15 12:00:00 UTC.
+        for secs in [1_736_942_400u64, 1_752_580_800] {
+            let shown = crate::ui::editor::format_unix_local(secs).unwrap();
+            assert_eq!(local_back_to_utc(&shown), crate::ui::editor::format_timestamp(secs), "local {}", shown);
+        }
     }
 
+    /// A local "YYYY-MM-DD hh:mm:ss" back to UTC with the machine's time
+    /// zone (the inverse Windows call), shaped like `format_timestamp`.
+    fn local_back_to_utc(local: &str) -> String {
+        use windows::Win32::Foundation::SYSTEMTIME;
+        use windows::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
+        let n = |r: std::ops::Range<usize>| local[r].parse::<u16>().unwrap();
+        let st = SYSTEMTIME {
+            wYear: n(0..4),
+            wMonth: n(5..7),
+            wDay: n(8..10),
+            wHour: n(11..13),
+            wMinute: n(14..16),
+            wSecond: n(17..19),
+            ..Default::default()
+        };
+        let mut utc = SYSTEMTIME::default();
+        // SAFETY: the call only reads `st` and fills `utc`.
+        unsafe { TzSpecificLocalTimeToSystemTime(None, &st, &mut utc) }.unwrap();
+        crate::ui::editor::helpers::format_local(&utc)
+    }
+
+    /// Wiring of the real window: the menu items run these flows, the
+    /// question goes through `confirm`, the change through
+    /// `update_secret_if_unchanged`, and the edit / add / SSH paths date the
+    /// change of value.
     #[test]
     fn the_window_runs_the_flows_and_dates_every_new_value() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
@@ -284,6 +315,7 @@ mod tests {
         assert!(buttons.contains("self.vault_info.set_text(&info);"), "{}", buttons);
         // The 4 items are greyed without a previous value.
         assert!(ops.contains("let flags = if has_previous { MF_STRING } else { MF_STRING | MF_GRAYED };"));
+        assert!(ops.contains("let has_previous = leaf.is_some_and(|i| self.vault_panel.has_previous(i));"));
         // The lock clears the history line with the rest of the panel.
         let lock = crate::read_source(dir.join("lock_ops.rs"));
         assert!(lock.contains("self.vault_info.set_text(\"\");"));

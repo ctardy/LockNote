@@ -175,6 +175,12 @@ impl VaultPanel {
         secrets.get(global_idx)?.previous.as_ref().map(|p| zeroize::Zeroizing::new(p.clone()))
     }
 
+    /// Whether secret `global_idx` keeps a previous value (even empty),
+    /// without copying it or the value. `false` when there is no such secret.
+    pub fn has_previous(&self, global_idx: usize) -> bool {
+        self.secrets.borrow().get(global_idx).is_some_and(|s| s.previous.is_some())
+    }
+
     /// The name of secret `global_idx`, without copying its value.
     pub fn name_of(&self, global_idx: usize) -> Option<String> {
         self.secrets.borrow().get(global_idx).map(|s| s.name.clone())
@@ -185,15 +191,16 @@ impl VaultPanel {
 /// guard) or why the write failed (issue #31).
 fn copy_secret_text(text: &str) -> Result<String, String> {
     use clipboard_win::{formats, set_clipboard};
-    let value = text.to_string();
-    if let Err(e) = set_clipboard(formats::Unicode, &value) {
+    // Wiped if the write fails; handed over (not copied) when it succeeds.
+    let mut value = zeroize::Zeroizing::new(text.to_string());
+    if let Err(e) = set_clipboard(formats::Unicode, &*value) {
         return Err(e.to_string());
     }
     // Tell Windows to keep this entry out of Clipboard History
     // (Win+V) and Cloud Clipboard — they'd otherwise persist the
     // secret across reboots and sync it to other devices.
     crate::features::clipboard_guard::exclude_current_clipboard_entry_from_history();
-    Ok(value)
+    Ok(std::mem::take(&mut *value))
 }
 
 /// The history line under the tree for the selected secret: when its value
@@ -875,6 +882,24 @@ mod tests {
         assert_eq!(panel.name_of(7), None);
     }
 
+    /// Whether a secret keeps a previous value (greys the menu items), read
+    /// without copying it; an empty previous value is one.
+    #[test]
+    fn has_previous_reads_only_whether_one_is_kept() {
+        let panel = VaultPanel::new();
+        panel.add_secret(SecretEntry::new("plain", "v", "Email"));
+        let mut e = SecretEntry::new("k", "v2", "Email");
+        e.previous = Some("v1".into());
+        panel.add_secret(e);
+        let mut empty = SecretEntry::new("e", "v", "Email");
+        empty.previous = Some(String::new());
+        panel.add_secret(empty);
+        assert!(!panel.has_previous(0), "no previous value");
+        assert!(panel.has_previous(1));
+        assert!(panel.has_previous(2), "an empty previous value is kept");
+        assert!(!panel.has_previous(7), "no such secret");
+    }
+
     #[test]
     fn copy_previous_value_puts_the_previous_value_on_the_clipboard() {
         // The clipboard write itself is a Windows call; the text it is
@@ -884,6 +909,13 @@ mod tests {
         let body = &body[..body.find("\n    }\n").unwrap()];
         assert!(body.contains("let previous = self.previous_value(global_idx)?;"), "{}", body);
         assert!(body.contains("Some(copy_secret_text(&previous))"), "{}", body);
+        // The copy made for the clipboard is wiped if the write fails.
+        let copy = &src[src.find("fn copy_secret_text(text: &str)").unwrap()..];
+        let copy = &copy[..copy.find("
+}
+").unwrap()];
+        assert!(copy.contains("let mut value = zeroize::Zeroizing::new(text.to_string());"), "{}", copy);
+        assert!(copy.contains("Ok(std::mem::take(&mut *value))"), "{}", copy);
         assert!(!body.contains(".value"), "{}", body);
     }
 

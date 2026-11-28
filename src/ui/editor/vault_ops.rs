@@ -368,7 +368,7 @@ impl EditorForm {
         };
         // The previous-value items act on a right-clicked secret, greyed
         // when it has none (only whether it has one is read here).
-        let has_previous = leaf.and_then(|i| self.vault_panel.get_secret(i)).is_some_and(|s| s.previous.is_some());
+        let has_previous = leaf.is_some_and(|i| self.vault_panel.has_previous(i));
 
         const CMD_NEW: usize = 1;
         const CMD_RENAME: usize = 2;

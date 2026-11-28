@@ -956,6 +956,9 @@ mod tests {
         b.tabs[0].content = "x\"\n\t\u{1}".repeat(5000);
         b.prompts = vec![PromptEntry::new("p\"\u{2}", &"\"\\\n\u{3}".repeat(5000), "c\t")];
         b.attachments = vec![Attachment::new("big.bin", vec![7u8; 100_000])];
+        // A large previous value (quotes and line breaks escaped): only fits
+        // if the estimate counts it.
+        b.secrets.push(SecretEntry::in_category("k", "v", "Work").with_history(Some("pw\"\n".repeat(50_000)), Some(1)));
         let json = to_json(&b, FORMAT);
         assert!(
             json.len() <= estimate_json_len(&b),

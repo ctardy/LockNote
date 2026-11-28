@@ -773,6 +773,31 @@ mod tests {
         assert_eq!(parse(cut).0, vec![with("a", "v", Some("old"), None)]);
     }
 
+    /// A previous value over the 1 MiB bound of a value stops reading the
+    /// vault like an oversized value: the secrets before it are kept, the
+    /// oversized previous value and what follows are not. At the bound
+    /// exactly, it is read.
+    #[test]
+    fn previous_over_the_bound_stops_reading() {
+        let block = |previous: &str| {
+            format!(
+                "[LOCKNOTE_VAULT]\n[SECRET:a:General]\nv\n[/SECRET]\n[SECRET_MODIFIED:5]\n[SECRET_PREVIOUS]\n{}\n[/SECRET_PREVIOUS]\n\
+                 [SECRET:b:General]\nw\n[/SECRET]\n[/LOCKNOTE_VAULT]",
+                previous
+            )
+        };
+        let at_bound = "p".repeat(MAX_SECRET_VALUE);
+        assert_eq!(
+            parse(&block(&at_bound)).0,
+            vec![with("a", "v", Some(&at_bound), Some(5)), with("b", "w", None, None)]
+        );
+        let over = "p".repeat(MAX_SECRET_VALUE + 1);
+        assert_eq!(parse(&block(&over)).0, vec![with("a", "v", None, Some(5))]);
+        // Over the bound across several lines too.
+        let lines = format!("{}\n{}", "p".repeat(MAX_SECRET_VALUE / 2), "q".repeat(MAX_SECRET_VALUE / 2));
+        assert_eq!(parse(&block(&lines)).0, vec![with("a", "v", None, Some(5))]);
+    }
+
     /// The vault reader of LockNote 2.2.0, frozen (copied from
     /// `parse_inner` at release 2.2.0, a1eb7c7): what a downgrade reads.
     fn parse_like_2_2_0(input: &str) -> Vec<(String, String, String)> {
