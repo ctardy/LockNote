@@ -125,6 +125,12 @@ pub(super) fn on_theme_choice(steps: &mut dyn SystemColourSteps, new: ThemeMode)
     Some(n)
 }
 
+/// WM_SETTINGCHANGE = 0x001A, WM_SYSCOLORCHANGE = 0x0015, WM_THEMECHANGED =
+/// 0x031A: the messages after which high contrast may have changed.
+pub(super) fn is_system_colour_message(msg: u32) -> bool {
+    matches!(msg, 0x001A | 0x0015 | 0x031A)
+}
+
 /// The real steps: the Windows settings and the editor window.
 struct WindowColourSteps<'a> {
     form: &'a EditorForm,
@@ -415,6 +421,30 @@ mod tests {
         let steps = &steps[..steps.find("\n}\n").expect("end")];
         assert!(steps.contains("fn set_mode(&mut self, mode: ThemeMode) {\n        crate::theme::set_mode(mode);"));
         assert!(steps.contains("self.form.run_refresh_plan(plan);"));
+        // Windows is asked, and its answer is what the palette follows.
+        assert!(
+            steps.contains("fn read_high_contrast(&mut self) -> Result<Option<SystemColors>, String> {\n        crate::ui::high_contrast::read_system()\n    }"),
+            "{steps}"
+        );
+        assert!(
+            steps.contains("fn set_high_contrast(&mut self, sys: Option<SystemColors>) {\n        crate::theme::set_high_contrast(sys);\n    }"),
+            "{steps}"
+        );
+        assert!(steps.contains("fn appearance(&self) -> Appearance {\n        crate::theme::appearance()\n    }"), "{steps}");
+        // The window hook runs the sequence on these real steps.
+        let hook = &src[src.find("pub(super) fn on_system_colours_changed(").expect("hook")..];
+        assert!(hook.contains("on_system_colours(&mut WindowColourSteps { form: self })"));
+    }
+
+    #[test]
+    fn only_the_colour_messages_are_followed() {
+        for msg in [0x001Au32, 0x0015, 0x031A] {
+            assert!(is_system_colour_message(msg), "{msg:#06x}");
+        }
+        // WM_PAINT, WM_SIZE, WM_ACTIVATE, WM_CLOSE, WM_DISPLAYCHANGE, WM_DPICHANGED
+        for msg in [0x000Fu32, 0x0005, 0x0006, 0x0010, 0x007E, 0x02E0, 0] {
+            assert!(!is_system_colour_message(msg), "{msg:#06x}");
+        }
     }
 
     #[test]
@@ -423,9 +453,7 @@ mod tests {
         let hook = src.find("f2.on_system_colours_changed(msg)").expect("main window hook");
         let before = &src[..hook];
         let cond = &before[before.rfind("if ").expect("condition")..];
-        for m in ["0x001A", "0x031A", "0x0015"] {
-            assert!(cond.contains(m), "{m} missing in {cond}");
-        }
+        assert_eq!(cond.trim_end(), "if super::theme_switch::is_system_colour_message(msg) {", "{cond}");
         // Observed, never consumed: the default handling still runs.
         let rest = &src[hook..];
         let block = &rest[..rest.find('}').expect("end of the hook")];

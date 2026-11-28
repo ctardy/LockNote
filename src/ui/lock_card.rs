@@ -1405,6 +1405,24 @@ pub fn hide_password(h: &CardHwnds) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_card_and_the_dialog_bands_follow_high_contrast() {
+        // Both resolve their palette through `theme::palette_for`, which is
+        // the high contrast palette while Windows high contrast is on.
+        // (`\u{7d}` is a closing brace: the hard-coded text scan of i18n
+        // counts braces, in strings too, to skip this test module.)
+        let card = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/lock_card.rs"));
+        let for_mode = &card[card.find("pub fn for_mode(mode: ThemeMode) -> CardColors {").expect("for_mode")..];
+        let for_mode = &for_mode[..for_mode.find("\n    \u{7d}\n").expect("end")];
+        assert!(for_mode.contains("Self::from_palette(theme::palette_for(mode), mode)"), "{for_mode}");
+        let style = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/dialogs/style.rs"));
+        let nc = &style[style.find("pub(crate) fn nc_colors(").expect("nc_colors")..];
+        let nc = &nc[..nc.find("\n\u{7d}\n").expect("end")];
+        assert!(nc.contains("let pal = theme::palette_for(mode);"), "{nc}");
+        assert!(nc.contains("CardColors::for_mode(mode)"), "{nc}");
+        assert!(!nc.contains("get_palette") && !for_mode.contains("get_palette"), "never the plain palette");
+    }
+
     impl Rect {
         fn contains(&self, o: &Rect) -> bool {
             o.x >= self.x && o.y >= self.y && o.right() <= self.right() && o.bottom() <= self.bottom()

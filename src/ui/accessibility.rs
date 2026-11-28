@@ -280,15 +280,22 @@ pub fn tree_of(hwnd: isize) -> Option<Tree> {
     trees().iter().find(|(h, _)| *h == hwnd).map(|(_, t)| t.clone())
 }
 
+/// One `NotifyWinEvent` call: (event, object id, child id). The children
+/// live in the client object (OBJID_CLIENT), the one `on_get_object`
+/// answers, so Narrator looks for the child there.
+pub fn notifications(events: Vec<WinEvent>) -> Vec<(u32, i32, i32)> {
+    let client = windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT.0;
+    events.into_iter().map(|(event, child)| (event, client, child)).collect()
+}
+
 /// Publish `tree` for `hwnd` and send the WinEvents it calls for.
 pub fn publish_and_notify(hwnd: isize, tree: Tree) {
-    let events = publish(hwnd, tree);
-    for (event, child) in events {
+    for (event, object, child) in notifications(publish(hwnd, tree)) {
         unsafe {
             windows::Win32::UI::Accessibility::NotifyWinEvent(
                 event,
                 windows::Win32::Foundation::HWND(hwnd as *mut _),
-                windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT.0,
+                object,
                 child,
             );
         }
@@ -1188,6 +1195,24 @@ mod tests {
         let layout = body.find("self.current_tab_layout(w)").expect("layout");
         assert!(layout < publish, "published from the layout that was painted");
         assert!(body.contains("crate::ui::accessibility::tab_strip_tree(&tabs, active_idx, &layout, h,"));
+        // The snapshot stays published: only WM_NCDESTROY forgets it.
+        assert!(!paint.contains("accessibility::forget"), "the paint never drops its snapshot");
+    }
+
+    #[test]
+    fn the_events_are_sent_for_the_client_object() {
+        use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_REORDER, EVENT_OBJECT_SELECTION, OBJID_CLIENT};
+        let sent = notifications(vec![(EVENT_OBJECT_REORDER, 0), (EVENT_OBJECT_SELECTION, 2)]);
+        assert_eq!(sent, vec![(EVENT_OBJECT_REORDER, OBJID_CLIENT.0, 0), (EVENT_OBJECT_SELECTION, OBJID_CLIENT.0, 2)]);
+        assert!(notifications(Vec::new()).is_empty());
+        // The real call sends exactly what `notifications` returns.
+        let me = src("src/ui/accessibility.rs");
+        let body = &me[me.find("pub fn publish_and_notify(").expect("publish_and_notify")..];
+        let body = &body[..body.find("\n}\n").expect("end")];
+        assert!(body.contains("for (event, object, child) in notifications(publish(hwnd, tree))"), "{body}");
+        let call = &body[body.find("NotifyWinEvent(").expect("call")..];
+        assert!(call.contains("event,") && call.contains("object,") && call.contains("child,"), "{call}");
+        assert!(!call.contains("OBJID_"), "the object id comes from `notifications`: {call}");
     }
 
     #[test]

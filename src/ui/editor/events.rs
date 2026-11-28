@@ -376,7 +376,7 @@ impl EditorForm {
                 // WM_SETTINGCHANGE = 0x001A, WM_SYSCOLORCHANGE = 0x0015,
                 // WM_THEMECHANGED = 0x031A: Windows high contrast turned on
                 // or off, or another contrast theme. Observed, not consumed.
-                if msg == 0x001A || msg == 0x0015 || msg == 0x031A {
+                if super::theme_switch::is_system_colour_message(msg) {
                     f2.on_system_colours_changed(msg);
                 }
 

@@ -379,6 +379,13 @@ static HIGH_CONTRAST: std::sync::RwLock<Option<HighContrastState>> = std::sync::
 /// never per paint; the same colours again leak nothing).
 pub fn set_high_contrast(sys: Option<SystemColors>) {
     let mut state = HIGH_CONTRAST.write().expect("high contrast state lock poisoned");
+    apply_high_contrast(&mut state, sys);
+}
+
+/// The transition behind `set_high_contrast`, on any state: off stays off,
+/// the same colours keep their palette (no leak), new colours get a new
+/// palette, `None` turns high contrast off.
+fn apply_high_contrast(state: &mut Option<HighContrastState>, sys: Option<SystemColors>) {
     match (state.as_ref(), sys) {
         (None, None) => {}
         (Some(cur), Some(new)) if cur.sys == new => {}
@@ -560,6 +567,40 @@ pub fn tab_color_names() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_contrast_turns_on_follows_a_new_theme_and_turns_off() {
+        // On a local state: the global one would change the colours of the
+        // tests running in parallel.
+        let fixtures = contrast_theme_fixtures();
+        let (a, b) = (fixtures[0].1, fixtures[1].1);
+        assert_ne!(a, b);
+        let mut state: Option<HighContrastState> = None;
+        apply_high_contrast(&mut state, None);
+        assert!(state.is_none(), "off stays off");
+        apply_high_contrast(&mut state, Some(a));
+        let first = state.as_ref().map(|s| (s.sys, s.palette as *const ThemePalette)).expect("on");
+        assert_eq!(first.0, a);
+        assert_eq!(state.as_ref().map(|s| s.palette.background), Some(high_contrast_palette(&a).background));
+        apply_high_contrast(&mut state, Some(a));
+        assert_eq!(state.as_ref().map(|s| s.palette as *const ThemePalette), Some(first.1), "same colours: same palette");
+        // Another contrast theme (e.g. Aquatic -> Desert) is followed.
+        apply_high_contrast(&mut state, Some(b));
+        assert_eq!(state.as_ref().map(|s| s.sys), Some(b));
+        assert_eq!(state.as_ref().map(|s| s.palette.background), Some(high_contrast_palette(&b).background));
+        // Windows turns high contrast off: the chosen mode comes back.
+        apply_high_contrast(&mut state, None);
+        assert!(state.is_none(), "high contrast turned off");
+    }
+
+    #[test]
+    fn the_global_high_contrast_goes_through_the_tested_transition() {
+        let src = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/theme/mod.rs"));
+        let body = &src[src.find("pub fn set_high_contrast(").expect("set_high_contrast")..];
+        let body = &body[..body.find("\n}\n").expect("end")];
+        assert!(body.contains("let mut state = HIGH_CONTRAST.write()"), "{body}");
+        assert!(body.contains("apply_high_contrast(&mut state, sys);"), "{body}");
+    }
 
     #[test]
     fn dark_palette_background() {
