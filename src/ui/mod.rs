@@ -21,6 +21,7 @@ pub mod search_all;
 pub mod attachments_panel;
 pub mod totp_panel;
 pub mod side_panel;
+pub mod capture_exclusion;
 
 fn t(key: &str) -> String {
     crate::features::i18n::get(key).to_string()

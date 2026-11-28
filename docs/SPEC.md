@@ -377,6 +377,7 @@ key=value
 | `passgen_upper`, `passgen_lower`, `passgen_digits`, `passgen_symbols` | bool | — | on | on, off |
 | `passgen_exclude_ambiguous` | bool | — | off | on, off |
 | `passgen_symbol_set` | string | — | ``!@#$%^&*()-_=+[]{};:,.?`` | distinct ASCII punctuation, may be empty; a value holding anything else is ignored |
+| `exclude_from_capture` | bool | — | off | on, off; written only when on (last key before the footer), so a note that never turned it on keeps the header of earlier versions; hides every window from capture (§19 "Screen capture") |
 
 **Window geometry.** The `window_*` keys hold `WINDOWPLACEMENT.rcNormalPosition`: the *window* rect (frame included) in *workspace* coordinates, captured at close (`GetWindowPlacement`; closing while minimized keeps the maximized state via `WPF_RESTORETOMAXIMIZED`). At startup the window is created hidden and the rect is re-applied with `SetWindowPlacement` (same rect and coordinate space, so no drift), then shown normal or maximized. Rules (`src/ui/window_geometry.rs`): the saved position is ignored when at least 64 px of the title bar would not be on a current monitor (default 900×650 at 300,200, still maximized if it was — e.g. an unplugged second screen); the size is clamped to the chosen monitor's work area (portable exe on a smaller screen); corrupted values that overflow fall back to the default. Not saved when closing while locked or after answering *No* to the save prompt (settings live in the encrypted payload). Moving between monitors of different DPI does not rescale the window: `WM_DPICHANGED` only lays the controls out again (the tab strip and its buttons follow the new DPI, see §7), the suggested rect is not applied.
 
@@ -994,7 +995,7 @@ Verified by tests on every path: export (`to_json`), import (`parse_v1`), import
 | Prompts | yes | name, text, category (issue 058, added inside format 1: absent from older files = no prompt) |
 | Vault | yes | name, value, category (custom categories kept); value history (2.3, added inside format 1): `modified_unix` (Unix seconds, written when known) and `previous` (string, written when there is one); absent or null = none, another type = `Corrupt` |
 | Attachments | yes | name + raw bytes |
-| Settings | yes | including TOTP seeds and the user's vault categories |
+| Settings | yes | including TOTP seeds, the user's vault categories and the capture exclusion (`exclude_from_capture`; absent from older files = off) |
 | Window geometry, side panel widths, active tab | no | machine / session state (reset in `portable_settings`; an import keeps this machine's values) |
 | Caret line, keys loaded in ssh-agent | no | session state; never part of a backup |
 
@@ -1329,6 +1330,7 @@ File > Print (Ctrl+P): password confirmation (`confirmpwd.print`), then the Wind
 - Theme (Dark/Light)
 - Min password length (1, 4, 6, 8, 12, 16)
 - Minimize to tray (checkbox)
+- Hide LockNote from screenshots and screen sharing (checkbox `settings.capture_exclusion`, Preferences > Behavior; §19 "Screen capture")
 - Font family (Consolas, Courier New, Lucida Console, Cascadia Mono, Segoe UI)
 - Font size (8, 9, 10, 11, 12, 14, 16, 18, 20, 24)
 - A new font family or size applies on OK, without restart, and ends the zoom (§11.3a); a font that cannot be applied shows `settings.font.failed` (after the other changes are applied) and the editor keeps its font
@@ -2068,6 +2070,16 @@ Binary marker stored XORed to avoid:
 - Locks after configurable inactivity period
 - Clears editor and password from memory
 - Requires re-authentication to resume
+
+### Screen capture
+
+Option `exclude_from_capture` (Preferences, off by default), `src/ui/capture_exclusion.rs`:
+
+- **What**: every top-level window of LockNote gets the display affinity `WDA_EXCLUDEFROMCAPTURE` (`SetWindowDisplayAffinity`): shown on the monitor, left out of screenshots, screen recordings and screen sharing. Off: `WDA_NONE`.
+- **One point for every window**: a thread hook `WH_CALLWNDPROCRET` on the UI thread (installed the first time the option is on) applies the affinity at the return of `WM_CREATE` of each window of the thread (created, not shown yet), whoever creates it: the main window, the nwg dialogs, the message boxes of `confirm()` / `inform()`, the common file dialogs, popups. Decision `covers(style, parent, desktop)`: no `WS_CHILD` and the `GA_PARENT` ancestor is the desktop (an owned window counts; a child or a message-only window does not, the call refuses those). At `HCBT_CREATEWND` the call is refused (invalid parameter): too early. A test scan forbids `SetWindowDisplayAffinity` anywhere else.
+- **When**: `set_enabled` stores the setting for the hook and applies it to the existing top-level windows of the thread (`EnumThreadWindows`): at startup after the main window is built (hidden) and before it is shown, on OK of Preferences, after each unlock (lock screen and unlock window) and after an import (full backup or another exe). The startup unlock window (and the questions before decryption) are not covered: the setting is inside the encrypted note.
+- **Failure**: the affinity is read back after each call (`GetWindowDisplayAffinity`); an error, or an affinity that differs (Microsoft documents that before Windows 10 version 2004 `WDA_EXCLUDEFROMCAPTURE` acts as `WDA_MONITOR`, a black rectangle), is logged `WARN capture: display affinity not applied when=... class=... err=...` (the window class, never its title) and the editor tells it once per session (`capture.failed`, after every state change of the flow). A window created later that is refused is logged only.
+- **Limits**: windows created by other threads (none in LockNote; a shell extension inside a file dialog could) are not covered.
 
 ### Attack Surface
 

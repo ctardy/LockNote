@@ -1266,6 +1266,20 @@ active, réduire la fenêtre la masque ; cliquez sur l'icône de LockNote dans l
 zone de notification pour la faire revenir. Un clic droit sur l'icône propose
 **Restaurer** et **Quitter**.
 
+**Masquer des captures et du partage d'écran.** Fichier > Paramètres... >
+Préférences... > **Masquer LockNote des captures et du partage d'écran**
+(désactivé par défaut). Quand l'option est active, toutes les fenêtres de
+LockNote (la fenêtre principale, les dialogues, les questions et les messages)
+restent visibles sur votre écran mais n'apparaissent pas dans les captures
+d'écran, les enregistrements d'écran ni un écran partagé (Teams, Zoom...) : on
+y voit ce qui se trouve derrière. Elle s'applique tout de suite après OK,
+après le déverrouillage et après l'import d'une sauvegarde complète ; elle est
+enregistrée avec la note et voyage dans une sauvegarde complète. La fenêtre de
+déverrouillage du démarrage n'est pas masquée : le réglage est dans la note
+chiffrée. Il faut Windows 10 version 2004 ou plus récent : si Windows refuse,
+LockNote le dit une fois par session et les fenêtres restent visibles dans les
+captures.
+
 ## 19. Langue et thème
 
 **Langue.** Fichier > Paramètres... > Préférences... > **Langue :** English,
@@ -1510,6 +1524,7 @@ sur OK pour les appliquer, puis enregistrez la note.
 | Comportement | Raccourci de sauvegarde : | modificateur(s) + A-Z ou F1-F24 | Ctrl+S | tout de suite |
 | Comportement | Sauvegarde auto : | Désactivé, 10, 30, 60, 120, 300 s | 30 s | au démarrage suivant |
 | Comportement | Réduire dans la zone de notification | oui / non | non | tout de suite |
+| Comportement | Masquer LockNote des captures et du partage d'écran | oui / non | non | tout de suite |
 | Comportement | Raccourci global : | affiché seulement | Ctrl+Shift+L | - |
 
 ### Fichier > Paramètres... > Sécurité...

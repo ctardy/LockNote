@@ -1981,3 +1981,52 @@
             assert!(prod.contains(".error.mapping"), "{file} still shows the mapping error");
         }
     }
+
+    /// Capture exclusion: the setting is applied to every window at startup
+    /// (before the main window is first shown), on OK of the Preferences,
+    /// after each unlock and after an import; a failure is told after the
+    /// state changes, through `tell_capture_exclusion` (once per session).
+    /// What the hook does with it is tested in `ui::capture_exclusion`.
+    #[test]
+    fn the_capture_exclusion_is_applied_at_every_point() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let read = |f: &str| crate::read_source(dir.join(f));
+        let body = |src: &str, fun: &str| -> String {
+            let start = src.find(fun).unwrap_or_else(|| panic!("{}", fun));
+            let end = src[start..].find("\n    }\n").map_or(src.len(), |e| start + e);
+            src[start..end].to_string()
+        };
+        const APPLY: &str = "let capture = self.apply_capture_exclusion();";
+        const TELL: &str = "self.tell_capture_exclusion(&capture);";
+        let in_order = |b: &str, first: &str, then: &str, what: &str| {
+            let a = b.find(first).unwrap_or_else(|| panic!("{what}: missing {first}"));
+            let t = b.find(then).unwrap_or_else(|| panic!("{what}: missing {then}"));
+            assert!(a < t, "{what}: {first} after {then}");
+        };
+
+        let run = body(&read("mod.rs"), "    pub fn run(");
+        in_order(&run, "let capture = form.apply_capture_exclusion();", "ShowWindow(", "run: applied before the first show");
+        in_order(&run, "ShowWindow(", "form.tell_capture_exclusion(&capture);", "run: told once shown");
+
+        let prefs = read("prefs_ops.rs");
+        let on_prefs = body(&prefs, "pub(super) fn on_preferences(");
+        in_order(&on_prefs, "settings.exclude_from_capture = changes.exclude_from_capture;", APPLY, "preferences");
+        in_order(&on_prefs, APPLY, "self.inform(", "preferences: applied before any message");
+        assert!(on_prefs.trim_end().ends_with(&format!("{TELL}\n        }}")), "preferences: told last\n{on_prefs}");
+        let apply = body(&prefs, "pub(super) fn apply_capture_exclusion(");
+        assert!(apply.contains("crate::ui::capture_exclusion::set_enabled(enabled)"), "{apply}");
+        let tell = body(&prefs, "pub(super) fn tell_capture_exclusion(");
+        assert!(tell.contains("crate::ui::capture_exclusion::failure_to_tell(result)"), "{tell}");
+        assert!(tell.contains("self.inform("), "{tell}");
+
+        let lock = read("lock_ops.rs");
+        for fun in ["pub(super) fn restore_after_unlock(", "pub(super) fn unlock_from_disk("] {
+            let b = body(&lock, fun);
+            in_order(&b, "*self.settings.borrow_mut() = settings;", APPLY, fun);
+            in_order(&b, APPLY, TELL, fun);
+        }
+        let import = body(&read("backup_ops.rs"), "pub(super) fn apply_backup(");
+        in_order(&import, "*self.settings.borrow_mut() = settings;", APPLY, "import");
+        in_order(&import, APPLY, "self.inform(", "import: applied before any message");
+        assert!(import.trim_end().ends_with(TELL), "import: told last\n{import}");
+    }

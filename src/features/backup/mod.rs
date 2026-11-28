@@ -702,6 +702,20 @@ mod tests {
         }
     }
 
+    /// The capture exclusion travels: export / import of a backup, and the
+    /// import from another LockNote exe (its settings header). Off when the
+    /// source never had it.
+    #[test]
+    fn capture_exclusion_travels_in_a_backup_and_from_another_exe() {
+        let mut b = sample();
+        assert!(!decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap().settings.exclude_from_capture);
+        assert!(!decode_exe_payload(&exe_payload(&b, None, true), PW).unwrap().settings.exclude_from_capture);
+        b.settings.exclude_from_capture = true;
+        assert!(decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap().settings.exclude_from_capture);
+        assert!(decode_exe_payload(&exe_payload(&b, None, true), PW).unwrap().settings.exclude_from_capture);
+        assert!(decode_exe_payload(&exe_payload(&b, Some("hint"), false), PW).unwrap().settings.exclude_from_capture);
+    }
+
     #[test]
     fn exe_payload_drops_machine_and_session_state() {
         let mut b = sample();
@@ -825,6 +839,7 @@ mod tests {
             max_attachment_size_mb: _,
             max_total_attachments_mb: _,
             passgen: _,
+            exclude_from_capture: _,
             // machine / session state, reset by `portable_settings`
             window_width: _,
             window_height: _,
@@ -878,6 +893,7 @@ mod tests {
             exclude_ambiguous: true,
             symbol_set: "-_#".into(),
         };
+        s.exclude_from_capture = true;
         s.window_width = 1234;
         s.window_height = 777;
         s.window_x = 10;
@@ -1488,6 +1504,8 @@ mod tests {
         assert_eq!(b.secrets, vec![SecretEntry::in_category("k", "v", "Work")]);
         assert_eq!(tab_view(&b.tabs), vec![("Only".to_string(), "x".to_string(), None)]);
         assert!(b.prompts.is_empty(), "written before issue 058");
+        // Written before the capture exclusion existed: off.
+        assert!(!s.exclude_from_capture);
     }
 
     /// Frozen format-1 file with prompts (issue 058), written once by

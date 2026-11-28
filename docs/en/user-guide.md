@@ -1144,6 +1144,18 @@ default). When it is on, minimizing the window hides it; click the LockNote
 icon in the notification area to bring it back. A right click on the icon
 offers **Restore** and **Quit**.
 
+**Hide from screenshots and screen sharing.** File > Settings > Preferences >
+**Hide LockNote from screenshots and screen sharing** (off by default). When
+it is on, every LockNote window (the main window, the dialogs, the questions
+and messages) stays visible on your screen but does not appear in
+screenshots, screen recordings or a shared screen (Teams, Zoom...): they show
+what is behind it instead. It applies at once after OK, after unlocking and
+after importing a full backup; it is saved with the note and travels in a
+full backup. The unlock window shown when LockNote starts is not hidden: the
+setting is inside the encrypted note. It needs Windows 10 version 2004 or
+later: if Windows refuses, LockNote says so once per session and the windows
+stay visible in captures.
+
 ## 19. Language and theme
 
 **Language.** File > Settings > Preferences > **Language:** English, Français,
@@ -1361,6 +1373,7 @@ The settings are stored inside the encrypted note and travel in a full backup
 | Behavior | Save shortcut: | modifier(s) + A-Z or F1-F24 | Ctrl+S | at once |
 | Behavior | Auto-save: | Off, 10, 30, 60, 120, 300 sec | 30 sec | next start |
 | Behavior | Minimize to tray | on / off | off | at once |
+| Behavior | Hide LockNote from screenshots and screen sharing | on / off | off | at once |
 | Behavior | Global hotkey: | shown only | Ctrl+Shift+L | - |
 
 ### File > Settings > Security...

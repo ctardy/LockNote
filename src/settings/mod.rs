@@ -159,6 +159,10 @@ pub struct Settings {
     pub totp_panel_width: u32,
     pub attach_panel_width: u32,
     pub prompts_panel_width: u32,
+    /// Hide every LockNote window from screenshots and screen sharing
+    /// (`ui::capture_exclusion`). Off by default; written only when on, so
+    /// a note that never turned it on keeps the header of earlier versions.
+    pub exclude_from_capture: bool,
 }
 
 // Custom Debug: redact the 2FA seed. All other fields are fine to print
@@ -202,7 +206,8 @@ impl std::fmt::Debug for Settings {
                 .field("vault_panel_width", &self.vault_panel_width)
                 .field("totp_panel_width", &self.totp_panel_width)
                 .field("attach_panel_width", &self.attach_panel_width)
-                .field("prompts_panel_width", &self.prompts_panel_width);
+                .field("prompts_panel_width", &self.prompts_panel_width)
+                .field("exclude_from_capture", &self.exclude_from_capture);
         }
         ds.finish()
     }
@@ -284,6 +289,7 @@ impl Default for Settings {
             totp_panel_width: crate::ui::side_panel::default_width(crate::ui::side_panel::SidePanel::Totp),
             attach_panel_width: crate::ui::side_panel::default_width(crate::ui::side_panel::SidePanel::Attach),
             prompts_panel_width: crate::ui::side_panel::default_width(crate::ui::side_panel::SidePanel::Prompts),
+            exclude_from_capture: false,
         }
     }
 
@@ -534,6 +540,11 @@ impl Settings {
                     }
                 }
             }
+            "exclude_from_capture" => {
+                if let Some(v) = parse_bool(value) {
+                    self.exclude_from_capture = v;
+                }
+            }
             "passgen_length" => {
                 if let Ok(v) = value.parse::<u32>() {
                     self.passgen.length =
@@ -675,6 +686,11 @@ impl Settings {
                     write!(w, "{key}={width}\n")?;
                 }
             }
+            // Only when on: a note that never turned it on keeps the header
+            // of earlier versions (and its frozen bytes).
+            if self.exclude_from_capture {
+                write!(w, "exclude_from_capture={}\n", bool_str(true))?;
+            }
         }
 
         w.write_str(FOOTER)?;
@@ -761,6 +777,7 @@ mod tests {
             totp_panel_width: 280,
             attach_panel_width: 280,
             prompts_panel_width: 320,
+            exclude_from_capture: false,
         }
     }
 
@@ -1233,6 +1250,9 @@ mod tests {
             totp_panel_width: 412,
             attach_panel_width: 221,
             prompts_panel_width: 777,
+            // Off: these bytes are frozen from before the option existed
+            // (written only when on; `exclude_from_capture_*` tests it on).
+            exclude_from_capture: false,
         }
     }
 
@@ -1323,6 +1343,40 @@ mod tests {
             passgen_symbol_set=!@#$%^&*()-_=+[]{};:,.?\n\
             [/LOCKNOTE_SETTINGS]\n";
         assert_eq!(Settings::default().serialize("").as_bytes(), defaults);
+    }
+
+    /// Capture exclusion: off by default and in every note written before
+    /// it; written only when on (just before the footer), read back on.
+    #[test]
+    fn exclude_from_capture_defaults_to_off_and_is_written_only_when_on() {
+        assert!(!Settings::default().exclude_from_capture);
+        let (old, _) = Settings::parse("[LOCKNOTE_SETTINGS]
+theme=light
+[/LOCKNOTE_SETTINGS]
+note");
+        assert!(!old.exclude_from_capture, "a note without the key");
+        assert!(!Settings::default().serialize("").contains("exclude_from_capture"));
+
+        let mut on = Settings::default();
+        on.exclude_from_capture = true;
+        let text = on.serialize("body");
+        assert!(text.contains("
+exclude_from_capture=on
+[/LOCKNOTE_SETTINGS]
+body"), "{}", text);
+        let (back, note) = Settings::parse(&text);
+        assert!(back.exclude_from_capture);
+        assert_eq!(back, on);
+        assert_eq!(note, "body");
+
+        let read = |v: &str| Settings::parse(&format!("[LOCKNOTE_SETTINGS]
+exclude_from_capture={v}
+[/LOCKNOTE_SETTINGS]
+")).0.exclude_from_capture;
+        assert!(read("on"));
+        assert!(read("true"));
+        assert!(!read("off"));
+        assert!(!read("maybe"), "an invalid value keeps the default");
     }
 
     /// Issue #41: the pinned bytes read back to every field and the note.

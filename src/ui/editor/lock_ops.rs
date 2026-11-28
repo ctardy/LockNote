@@ -52,6 +52,8 @@ impl EditorForm {
                 let mut settings = settings;
                 crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
                 *self.settings.borrow_mut() = settings;
+                // The capture exclusion of the settings read back.
+                let capture = self.apply_capture_exclusion();
 
                 // Restore every block + the session (decryption succeeded,
                 // so the state captured at lock time can be consumed).
@@ -79,6 +81,7 @@ impl EditorForm {
                 self.unload_agent_keys(true);
                 // The TOTP panel shows the entries read back (pass 6).
                 self.refresh_totp_list();
+                self.tell_capture_exclusion(&capture);
 
                 true
             }
@@ -740,6 +743,8 @@ impl EditorForm {
         crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
         // Settings first: the payload parse needs them (vault categories).
         *self.settings.borrow_mut() = settings;
+        // The capture exclusion of the settings read back.
+        let capture = self.apply_capture_exclusion();
 
         // Decryption succeeded (we are only called on Ok), so the state
         // captured at lock time can be consumed now.
@@ -783,5 +788,6 @@ impl EditorForm {
 
         // Keys a failed removal at lock time left in ssh-agent.
         self.unload_agent_keys(true);
+        self.tell_capture_exclusion(&capture);
     }
 }

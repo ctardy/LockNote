@@ -64,6 +64,14 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   value, category) and drops the dates and previous values (the note read
   by 2.2.0 and saved again, or a backup imported by 2.2.0); see SPEC §8
   "Downgrade to 2.2.0".
+- **Hide LockNote from screenshots and screen sharing** (File > Settings >
+  Preferences, off by default): every LockNote window (main window, dialogs,
+  questions and messages, file dialogs) stays on the screen but is left out
+  of screenshots, screen recordings and shared screens (Teams, Zoom...).
+  Applied at once on OK, after unlocking and after importing a full backup;
+  saved with the note and carried by a full backup. The startup unlock window
+  is not hidden (the setting is inside the encrypted note). Needs Windows 10
+  version 2004 or later: a refusal is logged and told once per session.
 
 ## [2.2.0] - 2026-11-28
 

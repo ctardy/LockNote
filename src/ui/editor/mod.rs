@@ -381,6 +381,10 @@ impl EditorForm {
         }
 
         let form = Self::build(exe_path, password, settings);
+        // Every window of the session follows the capture exclusion setting,
+        // the main window (built hidden) before it is first shown; a failure
+        // is told once it is shown.
+        let capture = form.apply_capture_exclusion();
         // Split the payload into its blocks and restore the saved session
         // (single pipeline shared with the unlock paths, see load_payload).
         let (content, cursor_line) = form.load_payload(&payload, None);
@@ -456,6 +460,9 @@ impl EditorForm {
 
         // Keys left in ssh-agent by an abnormal end of the previous run.
         form.unload_agent_keys(true);
+
+        // A capture exclusion that failed: told now the window is shown.
+        form.tell_capture_exclusion(&capture);
 
         // NWG dispatch thread
         nwg::dispatch_thread_events();

@@ -2,7 +2,8 @@
 //
 // Layout (top to bottom):
 //   1. Appearance section: Theme, Language, Font family, Font size
-//   2. Behavior section: On close, Save shortcut, Auto-save, Minimize to tray, Global hotkey
+//   2. Behavior section: On close, Save shortcut, Auto-save, Minimize to tray,
+//      Hide from screenshots and screen sharing, Global hotkey
 //   3. OK / Cancel buttons
 //
 // Returns Option<PreferencesChanges>: None if cancelled
@@ -34,6 +35,8 @@ pub struct PreferencesChanges {
     pub auto_save: u32,
     pub hotkey_modifiers: u32,
     pub hotkey_key: u32,
+    /// Hide LockNote from screenshots and screen sharing.
+    pub exclude_from_capture: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -206,7 +209,7 @@ impl PreferencesDialog {
         // Appearance: theme, font family, font size, language
         // Behavior: on close, save key, auto-save, global hotkey
         let row_count: i32 = 8;
-        let checkbox_count: i32 = 1; // minimize_to_tray
+        let checkbox_count: i32 = 2; // minimize_to_tray, exclude_from_capture
         let section_count: i32 = 2; // Appearance, Behavior
         let win_height = 15 + section_count * SECTION_H + row_count * ROW_H + checkbox_count * 35 + 15 + 40 + 10;
 
@@ -431,6 +434,24 @@ impl PreferencesDialog {
         super::disable_control_theme(chk_tray.handle);
         y += 35;
 
+        // --- Hide from screenshots and screen sharing ---
+        let mut chk_capture = Default::default();
+        nwg::CheckBox::builder()
+            .text(&t("settings.capture_exclusion"))
+            .parent(&window)
+            .position((LABEL_X, y))
+            .size((370, 25))
+            .font(Some(&font))
+            .check_state(if current.exclude_from_capture {
+                nwg::CheckBoxState::Checked
+            } else {
+                nwg::CheckBoxState::Unchecked
+            })
+            .build(&mut chk_capture)
+            .expect("capture checkbox");
+        super::disable_control_theme(chk_capture.handle);
+        y += 35;
+
         // --- Global hotkey (read-only display) ---
         let (mut lbl_hotkey, mut lbl_hotkey_val) = (Default::default(), Default::default());
         {
@@ -524,6 +545,7 @@ impl PreferencesDialog {
                         let close_idx = cmb_close.selection().unwrap_or(0);
                         let theme_idx = cmb_theme.selection().unwrap_or(0);
                         let tray = chk_tray.check_state() == nwg::CheckBoxState::Checked;
+                        let capture = chk_capture.check_state() == nwg::CheckBoxState::Checked;
                         let font_idx = cmb_font.selection().unwrap_or(0);
                         let size_idx = cmb_size.selection().unwrap_or(4);
 
@@ -546,6 +568,7 @@ impl PreferencesDialog {
                             auto_save: AUTO_SAVE_VALUES[cmb_autosave.selection().unwrap_or(2)],
                             hotkey_modifiers: captured_hotkey_modifiers,
                             hotkey_key: captured_hotkey_key,
+                            exclude_from_capture: capture,
                         });
                         nwg::stop_thread_dispatch();
                     } else if handle == btn_cancel.handle {

@@ -667,6 +667,8 @@ impl EditorForm {
         let new_mode = crate::theme::mode_for_choice(settings.theme);
         // Settings first: the vault tree reads the user's categories from them.
         *self.settings.borrow_mut() = settings;
+        // The imported capture exclusion applies to every window at once.
+        let capture = self.apply_capture_exclusion();
         // The imported theme applies live (the language still needs a restart).
         self.apply_theme_live(new_mode);
 
@@ -712,5 +714,6 @@ impl EditorForm {
         if let Err(e) = font {
             self.inform("LockNote", &t("settings.font.failed").replace("{detail}", &e));
         }
+        self.tell_capture_exclusion(&capture);
     }
 }

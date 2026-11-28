@@ -482,6 +482,8 @@ fn build_en() -> Dict {
     m.insert("settings.pbkdf2", "PBKDF2 iterations:");
     m.insert("settings.hint", "Password hint:");
     m.insert("settings.mintray", "Minimize to tray");
+    m.insert("settings.capture_exclusion", "Hide LockNote from screenshots and screen sharing");
+    m.insert("capture.failed", "LockNote could not hide its windows from screenshots and screen sharing: they may still appear in captures and shared screens (Windows 10 version 2004 or later is needed).\n\nDetails: {detail}");
     m.insert("settings.autolock", "Auto-lock:");
     m.insert("settings.autosave", "Auto-save:");
     m.insert("settings.clipboard", "Clipboard clear:");
@@ -1260,6 +1262,8 @@ fn build_fr() -> Dict {
     m.insert("settings.pbkdf2", "It\u{00e9}rations PBKDF2 :");
     m.insert("settings.hint", "Indice du mot de passe :");
     m.insert("settings.mintray", "R\u{00e9}duire dans la zone de notification");
+    m.insert("settings.capture_exclusion", "Masquer LockNote des captures et du partage d'\u{00e9}cran");
+    m.insert("capture.failed", "LockNote n'a pas pu masquer ses fen\u{00ea}tres des captures et du partage d'\u{00e9}cran : elles peuvent encore y appara\u{00ee}tre (Windows 10 version 2004 ou plus r\u{00e9}cent est n\u{00e9}cessaire).\n\nD\u{00e9}tails : {detail}");
     m.insert("settings.autolock", "Verrouillage auto :");
     m.insert("settings.autosave", "Sauvegarde auto :");
     m.insert("settings.clipboard", "Effacement presse-papiers :");
@@ -2026,6 +2030,8 @@ fn build_es() -> Dict {
     m.insert("settings.pbkdf2", "Iteraciones PBKDF2:");
     m.insert("settings.hint", "Pista de contrase\u{00f1}a:");
     m.insert("settings.mintray", "Minimizar a la bandeja");
+    m.insert("settings.capture_exclusion", "Ocultar LockNote en capturas y al compartir pantalla");
+    m.insert("capture.failed", "LockNote no pudo ocultar sus ventanas en las capturas ni al compartir pantalla: pueden seguir apareciendo (se necesita Windows 10 versi\u{00f3}n 2004 o posterior).\n\nDetalles: {detail}");
     m.insert("settings.autolock", "Bloqueo autom\u{00e1}tico:");
     m.insert("settings.autosave", "Guardado autom\u{00e1}tico:");
     m.insert("settings.clipboard", "Borrado del portapapeles:");
@@ -2793,6 +2799,8 @@ fn build_de() -> Dict {
     m.insert("settings.pbkdf2", "PBKDF2-Iterationen:");
     m.insert("settings.hint", "Passworthinweis:");
     m.insert("settings.mintray", "In den Infobereich minimieren");
+    m.insert("settings.capture_exclusion", "LockNote in Screenshots und bei Bildschirmfreigabe ausblenden");
+    m.insert("capture.failed", "LockNote konnte seine Fenster nicht vor Screenshots und Bildschirmfreigabe verbergen: Sie k\u{00f6}nnen dort weiterhin erscheinen (Windows 10 Version 2004 oder neuer ist erforderlich).\n\nDetails: {detail}");
     m.insert("settings.autolock", "Automatisch sperren:");
     m.insert("settings.autosave", "Automatisch speichern:");
     m.insert("settings.clipboard", "Zwischenablage leeren:");

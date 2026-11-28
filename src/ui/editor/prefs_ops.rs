@@ -56,8 +56,12 @@ impl EditorForm {
                 settings.hotkey_modifiers = changes.hotkey_modifiers;
                 settings.hotkey_key = changes.hotkey_key;
             }
+            settings.exclude_from_capture = changes.exclude_from_capture;
             drop(settings);
             self.mark_modified();
+
+            // Every window follows at once; a failure is told last.
+            let capture = self.apply_capture_exclusion();
 
             // A new font applies at once and ends the zoom (A2). A refusal
             // is told at the end, once every change is applied: no state
@@ -85,6 +89,25 @@ impl EditorForm {
             if let Err(e) = font {
                 self.inform("LockNote", &t("settings.font.failed").replace("{detail}", &e));
             }
+            self.tell_capture_exclusion(&capture);
+        }
+    }
+
+    /// Apply the capture exclusion setting to every window of LockNote
+    /// (`ui::capture_exclusion`): at startup, on OK of the Preferences,
+    /// after an unlock and after an import. The settings borrow ends before
+    /// the call; the result is told by `tell_capture_exclusion`, once every
+    /// state change is done (no state change may follow a message).
+    pub(super) fn apply_capture_exclusion(&self) -> Result<(), String> {
+        let enabled = self.settings.borrow().exclude_from_capture;
+        crate::ui::capture_exclusion::set_enabled(enabled)
+    }
+
+    /// A failure of `apply_capture_exclusion`, told once per session (it is
+    /// logged each time).
+    pub(super) fn tell_capture_exclusion(&self, result: &Result<(), String>) {
+        if let Some(detail) = crate::ui::capture_exclusion::failure_to_tell(result) {
+            self.inform("LockNote", &t("capture.failed").replace("{detail}", &detail));
         }
     }
 
