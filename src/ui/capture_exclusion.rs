@@ -112,6 +112,15 @@ fn apply_logged(hwnd: windows::Win32::Foundation::HWND, affinity: u32, when: &st
     result
 }
 
+/// A window that shows a secret in clear (the QR code dialog): kept out of
+/// captures whatever the setting, through the same call, read-back and log
+/// as the hook. Turning the setting off cannot undo it while the window is
+/// open: the window is modal and closed by a lock, and the setting changes
+/// only from Preferences, an unlock or an import.
+pub(crate) fn exclude_always(hwnd: windows::Win32::Foundation::HWND, when: &str) -> Result<(), String> {
+    apply_logged(hwnd, affinity_for(true), when)
+}
+
 /// `covers` for an existing window, from what Windows says of it now.
 fn is_top_level(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetDesktopWindow, GetWindowLongPtrW, GA_PARENT, GWL_STYLE};

@@ -296,7 +296,7 @@ mod tests {
         let (name, key) = totp_entry(&entries, 1).unwrap();
         assert_eq!((name.as_str(), key.as_str()), ("Mail", "GEZDGNBV"));
         assert!(totp_entry(&entries, 2).is_none());
-        let secret = crate::features::vault::SecretEntry { name: "Bank".into(), value: "hunter2".into(), category: "Finance".into() };
+        let secret = crate::features::vault::SecretEntry::in_category("Bank", "hunter2", "Finance");
         let (name, value) = secret_entry(&secret);
         assert_eq!((name.as_str(), value.as_str()), ("Bank", "hunter2"));
     }
@@ -328,7 +328,7 @@ mod tests {
         // The menu item only on a secret (not on a category or the root).
         let menu = &vault[..vault.find("CMD_QR, windows::core::PCWSTR(qr_label.as_ptr())").expect("menu item")];
         let cond = &menu[menu.rfind("if ").unwrap()..];
-        assert!(cond.starts_with("if secret.is_some() {"), "{}", cond);
+        assert!(cond.starts_with("if leaf.is_some() {"), "{}", cond);
         assert!(vault.contains("Ok(sel) => (None, crate::ui::vault_panel::secret_index(&sel)),"));
         let layout = read("layout.rs");
         assert!(layout.contains("let (qr_x, qr_dy) = super::qr_flow::totp_qr_button(inner_w);"), "layout");

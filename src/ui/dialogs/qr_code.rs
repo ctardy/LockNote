@@ -29,11 +29,6 @@ const QR_PAINT_HANDLER_ID: usize = 0x40111;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_PAINT: u32 = 0x000F;
 
-/// The display affinity of the window: kept out of screen captures and
-/// shares (the phone scans the screen itself).
-const CAPTURE_AFFINITY: windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY =
-    windows::Win32::UI::WindowsAndMessaging::WDA_EXCLUDEFROMCAPTURE;
-
 pub struct QrCodeDialog;
 
 impl QrCodeDialog {
@@ -138,17 +133,19 @@ fn ends_the_loop(evt: &nwg::Event, on_close_button: bool) -> bool {
     }
 }
 
-/// Keep the window out of screen captures and shares (Windows 10 2004+).
-/// A refusal (older Windows) is logged; the window still shows: the
-/// warning asked before opening it is the protection.
+/// Keep the window out of screen captures and shares (Windows 10 2004+)
+/// whatever the option "Hide LockNote from screenshots" says (the phone
+/// scans the screen itself), through the one hook module
+/// (`ui::capture_exclusion`). A refusal (older Windows) is logged; the
+/// window still shows: the warning asked before opening it is the
+/// protection.
 fn exclude_from_capture(handle: &nwg::ControlHandle) {
-    use windows::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity;
     let Some(h) = handle.hwnd() else {
         eprintln!("WARN qr_code: no window handle, capture exclusion not applied");
         return;
     };
-    if let Err(e) = unsafe { SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(h as *mut _), CAPTURE_AFFINITY) } {
-        eprintln!("WARN qr_code: capture exclusion refused err={e:?}");
+    if let Err(e) = crate::ui::capture_exclusion::exclude_always(windows::Win32::Foundation::HWND(h as *mut _), "qr code") {
+        eprintln!("WARN qr_code: capture exclusion refused err={e}");
     }
 }
 
@@ -261,12 +258,19 @@ mod tests {
 
     /// The affinity really is "exclude from capture" (0x11), not WDA_NONE
     /// (0) or WDA_MONITOR (1, a black box that still shows the window's
-    /// place), and it is the value passed to Windows.
+    /// place), whatever the option: the window goes through
+    /// `capture_exclusion::exclude_always`, which asks for it.
     #[test]
     fn the_capture_affinity_is_exclude_from_capture() {
-        assert_eq!(super::CAPTURE_AFFINITY.0, 0x0000_0011);
+        assert_eq!(crate::ui::capture_exclusion::affinity_for(true), 0x0000_0011);
         let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/qr_code.rs"));
         let body = &src[src.find("fn exclude_from_capture(").unwrap()..src.find("fn paint(").unwrap()];
-        assert!(body.contains("SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(h as *mut _), CAPTURE_AFFINITY)"), "{}", body);
+        assert!(body.contains("crate::ui::capture_exclusion::exclude_always(windows::Win32::Foundation::HWND(h as *mut _), \"qr code\")"), "{}", body);
+        let hook = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/capture_exclusion.rs"));
+        let always = &hook[hook.find("pub(crate) fn exclude_always(").expect("exclude_always")..];
+        let always = &always[..always.find("
+}
+").unwrap()];
+        assert!(always.contains("apply_logged(hwnd, affinity_for(true), when)"), "{}", always);
     }
 }
