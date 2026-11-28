@@ -1130,7 +1130,8 @@
         let body = &prefs[start..];
         let swap = body.find("install_2fa_secret(&mut settings, &mut changes.totp_2fa_secret);").expect("swap");
         let wipe = body.find("zeroize::Zeroize::zeroize(&mut changes.totp_2fa_secret);").expect("wipe");
-        let purge = body.find("self.offer_purge_auto_backups();").expect("purge offer");
+        // The purge dialog is offered by `apply_new_password` (duress_ops).
+        let purge = body.find("super::duress_ops::apply_new_password(").expect("purge offer");
         assert!(swap < wipe && wipe < purge, "the previous secret is wiped after the swap, before the purge dialog");
         assert!(!prefs.contains("settings.totp_2fa_secret ="), "the 2FA secret is assigned, not swapped");
     }
