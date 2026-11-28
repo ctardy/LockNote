@@ -664,7 +664,7 @@ fn build_en() -> Dict {
     m.insert("openbao.err.too_large", "The server's answer is too large.");
     m.insert("openbao.err.too_many_keys", "The folder holds {count} keys; at most {max} are read at once. Choose a narrower path.");
     m.insert("openbao.err.cancelled", "Request cancelled.");
-    m.insert("openbao.err.too_much_data", "The secrets at this path add up to more than {max} MiB: choose a narrower path.");
+    m.insert("openbao.err.too_much_data", "The secrets at this path add up to more than {max} MiB or {fields} fields: choose a narrower path.");
     m.insert("openbao.err.token_other_server", "The stored token belongs to another server: type the token for this one.");
     // Password generator
     m.insert("menu.tools.passgen", "&Password Generator...");
@@ -1511,7 +1511,7 @@ fn build_fr() -> Dict {
     m.insert("openbao.err.too_large", "La r\u{00e9}ponse du serveur est trop volumineuse.");
     m.insert("openbao.err.too_many_keys", "Le dossier contient {count} cl\u{00e9}s ; {max} au plus sont lues \u{00e0} la fois. Choisissez un chemin plus pr\u{00e9}cis.");
     m.insert("openbao.err.cancelled", "Requ\u{00ea}te annul\u{00e9}e.");
-    m.insert("openbao.err.too_much_data", "Les secrets de ce chemin d\u{00e9}passent {max} Mio au total : choisissez un chemin plus pr\u{00e9}cis.");
+    m.insert("openbao.err.too_much_data", "Les secrets de ce chemin d\u{00e9}passent {max} Mio ou {fields} champs au total : choisissez un chemin plus pr\u{00e9}cis.");
     m.insert("openbao.err.token_other_server", "Le jeton enregistr\u{00e9} appartient \u{00e0} un autre serveur : saisissez le jeton de celui-ci.");
     // Password generator
     m.insert("menu.tools.passgen", "&G\u{00e9}n\u{00e9}rateur de mots de passe...");
@@ -2351,7 +2351,7 @@ fn build_es() -> Dict {
     m.insert("openbao.err.too_large", "La respuesta del servidor es demasiado grande.");
     m.insert("openbao.err.too_many_keys", "La carpeta contiene {count} claves; se leen como m\u{00e1}ximo {max} a la vez. Elija una ruta m\u{00e1}s precisa.");
     m.insert("openbao.err.cancelled", "Solicitud cancelada.");
-    m.insert("openbao.err.too_much_data", "Los secretos de esta ruta suman m\u{00e1}s de {max} MiB: elija una ruta m\u{00e1}s precisa.");
+    m.insert("openbao.err.too_much_data", "Los secretos de esta ruta suman m\u{00e1}s de {max} MiB o {fields} campos: elija una ruta m\u{00e1}s precisa.");
     m.insert("openbao.err.token_other_server", "El token guardado pertenece a otro servidor: escriba el token de este.");
     // Password generator
     m.insert("menu.tools.passgen", "&Generador de contrase\u{00f1}as...");
@@ -3192,7 +3192,7 @@ fn build_de() -> Dict {
     m.insert("openbao.err.too_large", "Die Antwort des Servers ist zu gro\u{00df}.");
     m.insert("openbao.err.too_many_keys", "Der Ordner enth\u{00e4}lt {count} Schl\u{00fc}ssel; h\u{00f6}chstens {max} werden auf einmal gelesen. Einen genaueren Pfad w\u{00e4}hlen.");
     m.insert("openbao.err.cancelled", "Anfrage abgebrochen.");
-    m.insert("openbao.err.too_much_data", "Die Geheimnisse unter diesem Pfad sind zusammen gr\u{00f6}\u{00df}er als {max} MiB: w\u{00e4}hlen Sie einen engeren Pfad.");
+    m.insert("openbao.err.too_much_data", "Die Geheimnisse unter diesem Pfad sind zusammen gr\u{00f6}\u{00df}er als {max} MiB oder mehr als {fields} Felder: w\u{00e4}hlen Sie einen engeren Pfad.");
     m.insert("openbao.err.token_other_server", "Das gespeicherte Token geh\u{00f6}rt zu einem anderen Server: geben Sie das Token f\u{00fc}r diesen ein.");
     // Password generator
     m.insert("menu.tools.passgen", "&Passwortgenerator...");

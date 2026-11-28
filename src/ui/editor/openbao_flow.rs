@@ -444,9 +444,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
         let ops = crate::read_source(dir.join("openbao_ops.rs"));
         let store = &ops[ops.find("fn store_settings(").unwrap()..];
-        let store = &store[..store.find("
-    }
-").unwrap()];
+        let store = &store[..store.find("\n    }\n").unwrap()];
         assert!(store.contains("crate::features::openbao::store_in_settings(&mut self.form.settings.borrow_mut(), config, token);"), "{store}");
         assert!(store.contains("self.form.mark_modified();"), "{store}");
     }
@@ -459,9 +457,7 @@ mod tests {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
         let ops = crate::read_source(dir.join("backup_ops.rs"));
         let apply = &ops[ops.find("pub(super) fn apply_backup(").unwrap()..];
-        let apply = &apply[..apply.find("
-    }
-").unwrap()];
+        let apply = &apply[..apply.find("\n    }\n").unwrap()];
         let keep = apply.find("crate::features::backup::keep_local_secrets(&current, &mut settings);").expect("keep_local_secrets called");
         let replace = apply.find("*self.settings.borrow_mut() = settings;").expect("settings replaced");
         assert!(keep < replace, "{apply}");
@@ -494,7 +490,7 @@ mod tests {
                 ("openbao.preview.more", &["{n}"][..]),
                 ("openbao.preview.ambiguous", &["{names}"][..]),
                 ("openbao.preview.skipped", &["{unchanged}", "{folders}", "{deleted}", "{invalid}", "{large}"][..]),
-                ("openbao.err.too_much_data", &["{max}"][..]),
+                ("openbao.err.too_much_data", &["{max}", "{fields}"][..]),
                 ("openbao.done", &["{added}", "{updated}", "{category}"][..]),
                 ("openbao.fetching", &["{host}"][..]),
                 ("openbao.err.status", &["{status}"][..]),

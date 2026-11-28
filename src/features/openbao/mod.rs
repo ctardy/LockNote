@@ -27,8 +27,10 @@
 //     the same server, `backup::keep_local_secrets`).
 //   * Every request has a timeout and the whole fetch a deadline, every
 //     body a size cap, a listing a key cap, every value a size cap that
-//     keeps it readable from the vault, a fetch a cap on its values in all;
-//     the caller can cancel between requests (`cancel`).
+//     keeps it readable from the vault, a fetch a cap on its size in the
+//     vault (names, values, markers) and on its number of fields; the
+//     caller can cancel (`cancel`), checked before each request and for
+//     each field of a received secret.
 //   * Mount, path and token never hold `[` nor `]`: they are stored in the
 //     settings block, whose footer they could otherwise carry.
 //   * Nothing is applied here: `plan_import` says what an import would add
@@ -66,13 +68,21 @@ pub const MAX_TOKEN_CHARS: usize = 4096;
 /// most one byte per line, so twice this stays under the vault reader's cap
 /// (`vault::MAX_SECRET_VALUE`): a kept value always reads back.
 pub const MAX_FIELD_BYTES: usize = 256 * 1024;
-/// Most bytes of values one fetch brings (keeps the note far below the
-/// size it can be reopened with).
+/// Most bytes one fetch adds to the vault block, counted per kept field as
+/// name + value + one byte per line of the value (escaping) +
+/// `ENTRY_OVERHEAD`: keeps the note far below the size it can be reopened
+/// with (`MAX_DECOMPRESSED_SIZE`).
 pub const MAX_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+/// Bytes counted for the markers, category and line breaks of one vault
+/// entry (`[SECRET:name:OpenBao]`, `[/SECRET]`: under 40 today), rounded up.
+pub const ENTRY_OVERHEAD: usize = 64;
 /// Longest vault name (`{secret}/{field}`) kept, in characters.
 pub const MAX_NAME_CHARS: usize = 200;
 /// Deadline of a whole fetch (listing and every read).
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
+/// Most fields one fetch brings (with `MAX_TOTAL_BYTES`, bounds the vault
+/// entries and the work of one fetch).
+pub const MAX_FIELDS: usize = 5000;
 
 /// What the user configures. Stored in the settings (`openbao_url`,
 /// `openbao_mount`, `openbao_path`); the token is kept apart.
@@ -188,7 +198,8 @@ pub enum OpenBaoError {
     TooLarge,
     /// A folder with more than `MAX_KEYS` keys.
     TooManyKeys(usize),
-    /// The values of one fetch add up to more than `MAX_TOTAL_BYTES`.
+    /// One fetch brings more than `MAX_TOTAL_BYTES` (names, values and
+    /// entry markers) or more than `MAX_FIELDS` fields.
     TooMuchData,
     /// The field is empty and the stored token belongs to another server.
     TokenForOtherServer,
@@ -212,7 +223,7 @@ impl std::fmt::Display for OpenBaoError {
             Self::InvalidResponse(m) => write!(f, "invalid answer: {}", m),
             Self::TooLarge => write!(f, "answer larger than {} bytes", MAX_RESPONSE_BYTES),
             Self::TooManyKeys(n) => write!(f, "{} keys, more than the {} read at once", n, MAX_KEYS),
-            Self::TooMuchData => write!(f, "values larger than {} bytes in all", MAX_TOTAL_BYTES),
+            Self::TooMuchData => write!(f, "more than {} bytes or {} fields in all", MAX_TOTAL_BYTES, MAX_FIELDS),
             Self::TokenForOtherServer => write!(f, "the stored token belongs to another server"),
             Self::Cancelled => write!(f, "cancelled"),
         }
@@ -252,6 +263,7 @@ pub struct FetchLimits {
     pub max_keys: usize,
     pub max_field_bytes: usize,
     pub max_total_bytes: usize,
+    pub max_fields: usize,
     pub total_timeout: Duration,
 }
 
@@ -263,6 +275,7 @@ impl Default for FetchLimits {
             max_keys: MAX_KEYS,
             max_field_bytes: MAX_FIELD_BYTES,
             max_total_bytes: MAX_TOTAL_BYTES,
+            max_fields: MAX_FIELDS,
             total_timeout: FETCH_TIMEOUT,
         }
     }
@@ -405,21 +418,28 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
     validate_token(token)?;
     let agent = agent(limits.timeout, endpoint.loopback);
     let started = std::time::Instant::now();
-    let get = |url: &str| -> Result<(u16, Option<WipedJson>), OpenBaoError> {
+    // Cancel and the deadline of the whole fetch, checked before each
+    // request and for each field of a received secret. Gives the time left.
+    let still_going = || -> Result<Duration, OpenBaoError> {
         if cancel.load(Ordering::SeqCst) {
             return Err(OpenBaoError::Cancelled);
         }
-        // The whole fetch has a deadline; a request never runs past it.
         let left = limits.total_timeout.saturating_sub(started.elapsed());
         if left.is_zero() {
             eprintln!("WARN openbao: fetch deadline reached host={} ms={}", endpoint.host, started.elapsed().as_millis());
             return Err(OpenBaoError::Timeout);
         }
+        Ok(left)
+    };
+    let get = |url: &str| -> Result<(u16, Option<WipedJson>), OpenBaoError> {
+        // A request never runs past the deadline of the whole fetch.
+        let left = still_going()?;
         get_json(&agent, url, token, limits.max_bytes, left.min(limits.timeout))
     };
     let mut report = FetchReport::default();
-    // Bytes of values kept so far (`MAX_TOTAL_BYTES`).
-    let mut total = 0usize;
+    // What the kept fields add to the vault so far (`MAX_TOTAL_BYTES`) and
+    // their names (duplicates), see `add_fields`.
+    let mut kept = Kept { bytes: 0, names: std::collections::HashSet::new(), check: &still_going };
 
     let (status, listing) = get(&endpoint.list_url())?;
     eprintln!("INFO openbao: list host={} status={}", endpoint.host, status);
@@ -444,7 +464,7 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
                 }
                 let (status, body) = get(&endpoint.data_url(std::slice::from_ref(&key)))?;
                 match status {
-                    200 => add_fields(&mut report, &key, body, &limits, &mut total)?,
+                    200 => add_fields(&mut report, &key, body, &limits, &mut kept)?,
                     // Current version deleted: KV v2 answers 404 for it.
                     404 => report.skipped_deleted += 1,
                     other => return Err(status_error(other)),
@@ -458,7 +478,7 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
             };
             let (status, body) = get(&endpoint.data_url(&[]))?;
             match status {
-                200 => add_fields(&mut report, &name, body, &limits, &mut total)?,
+                200 => add_fields(&mut report, &name, body, &limits, &mut kept)?,
                 404 => return Err(OpenBaoError::NotFound),
                 other => return Err(status_error(other)),
             }
@@ -469,7 +489,7 @@ pub fn fetch(endpoint: &Endpoint, token: &str, limits: FetchLimits, cancel: &Ato
         "INFO openbao: fetched host={} fields={} bytes={} skipped_folders={} skipped_deleted={} skipped_invalid={} skipped_too_large={} ms={}",
         endpoint.host,
         report.secrets.len(),
-        total,
+        kept.bytes,
         report.skipped_folders,
         report.skipped_deleted,
         report.skipped_invalid,
@@ -598,7 +618,17 @@ fn listed_keys(v: &Value) -> Result<Vec<String>, OpenBaoError> {
 /// could not be read back from the vault, and the secrets after it with
 /// it). `total` adds up the kept values: past `max_total_bytes` the whole
 /// fetch fails.
-fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>, limits: &FetchLimits, total: &mut usize) -> Result<(), OpenBaoError> {
+/// What one fetch has kept so far, for `add_fields`.
+struct Kept<'a> {
+    /// Counted size in the vault block (`MAX_TOTAL_BYTES`).
+    bytes: usize,
+    /// Names kept, to skip a duplicate without scanning every kept field.
+    names: std::collections::HashSet<String>,
+    /// Cancel and deadline of the fetch.
+    check: &'a dyn Fn() -> Result<Duration, OpenBaoError>,
+}
+
+fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>, limits: &FetchLimits, kept: &mut Kept) -> Result<(), OpenBaoError> {
     let body = body.ok_or_else(|| OpenBaoError::InvalidResponse("empty secret".into()))?;
     let data = body
         .0
@@ -614,11 +644,14 @@ fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>, l
         _ => return Err(OpenBaoError::InvalidResponse("data.data is not an object".into())),
     };
     for (field, value) in fields {
+        // A secret can hold many fields: cancel and the deadline stop the
+        // work on it too, not only the next request.
+        (kept.check)()?;
         let name = format!("{}/{}", secret, field);
         let valid = !field.is_empty()
             && name.chars().count() <= MAX_NAME_CHARS
             && !name.chars().any(|c| c == '[' || c == ']' || c.is_control() || is_invisible_format(c));
-        if !valid || report.secrets.iter().any(|s| s.name == name) {
+        if !valid || kept.names.contains(&name) {
             report.skipped_invalid += 1;
             continue;
         }
@@ -634,11 +667,19 @@ fn add_fields(report: &mut FetchReport, secret: &str, body: Option<WipedJson>, l
             report.skipped_too_large += 1;
             continue;
         }
-        *total += value.len();
-        if *total > limits.max_total_bytes {
+        // Upper bound of what the entry adds to the vault block: escaping
+        // adds at most one byte per line.
+        let lines = value.bytes().filter(|&b| b == b'\n').count() + 1;
+        kept.bytes = kept.bytes.saturating_add(name.len() + value.len() + lines + ENTRY_OVERHEAD);
+        if kept.bytes > limits.max_total_bytes {
             eprintln!("WARN openbao: fetch refused reason=too_much_data limit={}", limits.max_total_bytes);
             return Err(OpenBaoError::TooMuchData);
         }
+        if report.secrets.len() >= limits.max_fields {
+            eprintln!("WARN openbao: fetch refused reason=too_many_fields limit={}", limits.max_fields);
+            return Err(OpenBaoError::TooMuchData);
+        }
+        kept.names.insert(name.clone());
         report.secrets.push(RemoteSecret { name, value: value.to_string() });
     }
     Ok(())
@@ -1167,7 +1208,76 @@ mod tests {
         });
         let limits = FetchLimits { max_total_bytes: 1000, ..quick() };
         assert_eq!(run(&base, "team", limits).unwrap_err(), OpenBaoError::TooMuchData);
-        assert_eq!(run(&base, "team", FetchLimits { max_total_bytes: 1200, ..quick() }).expect("fits").secrets.len(), 3);
+        // 3 x (name 3 + value 400 + 1 line + ENTRY_OVERHEAD 64) = 1404.
+        assert_eq!(run(&base, "team", FetchLimits { max_total_bytes: 1404, ..quick() }).expect("fits").secrets.len(), 3);
+        assert_eq!(run(&base, "team", FetchLimits { max_total_bytes: 1403, ..quick() }).unwrap_err(), OpenBaoError::TooMuchData);
+    }
+
+    /// Names and the markers of each vault entry count against the cap too:
+    /// many fields with long names and empty values cannot slip past it.
+    #[test]
+    fn names_and_entry_markers_count_against_the_fetch_cap() {
+        let fields = |n: usize| {
+            let list: Vec<String> = (0..n).map(|i| format!(r#""{:03}{}":"""#, i, "n".repeat(190))).collect();
+            kv(&format!("{{{}}}", list.join(",")))
+        };
+        let (few, many) = (fields(3), fields(50));
+        let (base, _seen) = serve(move |line| match line {
+            l if l.contains("metadata") => Reply::Json(404, "{}".into()),
+            l if l.contains("/data/few ") => Reply::Json(200, few.clone()),
+            _ => Reply::Json(200, many.clone()),
+        });
+        let limits = FetchLimits { max_total_bytes: 1000, ..quick() };
+        assert_eq!(run(&base, "few", limits).expect("3 x 262 bytes fit").secrets.len(), 3);
+        assert_eq!(run(&base, "many", limits).unwrap_err(), OpenBaoError::TooMuchData);
+    }
+
+    /// The number of fields of one fetch is capped, whatever their size.
+    #[test]
+    fn the_fields_of_one_fetch_are_capped_in_number() {
+        let (base, _seen) = serve(|line| match line {
+            l if l.contains("metadata") => Reply::Json(200, r#"{"data":{"keys":["a","b"]}}"#.into()),
+            _ => Reply::Json(200, kv(r#"{"1":"","2":"","3":"","4":"","5":""}"#)),
+        });
+        assert_eq!(run(&base, "team", FetchLimits { max_fields: 10, ..quick() }).expect("10 fields").secrets.len(), 10);
+        assert_eq!(run(&base, "team", FetchLimits { max_fields: 9, ..quick() }).unwrap_err(), OpenBaoError::TooMuchData);
+    }
+
+    /// Cancel (and the deadline, checked by the same function) also stops
+    /// the work on a secret already received, not only the next request.
+    #[test]
+    fn a_cancel_stops_the_work_on_a_received_secret() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let set = cancel.clone();
+        let (base, _seen) = serve(move |line| match line {
+            l if l.contains("metadata") => Reply::Json(404, "{}".into()),
+            _ => {
+                set.store(true, Ordering::SeqCst);
+                Reply::Json(200, kv(r#"{"a":"1","b":"2"}"#))
+            }
+        });
+        let e = validate(&cfg(&base, "secret", "app")).unwrap();
+        assert_eq!(fetch(&e, TOKEN, quick(), &cancel).unwrap_err(), OpenBaoError::Cancelled);
+    }
+
+    /// Every character of the documented list is refused in a name, and the
+    /// characters just outside each range are not.
+    #[test]
+    fn every_listed_invisible_format_character_is_refused() {
+        let refused = [
+            '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200D}', '\u{200F}', '\u{202A}', '\u{202C}', '\u{202E}', '\u{2060}', '\u{2062}',
+            '\u{2064}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '\u{206A}', '\u{206F}', '\u{FEFF}', '\u{FFF9}', '\u{FFFA}', '\u{FFFB}',
+        ];
+        for c in refused {
+            assert!(is_invisible_format(c), "U+{:04X} refused", c as u32);
+        }
+        let kept = [
+            '\u{00AC}', '\u{00AE}', '\u{061B}', '\u{061D}', '\u{180D}', '\u{180F}', '\u{200A}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{205F}',
+            '\u{2065}', '\u{2070}', '\u{FEFE}', '\u{FF00}', '\u{FFF8}', '\u{FFFC}', 'a', '\u{00E9}',
+        ];
+        for c in kept {
+            assert!(!is_invisible_format(c), "U+{:04X} kept", c as u32);
+        }
     }
 
     /// A NUL at the start of a line is the vault's escape byte: such a value

@@ -928,6 +928,15 @@ mod tests {
         assert!(text.contains("openbao_url=https://h\n") && !text.contains("openbao_token"), "{text}");
     }
 
+    /// A block holding two `openbao_token=` lines (only a forged one can):
+    /// the later line replaces the token, never joins it to the earlier one.
+    #[test]
+    fn a_later_openbao_token_line_replaces_the_earlier_one() {
+        let (back, note) = Settings::parse("[LOCKNOTE_SETTINGS]\nopenbao_token=hvs.FIRST\nopenbao_token=hvs.SECOND\n[/LOCKNOTE_SETTINGS]\nnote");
+        assert_eq!(note, "note");
+        assert_eq!(back.openbao_token, "hvs.SECOND");
+    }
+
     #[test]
     fn the_openbao_token_is_redacted_from_debug() {
         let mut s = Settings::default();

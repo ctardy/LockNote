@@ -47,7 +47,9 @@ pub fn error_message(e: &OpenBaoError) -> String {
         OpenBaoError::TooManyKeys(n) => t("openbao.err.too_many_keys")
             .replace("{count}", &n.to_string())
             .replace("{max}", &openbao::MAX_KEYS.to_string()),
-        OpenBaoError::TooMuchData => t("openbao.err.too_much_data").replace("{max}", &(openbao::MAX_TOTAL_BYTES / (1024 * 1024)).to_string()),
+        OpenBaoError::TooMuchData => t("openbao.err.too_much_data")
+            .replace("{max}", &(openbao::MAX_TOTAL_BYTES / (1024 * 1024)).to_string())
+            .replace("{fields}", &openbao::MAX_FIELDS.to_string()),
         OpenBaoError::TokenForOtherServer => t("openbao.err.token_other_server"),
         OpenBaoError::Cancelled => t("openbao.err.cancelled"),
     }
