@@ -876,8 +876,8 @@ Secrets with the same name in another category are never touched; a secret
 removed from the server stays in the vault. Skipped and counted in the
 preview: sub-folders, deleted secrets, names that are invalid (brackets,
 invisible characters, more than 200 characters) and values holding a NUL
-character or larger than 256 KiB. A path whose values add up to more than
-8 MiB is refused: choose a narrower one. The token is never written to a
+character or larger than 256 KiB. A path whose secrets add up to more than
+8 MiB (names and values) or 5,000 fields is refused: choose a narrower one. The token is never written to a
 full backup (`.lnbak`); restoring one (or importing an exe) keeps the token
 of the current note only if it names the same OpenBao server, otherwise the
 token is dropped. Messages: "Access denied (401/403)..." (wrong or expired

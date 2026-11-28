@@ -136,9 +136,11 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   deleted. HTTPS only (plain http only to 127.0.0.1 / localhost),
   certificates checked against the Windows store, no redirect followed, 20 s
   timeout per request and 2 min for the whole fetch, 1 MiB per answer, 500
-  keys per folder, 256 KiB per value (a larger one is skipped and counted)
-  and 8 MiB of values per fetch; the request runs off the window and can be
-  cancelled; a lock closes the dialog and drops the answer. The token can be
+  keys per folder, 256 KiB per value (a larger one is skipped and counted),
+  8 MiB per fetch (names, values and entry markers) and 5,000 fields per
+  fetch; the request runs off the window and can be cancelled (a request
+  already sent ends on its own, its answer is dropped); a lock closes the
+  dialog and drops the answer. The token can be
   remembered in the note (encrypted, wiped at lock, never logged) and is
   only ever sent to the server it was stored for: after the URL changes, it
   must be typed again. It never goes into a full backup; an import keeps the

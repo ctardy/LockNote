@@ -975,8 +975,8 @@ secret retiré du serveur reste dans le coffre. Ignorés et comptés dans
 l'aperçu : les sous-dossiers, les secrets supprimés, les noms invalides
 (crochets, caractères invisibles, plus de 200 caractères) et les valeurs qui
 contiennent un caractère NUL ou dépassent 256 Kio. Un chemin dont les
-valeurs dépassent 8 Mio au total est refusé : choisissez un chemin plus
-précis. Le jeton n'est jamais écrit dans une sauvegarde complète
+secrets dépassent 8 Mio (noms et valeurs) ou 5 000 champs au total est
+refusé : choisissez un chemin plus précis. Le jeton n'est jamais écrit dans une sauvegarde complète
 (`.lnbak`) ; en restaurer une (ou importer un exe) conserve le jeton de la
 note actuelle seulement si elle désigne le même serveur OpenBao, sinon le
 jeton est abandonné. Messages : « Accès refusé (401/403)... » (jeton faux ou
