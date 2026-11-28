@@ -524,3 +524,22 @@ fn the_unlock_paths_are_wired_to_expect_at_and_parse_opened() {
     let lock_ops_parse = lock_ops.matches("Settings::parse(").count();
     assert_eq!(lock_ops_parse, 0, "lock_ops reads an opened payload through parse_opened only");
 }
+
+/// Refuter pass 2 (minor): resized side panels of the real notes are a
+/// hint in a decoy that has no vault nor TOTP: the decoy starts with the
+/// default widths.
+#[test]
+fn a_new_decoy_starts_with_the_default_panel_widths() {
+    use crate::settings::Settings;
+    use crate::ui::side_panel::{default_width, SidePanel};
+    let mut base = Settings::default();
+    base.vault_panel_width = default_width(SidePanel::Vault) + 120;
+    base.totp_panel_width = default_width(SidePanel::Totp) + 90;
+    base.attach_panel_width = default_width(SidePanel::Attach) + 60;
+    base.prompts_panel_width = default_width(SidePanel::Prompts) + 30;
+    let s = decoy_settings(&base);
+    assert_eq!(s.vault_panel_width, default_width(SidePanel::Vault));
+    assert_eq!(s.totp_panel_width, default_width(SidePanel::Totp));
+    assert_eq!(s.attach_panel_width, default_width(SidePanel::Attach));
+    assert_eq!(s.prompts_panel_width, default_width(SidePanel::Prompts));
+}

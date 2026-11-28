@@ -71,7 +71,6 @@ impl SlotContext {
         self.own
     }
     /// The other slot, as read.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn other(&self) -> &[u8] {
         &self.other
     }
@@ -352,6 +351,21 @@ pub fn enable(
     own_index: Option<usize>,
     kdf: Kdf,
 ) -> Result<(Vec<u8>, SlotContext), CryptoError> {
+    enable_at_least(body, password, decoy_body, decoy_password, own_index, 0, kdf)
+}
+
+/// `enable`, with both slots at least `min_len` bytes: replacing a decoy or
+/// enabling again after Disable passes the size of the slot it replaces, so
+/// the file never shrinks (a shrink would tell the old slot was larger).
+pub fn enable_at_least(
+    body: &str,
+    password: &str,
+    decoy_body: &str,
+    decoy_password: &str,
+    own_index: Option<usize>,
+    min_len: usize,
+    kdf: Kdf,
+) -> Result<(Vec<u8>, SlotContext), CryptoError> {
     if password == decoy_password {
         return Err(CryptoError::InvalidInput("the duress password equals the password".into()));
     }
@@ -363,7 +377,7 @@ pub fn enable(
             (rand::rng().next_u32() & 1) as usize
         }
     };
-    let size = slot_len_for(body.len()).max(slot_len_for(decoy_body.len()));
+    let size = slot_len_for(body.len()).max(slot_len_for(decoy_body.len())).max(min_len);
     let decoy = seal_slot(decoy_body, decoy_password, kdf, size)?;
     let ctx = SlotContext { own, other: decoy };
     let payload = seal_payload(body, password, Some(&ctx), kdf)?;
@@ -382,6 +396,12 @@ pub fn decoy_settings(base: &crate::settings::Settings) -> crate::settings::Sett
     s.totp_entries.clear();
     s.vault_categories.clear();
     s.active_tab = 0;
+    // Resized side panels would hint at a vault or TOTP the decoy lacks.
+    use crate::ui::side_panel::{default_width, SidePanel};
+    s.vault_panel_width = default_width(SidePanel::Vault);
+    s.totp_panel_width = default_width(SidePanel::Totp);
+    s.attach_panel_width = default_width(SidePanel::Attach);
+    s.prompts_panel_width = default_width(SidePanel::Prompts);
     s
 }
 

@@ -239,7 +239,9 @@ pub(super) fn seal_with_change(
         None => duress::seal_payload(body, password, slots, kdf).map(|p| (p, None)),
         Some(SlotChange::Enable { body: decoy, password: decoy_password }) => {
             let own = slots.map(|s| s.own());
-            duress::enable(body, password, &decoy, &decoy_password, own, kdf).map(|(p, ctx)| (p, Some(ctx)))
+            // Never smaller than the slot it replaces (decoy or noise).
+            let keep = slots.map_or(0, |s| s.other().len());
+            duress::enable_at_least(body, password, &decoy, &decoy_password, own, keep, kdf).map(|(p, ctx)| (p, Some(ctx)))
         }
         Some(SlotChange::Noise) => {
             let Some(current) = slots else {
@@ -598,6 +600,43 @@ mod tests {
         assert!(matches!(duress::open(&disabled, DECOY_PW), Err(crate::crypto::CryptoError::HmacMismatch)));
         // Noise without slots is an error, never a silent single blob.
         assert!(seal_with_change("notes", REAL_PW, None, Some(SlotChange::Noise), FAST).is_err());
+    }
+
+    /// Refuter pass 2 (minor): enabling again after Disable, or replacing
+    /// the decoy, never makes the file smaller than the slot it replaces
+    /// (a shrink would tell the noise or the old decoy was larger).
+    #[test]
+    fn enabling_again_or_replacing_never_shrinks_the_file() {
+        // Incompressible notes (a fixed LCG), so the slot is really large.
+        let mut seed: u32 = 12345;
+        let big: String = (0..20_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (b'!' + ((seed >> 16) % 90) as u8) as char
+            })
+            .collect();
+        let mut settings = crate::settings::Settings::default();
+        let mut pending = None;
+        stage_request(&mut settings, &mut pending, set_request());
+        let (_, slots) = seal_with_change(&body_of(&settings, &big), REAL_PW, None, pending.take(), FAST).unwrap();
+        stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        let (disabled, slots) = seal_with_change(&body_of(&settings, &big), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
+        // The notes shrink, then the decoy is set again with a short text.
+        let (saved, _) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, slots.as_ref(), None, FAST).unwrap();
+        assert_eq!(saved.len(), disabled.len());
+        stage_request(&mut settings, &mut pending, set_request());
+        let (again, slots) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
+        assert!(again.len() >= disabled.len(), "re-enable shrank {} -> {}", disabled.len(), again.len());
+        let (a, b) = { let [a, b] = duress::split(&again).unwrap(); (a.len(), b.len()) };
+        assert_eq!(a, b, "both slots keep one size");
+        assert_eq!(duress::open(&again, DECOY_PW).unwrap().slots.is_some(), true);
+        // Replace: same rule.
+        stage_request(&mut settings, &mut pending, set_request());
+        let (replaced, _) = seal_with_change(&body_of(&settings, "n"), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
+        assert!(replaced.len() >= again.len());
+        let (real, note, _) = open_settings(&replaced, REAL_PW);
+        assert_eq!(real.duress, DuressRole::Enabled);
+        assert!(!note.is_empty());
     }
 
     /// Refuter pass 1 (M15): a failed save is undone for real. A failed
