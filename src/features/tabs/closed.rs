@@ -149,6 +149,20 @@ mod tests {
         assert_eq!(reopen_position(5, 1), 1);
     }
 
+    /// The name and color are wiped too when an entry leaves the stack (the
+    /// text already is, through Zeroizing): does not build without the derive.
+    #[test]
+    fn a_closed_tab_is_wiped_on_drop() {
+        fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+        wiped_on_drop::<ClosedTab>();
+        // What the drop runs: every field emptied.
+        use zeroize::Zeroize;
+        let mut t = ClosedTab { name: "Bank".into(), color: Some("red".into()), content: Zeroizing::new("pin".into()), index: 4 };
+        t.zeroize();
+        assert!(t.name.is_empty() && t.color.is_none() && t.content.is_empty());
+        assert_eq!(t.index, 0);
+    }
+
     #[test]
     fn debug_never_shows_the_name_or_the_text() {
         let t = ClosedTab { name: "Bank".into(), color: None, content: Zeroizing::new("pin 1234".into()), index: 1 };

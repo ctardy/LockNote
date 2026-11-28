@@ -967,7 +967,7 @@ fn build_fr() -> Dict {
     m.insert("menu.tab.prev", "Onglet pr\u{00e9}c\u{00e9}dent\tCtrl+Shift+Tab");
     m.insert("menu.tab.compare", "&Comparer avec le dernier enregistrement...");
     m.insert("menu.tab.reopen", "R&ouvrir l'onglet ferm\u{00e9}\tCtrl+Shift+T");
-    m.insert("tab.reopen.title", "Rouvrir l\u{2019}onglet ferm\u{00e9}");
+    m.insert("tab.reopen.title", "Rouvrir l'onglet ferm\u{00e9}");
     m.insert("tab.reopen.none", "Aucun onglet ferm\u{00e9} \u{00e0} rouvrir dans cette session.\nLes onglets ferm\u{00e9}s sont oubli\u{00e9}s quand LockNote se verrouille, importe une sauvegarde ou se ferme.");
     m.insert("compare.title", "Comparer avec le dernier enregistrement");
     m.insert("compare.identical", "Aucune modification depuis le dernier enregistrement.");

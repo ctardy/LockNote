@@ -289,7 +289,7 @@ impl EditorForm {
                 eprintln!("INFO tabs: reopen refused reason=max_tabs max={}", crate::ui::tab_bar::MAX_TABS);
                 self.inform(&t("tab.limit.title"), &t("tab.limit.msg"));
             }
-            ReopenOutcome::Unreadable(e) => return self.tell_unreadable("reopen_tab", &e),
+            ReopenOutcome::Unreadable(e) => self.tell_unreadable("reopen_tab", &e),
             ReopenOutcome::Reopened { index } => {
                 eprintln!("INFO tabs: closed tab reopened index={} closed_tabs={}", index, self.closed_tabs.borrow().len());
                 *self.detected_encoding.borrow_mut() = "UTF-8".to_string();
@@ -305,27 +305,23 @@ impl EditorForm {
 
     /// Tab > Reopen Closed Tab is greyed while no closed tab is kept.
     pub(super) fn refresh_reopen_menu(&self) {
-        let any = match self.closed_tabs.try_borrow() {
-            Ok(closed) => !closed.is_empty(),
-            Err(_) => {
-                eprintln!("WARN tabs: closed tabs borrowed, reopen menu not refreshed");
-                return;
-            }
+        let Some(enabled) = reopen_menu_enabled(&self.closed_tabs) else {
+            eprintln!("WARN tabs: closed tabs borrowed, reopen menu not refreshed");
+            return;
         };
-        self.menu_tab_reopen.set_enabled(any);
+        self.menu_tab_reopen.set_enabled(enabled);
     }
 
     /// Forget (and wipe) the closed tabs of the session: at a lock, the end
     /// of the Windows session, an imported backup and the close.
     pub(super) fn wipe_closed_tabs(&self) {
-        match self.closed_tabs.try_borrow_mut() {
-            Ok(mut closed) => {
-                let n = closed.clear();
+        match wipe_closed(&self.closed_tabs) {
+            ClosedWipe::Wiped(n) => {
                 if n > 0 {
                     eprintln!("INFO tabs: closed tabs wiped count={}", n);
                 }
             }
-            Err(_) => return self.defer_wipe("closed tabs"),
+            ClosedWipe::Borrowed => return self.defer_wipe("closed tabs"),
         }
         self.refresh_reopen_menu();
     }
@@ -785,6 +781,30 @@ pub(super) fn reopen_closed_tab(
     }
 }
 
+/// What wiping the closed tabs of the session did.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ClosedWipe {
+    /// Every closed tab forgotten (and wiped); how many there were.
+    Wiped(usize),
+    /// The stack is borrowed further up: nothing wiped (the caller defers).
+    Borrowed,
+}
+
+/// Forget (and wipe) every closed tab: at a lock, an import and the close.
+/// Never a panic on a borrowed stack (the release build aborts).
+pub(super) fn wipe_closed(closed: &RefCell<crate::features::tabs::closed::ClosedTabs>) -> ClosedWipe {
+    match closed.try_borrow_mut() {
+        Ok(mut c) => ClosedWipe::Wiped(c.clear()),
+        Err(_) => ClosedWipe::Borrowed,
+    }
+}
+
+/// Whether Tab > Reopen Closed Tab is enabled: only while a closed tab is
+/// kept. None when the stack is borrowed (the menu is left as it is).
+pub(super) fn reopen_menu_enabled(closed: &RefCell<crate::features::tabs::closed::ClosedTabs>) -> Option<bool> {
+    closed.try_borrow().ok().map(|c| !c.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1231,6 +1251,71 @@ mod tests {
         assert!(!written.contains("bbb") && !written.contains("[TAB:B"), "{}", written.as_str());
     }
 
+    /// A lock, an import or the close wipes the stack: nothing can be
+    /// reopened afterwards, and the menu item is greyed again.
+    #[test]
+    fn after_the_wipe_nothing_closed_comes_back() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        assert!(close_and_remember(&tabs.borrow(), &closed, 0));
+        assert_eq!(wipe_closed(&closed), ClosedWipe::Wiped(2));
+        assert!(closed.borrow().is_empty(), "the closed tabs survived the wipe");
+        assert_eq!(reopen_menu_enabled(&closed), Some(false));
+        let ed = FakeEditor::showing("ccc");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::NothingClosed);
+        assert!(ed.log().is_empty());
+        assert_eq!(names(&tabs), ["C"]);
+        assert_eq!(wipe_closed(&closed), ClosedWipe::Wiped(0), "a second wipe finds nothing");
+    }
+
+    #[test]
+    fn a_borrowed_stack_is_not_wiped_and_the_menu_is_left_alone() {
+        let closed = RefCell::new(ClosedTabs::new());
+        let tabs = abc();
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        {
+            let _held = closed.borrow();
+            assert_eq!(wipe_closed(&closed), ClosedWipe::Borrowed);
+            assert_eq!(reopen_menu_enabled(&closed), Some(true), "a shared borrow still reads");
+        }
+        {
+            let _held = closed.borrow_mut();
+            assert_eq!(reopen_menu_enabled(&closed), None);
+            assert_eq!(wipe_closed(&closed), ClosedWipe::Borrowed);
+        }
+        assert_eq!(closed.borrow().len(), 1, "kept for the deferred wipe");
+        assert_eq!(wipe_closed(&closed), ClosedWipe::Wiped(1));
+        assert!(closed.borrow().is_empty());
+    }
+
+    /// The menu item is enabled exactly while a closed tab is kept: after a
+    /// close, a reopen, a refused reopen, the cap and a wipe.
+    #[test]
+    fn the_reopen_menu_is_enabled_only_while_a_closed_tab_is_kept() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert_eq!(reopen_menu_enabled(&closed), Some(false), "greyed at start");
+        assert!(close_and_remember(&tabs.borrow(), &closed, 2));
+        assert_eq!(reopen_menu_enabled(&closed), Some(true));
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        let ed = FakeEditor::showing("aaa");
+        assert!(matches!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { .. }));
+        assert_eq!(reopen_menu_enabled(&closed), Some(true), "one left");
+        assert!(matches!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { .. }));
+        assert_eq!(reopen_menu_enabled(&closed), Some(false), "the last one reopened");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::NothingClosed);
+        assert_eq!(reopen_menu_enabled(&closed), Some(false));
+        for _ in 0..CLOSED_TABS_MAX + 2 {
+            tabs.borrow().add_tab("n");
+            let last = tabs.borrow().count() - 1;
+            assert!(close_and_remember(&tabs.borrow(), &closed, last));
+        }
+        assert_eq!(reopen_menu_enabled(&closed), Some(true), "at the cap");
+        assert_eq!(wipe_closed(&closed), ClosedWipe::Wiped(CLOSED_TABS_MAX));
+        assert_eq!(reopen_menu_enabled(&closed), Some(false), "greyed after the wipe");
+    }
+
     // -----------------------------------------------------------------
     // Reopen Closed Tab: wiring of the real window (read from the code)
     // -----------------------------------------------------------------
@@ -1307,9 +1392,28 @@ mod tests {
         let close = editor_source_full("close_flow.rs");
         assert!(fn_body(&close, "    fn wipe(&mut self) {").contains("self.form.wipe_closed_tabs();"));
         let ops = editor_source_full("tab_ops.rs");
-        let wipe = fn_body(&ops, "pub(super) fn wipe_closed_tabs(");
-        assert!(wipe.contains("try_borrow_mut()") && wipe.contains("self.defer_wipe("), "never a panic on a borrowed stack: {wipe}");
+        let code = ops.split("#[cfg(test)]").next().expect("code part");
+        let wipe = fn_body(code, "pub(super) fn wipe_closed_tabs(");
+        assert!(wipe.contains("match wipe_closed(&self.closed_tabs) {"), "the window does not wipe through wipe_closed: {wipe}");
+        assert!(wipe.contains("ClosedWipe::Borrowed => return self.defer_wipe(\"closed tabs\"),"), "never a panic on a borrowed stack: {wipe}");
         assert!(wipe.contains("self.refresh_reopen_menu();"));
+        assert!(!wipe.contains("borrow"), "the window touches the stack itself: {wipe}");
+    }
+
+    /// The menu item takes exactly what reopen_menu_enabled says (tested
+    /// above after every change of the stack).
+    #[test]
+    fn the_reopen_menu_follows_reopen_menu_enabled() {
+        let ops = editor_source_full("tab_ops.rs");
+        let code = ops.split("#[cfg(test)]").next().expect("code part");
+        let refresh = fn_body(code, "pub(super) fn refresh_reopen_menu(");
+        assert!(refresh.contains("let Some(enabled) = reopen_menu_enabled(&self.closed_tabs) else {"), "{refresh}");
+        assert!(refresh.contains("self.menu_tab_reopen.set_enabled(enabled);"), "{refresh}");
+        assert_eq!(refresh.matches("set_enabled(").count(), 1, "the item is enabled some other way: {refresh}");
+        assert_eq!(code.matches("menu_tab_reopen.set_enabled(").count(), 1, "the item is set outside refresh_reopen_menu");
+        // Every outcome of a reopen refreshes the item, an unreadable text too.
+        let reopen = fn_body(code, "pub(super) fn on_reopen_closed_tab(");
+        assert!(!reopen.contains("return self.tell_unreadable("), "an outcome skips the refresh: {reopen}");
     }
 
     // -----------------------------------------------------------------
