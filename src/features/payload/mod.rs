@@ -199,6 +199,8 @@ pub struct EditorView {
     /// SSH keys this file loaded into ssh-agent and not removed yet
     /// (issue 054), from the same session as `active`.
     pub agent_keys: Vec<String>,
+    /// Vault categories folded in the tree, from the same session.
+    pub vault_collapsed: Vec<String>,
 }
 
 /// Single place deciding the post-load view (startup and both unlock paths).
@@ -213,6 +215,7 @@ pub fn build_view(
         active: state.active_tab,
         cursor_line: state.cursor_line,
         agent_keys: state.agent_keys,
+        vault_collapsed: state.vault_collapsed,
     }
 }
 
@@ -303,6 +306,23 @@ mod tests {
         // Startup / no lock in this run: the disk list is used.
         let view = build_view(tabs(), None, Some(with_keys(&["ssh-ed25519 AAAA k"])));
         assert_eq!(view.agent_keys, vec!["ssh-ed25519 AAAA k".to_string()]);
+    }
+
+    #[test]
+    fn build_view_carries_the_folded_categories_of_the_chosen_session() {
+        let tabs = || vec![NoteTab::with_content("A", "a", None)];
+        let folded = |names: &[&str]| SessionState {
+            vault_collapsed: names.iter().map(|n| n.to_string()).collect(),
+            ..Default::default()
+        };
+        // In memory wins: a category opened after the last save stays open
+        // after an unlock.
+        let view = build_view(tabs(), Some(folded(&[])), Some(folded(&["Email"])));
+        assert!(view.vault_collapsed.is_empty());
+        let view = build_view(tabs(), None, Some(folded(&["Email", "Cloud"])));
+        assert_eq!(view.vault_collapsed, vec!["Email".to_string(), "Cloud".to_string()]);
+        // No session at all: every category open.
+        assert!(build_view(tabs(), None, None).vault_collapsed.is_empty());
     }
 
     /// A payload as the versions with snapshots wrote it: always the tabs
@@ -1678,7 +1698,7 @@ mod tests {
             Attachment::new("a.bin", (0..=200u8).collect()),
             Attachment::new("e.txt", Vec::new()),
         ];
-        let state = SessionState { active_tab: 2, cursor_line: 7, agent_keys: vec!["ssh-ed25519 AAAAC3 me@host".into()] };
+        let state = SessionState { active_tab: 2, cursor_line: 7, agent_keys: vec!["ssh-ed25519 AAAAC3 me@host".into()], ..Default::default() };
         (tabs, prompts, secrets, atts, state)
     }
 

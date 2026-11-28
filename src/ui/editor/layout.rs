@@ -130,8 +130,13 @@ impl EditorForm {
                 let list_h = (vault_h as i32) - tree_y as i32 - 22 - 22 - 4 - 24 - 8 - 26 - 8;
                 let list_h = if list_h < 50 { 50 } else { list_h as u32 };
                 let inner_w = crate::ui::side_panel::inner_width(vault_w);
+                // The fold button shares the search row, on its right.
+                let fold_w = crate::ui::vault_panel::FOLD_BUTTON_WIDTH;
+                let search_w = inner_w.saturating_sub(fold_w + 4);
                 self.vault_search.set_position(8, 8);
-                self.vault_search.set_size(inner_w, 24);
+                self.vault_search.set_size(search_w, 24);
+                self.vault_btn_fold.set_position(8 + (inner_w - fold_w.min(inner_w)) as i32, 8);
+                self.vault_btn_fold.set_size(fold_w, 24);
                 self.vault_tree.set_position(8, tree_y as i32);
                 self.vault_tree.set_size(inner_w, list_h);
                 self.vault_info.set_position(8, (tree_y + list_h + 4) as i32);

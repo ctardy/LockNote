@@ -487,7 +487,10 @@ impl EditorForm {
             active_tab,
             cursor_line,
             agent_keys: self.ssh_agent_keys.borrow().clone(),
-            ..Default::default()
+            vault_collapsed: crate::ui::vault_panel::collapsed_to_save(
+                &self.vault_categories(),
+                &self.vault_collapsed.borrow(),
+            ),
         })
     }
 
@@ -509,7 +512,6 @@ impl EditorForm {
         let has_session = in_memory.is_some() || parsed.session.is_some();
         *self.attachments.borrow_mut() = parsed.attachments;
         self.vault_panel.set_secrets(parsed.secrets);
-        self.refresh_vault_tree(None);
         self.prompts_panel.set_prompts(parsed.prompts);
         self.refresh_prompts_list(None);
 
@@ -531,6 +533,9 @@ impl EditorForm {
         {
             *self.ssh_agent_keys.borrow_mut() = view.agent_keys;
         }
+        // The tree is built once the session gave its folded categories.
+        *self.vault_collapsed.borrow_mut() = view.vault_collapsed;
+        self.refresh_vault_tree(None);
 
         (content, has_session.then_some(view.cursor_line))
     }

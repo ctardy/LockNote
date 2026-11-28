@@ -791,7 +791,8 @@ or **Ctrl+B**. The panel is open when LockNote starts.
 
 **The panel.**
 
-- A search field ("Search a name") at the top.
+- A search field ("Search a name") at the top, and on its right the
+  **Collapse all** / **Expand all** button.
 - A tree: every category, sorted by name, with its secrets under it. Only the
   name of a secret is shown, never its value.
 - Buttons: **Add**, **Edit**, **Del**, **Copy**, **Reveal**. Edit, Del, Copy and
@@ -840,6 +841,17 @@ dates and previous values when it saves.
 **Search.** Type in the search field: the tree shows only the secrets whose
 name contains the text, ignoring case and accents. The search never looks at
 values.
+
+**Fold the categories.** Click the mark left of a category (or double-click
+it) to fold or open it. **Collapse all** folds every category that holds a
+secret; once they are all folded the button reads **Expand all** and opens
+them all. The folded categories stay folded when the vault changes (add,
+edit, delete, move) and through a lock. They are saved with the note, at the
+next save or when LockNote closes, and are folded again at the next start.
+During a search every category shown is open, and the button is greyed. A
+secret selected from elsewhere (command palette, Search in All Tabs, a secret
+just added or edited) opens its category. A renamed category keeps its state.
+The folded categories are not part of a backup export.
 
 **Categories.** Right click in the tree:
 

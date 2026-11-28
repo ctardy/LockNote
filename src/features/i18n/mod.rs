@@ -765,6 +765,8 @@ fn build_en() -> Dict {
     m.insert("vault.tree.err.unknown_category", "the category \u{201C}{name}\u{201D} is not in the category list");
     m.insert("vault.tree.err.selection", "the selected item could not be read");
     m.insert("vault.search", "Search a name");
+    m.insert("vault.btn.fold_all", "Collapse all");
+    m.insert("vault.btn.unfold_all", "Expand all");
     m.insert("vault.category.none", "Choose a category");
     m.insert("vault.cat.menu.new", "New category\u{2026}");
     m.insert("vault.cat.menu.rename", "Rename\u{2026}");
@@ -1651,6 +1653,8 @@ fn build_fr() -> Dict {
     m.insert("vault.tree.err.unknown_category", "la cat\u{00e9}gorie \u{00AB} {name} \u{00BB} n'est pas dans la liste des cat\u{00e9}gories");
     m.insert("vault.tree.err.selection", "l'\u{00e9}l\u{00e9}ment s\u{00e9}lectionn\u{00e9} n'a pas pu \u{00ea}tre lu");
     m.insert("vault.search", "Rechercher un nom");
+    m.insert("vault.btn.fold_all", "Tout plier");
+    m.insert("vault.btn.unfold_all", "Tout déplier");
     m.insert("vault.category.none", "Choisissez une cat\u{00e9}gorie");
     m.insert("vault.cat.menu.new", "Nouvelle cat\u{00e9}gorie\u{2026}");
     m.insert("vault.cat.menu.rename", "Renommer\u{2026}");
@@ -2530,6 +2534,8 @@ fn build_es() -> Dict {
     m.insert("vault.tree.err.unknown_category", "la categor\u{00ed}a \u{00AB}{name}\u{00BB} no est\u{00e1} en la lista de categor\u{00ed}as");
     m.insert("vault.tree.err.selection", "no se pudo leer el elemento seleccionado");
     m.insert("vault.search", "Buscar un nombre");
+    m.insert("vault.btn.fold_all", "Plegar todo");
+    m.insert("vault.btn.unfold_all", "Desplegar todo");
     m.insert("vault.category.none", "Elija una categor\u{00ed}a");
     m.insert("vault.cat.menu.new", "Nueva categor\u{00ed}a\u{2026}");
     m.insert("vault.cat.menu.rename", "Renombrar\u{2026}");
@@ -3410,6 +3416,8 @@ fn build_de() -> Dict {
     m.insert("vault.tree.err.unknown_category", "die Kategorie \u{201E}{name}\u{201C} steht nicht in der Kategorienliste");
     m.insert("vault.tree.err.selection", "das ausgew\u{00e4}hlte Element konnte nicht gelesen werden");
     m.insert("vault.search", "Namen suchen");
+    m.insert("vault.btn.fold_all", "Alle zuklappen");
+    m.insert("vault.btn.unfold_all", "Alle aufklappen");
     m.insert("vault.category.none", "Kategorie w\u{00e4}hlen");
     m.insert("vault.cat.menu.new", "Neue Kategorie\u{2026}");
     m.insert("vault.cat.menu.rename", "Umbenennen\u{2026}");

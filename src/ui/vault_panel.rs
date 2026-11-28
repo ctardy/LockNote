@@ -11,6 +11,10 @@ use crate::features::vault::SecretEntry;
 /// Default width of the vault panel in pixels (resizable: `ui::side_panel`).
 pub const VAULT_PANEL_WIDTH: u32 = 300;
 
+/// Width of the "Collapse all" / "Expand all" button beside the search field
+/// (holds the longest label of the four languages).
+pub const FOLD_BUTTON_WIDTH: u32 = 96;
+
 /// VaultPanel holds the list of secrets and panel visibility state.
 pub struct VaultPanel {
     /// All secrets in the vault.
@@ -373,6 +377,56 @@ where
     Ok(kept)
 }
 
+// Fold state of the categories: the names of the folded ones (`collapsed`),
+// kept by the editor and saved in the session block
+// (`session_state::SessionState::vault_collapsed`). A category not listed
+// is open.
+
+/// Whether the node of category `name` is shown open: always during a
+/// search (a match is never hidden), otherwise unless it is folded.
+pub fn node_expanded(name: &str, collapsed: &[String], searching: bool) -> bool {
+    searching || !collapsed.iter().any(|c| c == name)
+}
+
+/// Whether at least one category is open: "Collapse all" is what the
+/// button offers then, "Expand all" otherwise.
+pub fn any_expanded(categories: &[String], collapsed: &[String]) -> bool {
+    categories.iter().any(|c| node_expanded(c, collapsed, false))
+}
+
+/// The folded list after a click on the fold button: every category folded
+/// while one is open, otherwise every category open.
+pub fn toggle_all(categories: &[String], collapsed: &[String]) -> Vec<String> {
+    if any_expanded(categories, collapsed) {
+        categories.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Record that the user folded (`true`) or opened category `name`.
+pub fn set_collapsed(collapsed: &mut Vec<String>, name: &str, folded: bool) {
+    let present = collapsed.iter().any(|c| c == name);
+    if folded && !present {
+        collapsed.push(name.to_string());
+    } else if !folded {
+        collapsed.retain(|c| c != name);
+    }
+}
+
+/// What the session block saves: the folded categories that still exist,
+/// in list order (a deleted category leaves no line behind).
+pub fn collapsed_to_save(categories: &[String], collapsed: &[String]) -> Vec<String> {
+    categories.iter().filter(|c| collapsed.contains(c)).cloned().collect()
+}
+
+/// A renamed category keeps its fold state.
+pub fn rename_collapsed(collapsed: &mut [String], old: &str, new: &str) {
+    for c in collapsed.iter_mut().filter(|c| *c == old) {
+        *c = new.to_string();
+    }
+}
+
 /// Whether the search `query` hides a secret named `name` (`filter_groups`):
 /// a secret just added or edited must stay in view, so the search is cleared.
 pub fn search_hides<F>(name: &str, query: &str, contains: &F) -> Result<bool, VaultTreeError>
@@ -672,6 +726,66 @@ mod tests {
 
     fn groups(s: &[SecretEntry]) -> Vec<TreeGroup> {
         tree_groups(s, &defaults(), compare_names_user_locale).unwrap()
+    }
+
+    // ── Fold state ──
+
+    fn v(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn a_folded_category_stays_folded_unless_a_search_shows_its_matches() {
+        let folded = v(&["Email"]);
+        assert!(!node_expanded("Email", &folded, false));
+        assert!(node_expanded("Cloud", &folded, false));
+        // During a search every category left is open: a match is never hidden.
+        assert!(node_expanded("Email", &folded, true));
+        // Exact name: another case is another category.
+        assert!(node_expanded("email", &folded, false));
+    }
+
+    #[test]
+    fn fold_all_folds_everything_while_one_category_is_open_then_opens_all() {
+        let cats = v(&["General", "Email", "Cloud"]);
+        assert!(any_expanded(&cats, &v(&["Email"])));
+        let all = toggle_all(&cats, &v(&["Email"]));
+        assert_eq!(all, cats, "every category folded, in list order");
+        assert!(!any_expanded(&cats, &all));
+        assert_eq!(toggle_all(&cats, &all), Vec::<String>::new(), "then every category open");
+        // Nothing folded yet: the first click folds.
+        assert_eq!(toggle_all(&cats, &[]), cats);
+        // No category at all: nothing to fold, nothing open.
+        assert!(!any_expanded(&[], &[]));
+        assert!(toggle_all(&[], &v(&["Gone"])).is_empty());
+    }
+
+    #[test]
+    fn a_user_fold_or_unfold_is_recorded_once() {
+        let mut folded = Vec::new();
+        set_collapsed(&mut folded, "Email", true);
+        set_collapsed(&mut folded, "Email", true);
+        assert_eq!(folded, v(&["Email"]));
+        set_collapsed(&mut folded, "Cloud", false);
+        assert_eq!(folded, v(&["Email"]));
+        set_collapsed(&mut folded, "Email", false);
+        assert!(folded.is_empty());
+    }
+
+    #[test]
+    fn only_existing_categories_are_saved_folded_in_list_order() {
+        let cats = v(&["General", "Email", "Cloud"]);
+        assert_eq!(collapsed_to_save(&cats, &v(&["Cloud", "Deleted", "General"])), v(&["General", "Cloud"]));
+        assert!(collapsed_to_save(&cats, &[]).is_empty());
+    }
+
+    #[test]
+    fn a_renamed_category_keeps_its_fold_state() {
+        let mut folded = v(&["Email", "Cloud"]);
+        rename_collapsed(&mut folded, "Email", "Mail");
+        assert_eq!(folded, v(&["Mail", "Cloud"]));
+        rename_collapsed(&mut folded, "Open", "Still open");
+        assert_eq!(folded, v(&["Mail", "Cloud"]));
     }
 
     // ── Search field ──

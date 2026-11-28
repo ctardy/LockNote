@@ -129,10 +129,12 @@ impl EditorForm {
     }
 
     /// Rebuild the vault tree from the panel state (issue 048). Categories
-    /// are always listed (even empty) and expanded; leaves carry the storage
-    /// index in their lParam and show the name only. `select` re-selects a
-    /// secret by storage index — never through an HTREEITEM kept from a
-    /// previous build (F28). Any revealed value is hidden first.
+    /// are always listed (even empty), open unless folded
+    /// (`vault_collapsed`; all open during a search); leaves carry the
+    /// storage index in their lParam and show the name only. `select`
+    /// re-selects a secret by storage index — never through an HTREEITEM
+    /// kept from a previous build (F28) — and opens its category. Any
+    /// revealed value is hidden first.
     pub(super) fn refresh_vault_tree(&self, select: Option<usize>) {
         use crate::ui::vault_panel as vp;
         use windows::Win32::Foundation::{LPARAM, WPARAM};
@@ -145,12 +147,21 @@ impl EditorForm {
         let secrets = self.vault_panel.get_secrets();
         let categories = self.vault_categories();
         // A filter only: the display text (a half emoji is U+FFFD).
-        let groups = match crate::ui::field_text::read_display(self.vault_search.handle) {
+        let query = crate::ui::field_text::read_display(self.vault_search.handle);
+        let searching = query.as_ref().is_ok_and(|q| !q.trim().is_empty());
+        let groups = match query {
             Ok(query) => vp::tree_groups(&secrets, &categories, vp::compare_names_user_locale)
                 .and_then(|g| vp::filter_groups(g, &secrets, &query, &vp::contains_name_user_locale))
                 .map_err(|e| format!("{:?}", e)),
             Err(e) => Err(format!("search field unreadable {:?}", e)),
         };
+        // The secret to select is never left inside a folded category.
+        if let Some(entry) = select.and_then(|i| secrets.get(i)) {
+            if !searching {
+                vp::set_collapsed(&mut self.vault_collapsed.borrow_mut(), &entry.category, false);
+            }
+        }
+        let collapsed = self.vault_collapsed.borrow().clone();
 
         let Some(hwnd) = (match self.vault_tree.handle {
             nwg::ControlHandle::Hwnd(h) => Some(windows::Win32::Foundation::HWND(h as *mut _)),
@@ -184,7 +195,12 @@ impl EditorForm {
                             to_select = Some(leaf.handle as isize);
                         }
                     }
-                    self.vault_tree.set_expand_state(&node, nwg::ExpandState::Expand);
+                    let state = if vp::node_expanded(&group.name, &collapsed, searching) {
+                        nwg::ExpandState::Expand
+                    } else {
+                        nwg::ExpandState::Collapse
+                    };
+                    self.vault_tree.set_expand_state(&node, state);
                 }
                 if let Some(item) = to_select {
                     unsafe {
@@ -207,6 +223,97 @@ impl EditorForm {
         self.vault_tree.invalidate();
         self.suppress_tree_events.set(false);
         self.update_vault_buttons();
+        self.update_vault_fold_button(searching);
+    }
+
+    /// Categories the fold button acts on: those holding a secret (an empty
+    /// one shows no fold mark).
+    fn vault_foldable_categories(&self) -> Vec<String> {
+        let secrets = self.vault_panel.get_secrets();
+        self.vault_categories().into_iter().filter(|c| secrets.iter().any(|s| &s.category == c)).collect()
+    }
+
+    /// The fold button says what a click does; it rests during a search
+    /// (every category left is open there) or with nothing to fold.
+    pub(super) fn update_vault_fold_button(&self, searching: bool) {
+        let foldable = self.vault_foldable_categories();
+        let key = if crate::ui::vault_panel::any_expanded(&foldable, &self.vault_collapsed.borrow()) {
+            "vault.btn.fold_all"
+        } else {
+            "vault.btn.unfold_all"
+        };
+        self.vault_btn_fold.set_text(&t(key));
+        self.vault_btn_fold.set_enabled(!searching && !foldable.is_empty());
+    }
+
+    /// "Collapse all" / "Expand all": every category holding a secret folded
+    /// while one is open, otherwise all opened. Applied to the nodes in
+    /// place (no rebuild: the selection stays where Windows puts it).
+    pub(super) fn on_vault_fold_all(&self) {
+        use crate::ui::vault_panel::TreeSel;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::Controls::{TVE_COLLAPSE, TVE_EXPAND, TVGN_NEXT, TVGN_ROOT, TVM_EXPAND, TVM_GETNEXTITEM};
+        use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+        let foldable = self.vault_foldable_categories();
+        let collapsed = crate::ui::vault_panel::toggle_all(&foldable, &self.vault_collapsed.borrow());
+        eprintln!("INFO vault: fold all folded={} of={}", collapsed.len(), foldable.len());
+        *self.vault_collapsed.borrow_mut() = collapsed.clone();
+
+        let nwg::ControlHandle::Hwnd(h) = self.vault_tree.handle else {
+            eprintln!("vault: tree has no HWND");
+            return;
+        };
+        let hwnd = windows::Win32::Foundation::HWND(h as *mut _);
+        let categories = self.vault_categories();
+        // Folding a category that holds the selection moves it to the
+        // category node: TVN_SELCHANGED must not copy anything then.
+        self.suppress_tree_events.set(true);
+        let mut item = unsafe { SendMessageW(hwnd, TVM_GETNEXTITEM, Some(WPARAM(TVGN_ROOT as usize)), Some(LPARAM(0))) }.0;
+        while item != 0 {
+            match self.vault_tree_item(item) {
+                Ok(TreeSel::Category(k)) => {
+                    if let Some(name) = categories.get(k) {
+                        let open = crate::ui::vault_panel::node_expanded(name, &collapsed, false);
+                        let code = if open { TVE_EXPAND } else { TVE_COLLAPSE };
+                        unsafe { SendMessageW(hwnd, TVM_EXPAND, Some(WPARAM(code.0 as usize)), Some(LPARAM(item))) };
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("vault: fold all, node unreadable err={:?}", e),
+            }
+            item = unsafe { SendMessageW(hwnd, TVM_GETNEXTITEM, Some(WPARAM(TVGN_NEXT as usize)), Some(LPARAM(item))) }.0;
+        }
+        self.suppress_tree_events.set(false);
+        self.update_vault_buttons();
+        self.update_vault_fold_button(false);
+    }
+
+    /// The user folded (`folded`) or opened a category node in the tree.
+    /// Not recorded during a search: the tree shows every category left
+    /// open there, whatever the saved state.
+    pub(super) fn on_vault_node_toggled(&self, item: isize, folded: bool) {
+        use crate::ui::vault_panel::TreeSel;
+        let searching = match crate::ui::field_text::read_display(self.vault_search.handle) {
+            Ok(q) => !q.trim().is_empty(),
+            Err(e) => {
+                eprintln!("vault: search field unreadable, fold not recorded err={:?}", e);
+                return;
+            }
+        };
+        if searching {
+            return;
+        }
+        match self.vault_tree_item(item) {
+            Ok(TreeSel::Category(k)) => {
+                if let Some(name) = self.vault_categories().get(k) {
+                    crate::ui::vault_panel::set_collapsed(&mut self.vault_collapsed.borrow_mut(), name, folded);
+                    self.update_vault_fold_button(false);
+                }
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("vault: folded node unreadable err={:?}", e),
+        }
     }
 
     /// Rebuild the tree and select the secret `index` just added or edited.
@@ -544,8 +651,9 @@ impl EditorForm {
         let mut list = self.vault_categories();
         let mut secrets = self.vault_panel.get_secrets();
         match crate::features::vault::categories::rename(&mut list, &mut secrets, old, &new, &crate::ui::vault_panel::same_category_name) {
-            Ok(_) => {
+            Ok(renamed) => {
                 self.vault_panel.set_secrets(secrets);
+                crate::ui::vault_panel::rename_collapsed(&mut self.vault_collapsed.borrow_mut(), old, &renamed);
                 self.apply_vault_categories(list);
             }
             Err(e) => self.show_vault_category_error(&e),
@@ -755,5 +863,67 @@ impl super::previous_flow::PreviousSteps for FormPreviousSteps<'_> {
         eprintln!("INFO vault: previous value action dropped, secret changed meanwhile count={}", self.form.vault_panel.count());
         self.form.refresh_vault_tree(None);
         self.form.inform("LockNote", &t("vault.edit.gone"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    fn source(file: &str) -> String {
+        crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor").join(file))
+    }
+
+    fn body<'a>(src: &'a str, head: &str) -> &'a str {
+        let start = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        let end = src[start..].find("\n    }\n").unwrap_or_else(|| panic!("end of {head}"));
+        &src[start..start + end]
+    }
+
+    fn before(text: &str, first: &str, then: &str) -> bool {
+        let a = text.find(first).unwrap_or_else(|| panic!("{first}"));
+        let b = text.find(then).unwrap_or_else(|| panic!("{then}"));
+        a < b
+    }
+
+    /// A load (startup and both unlock paths) takes the folded categories of
+    /// the session it restores before building the tree, and a save writes
+    /// the folded categories that still exist.
+    #[test]
+    fn the_fold_state_goes_through_the_session_block() {
+        let ops = source("edit_ops.rs");
+        let load = body(&ops, "pub(super) fn load_payload(");
+        assert_eq!(load.matches("self.refresh_vault_tree(None);").count(), 1, "{load}");
+        assert!(before(load, "build_view(", "*self.vault_collapsed.borrow_mut() = view.vault_collapsed;"), "{load}");
+        assert!(before(load, "*self.vault_collapsed.borrow_mut() = view.vault_collapsed;", "self.refresh_vault_tree(None);"), "{load}");
+        let capture = body(&ops, "pub(super) fn capture_session_state(");
+        assert!(capture.contains("vault_collapsed: crate::ui::vault_panel::collapsed_to_save("), "{capture}");
+    }
+
+    /// The rebuild opens or folds each category from the remembered state
+    /// (never every category open again), and opens the category of the
+    /// secret it selects.
+    #[test]
+    fn the_rebuild_keeps_the_fold_state() {
+        let ops = source("vault_ops.rs");
+        let refresh = body(&ops, "pub(super) fn refresh_vault_tree(");
+        assert!(!refresh.contains("set_expand_state(&node, nwg::ExpandState::Expand)"), "{refresh}");
+        assert!(refresh.contains("vp::node_expanded(&group.name, &collapsed, searching)"), "{refresh}");
+        assert!(before(refresh, "vp::set_collapsed(&mut self.vault_collapsed.borrow_mut(), &entry.category, false);", "self.vault_tree.clear();"), "{refresh}");
+        assert!(refresh.contains("self.update_vault_fold_button(searching);"), "{refresh}");
+        // A renamed category keeps its state.
+        let rename = body(&ops, "pub(super) fn on_vault_category_rename(");
+        assert!(before(rename, "rename_collapsed(", "self.apply_vault_categories(list);"), "{rename}");
+    }
+
+    /// A fold or an opening by the user is recorded, never the ones the
+    /// rebuild or the fold button make themselves (events suppressed).
+    #[test]
+    fn only_the_user_folds_are_recorded() {
+        let events = source("events.rs");
+        assert!(events.contains("nm.hdr.code == TVN_ITEMEXPANDEDW && !fd.suppress_tree_events.get()"));
+        assert!(events.contains("handle == f3.vault_btn_fold.handle {\n                                f3.on_vault_fold_all();"));
+        let ops = source("vault_ops.rs");
+        let fold = body(&ops, "pub(super) fn on_vault_fold_all(");
+        assert!(before(fold, "self.suppress_tree_events.set(true);", "SendMessageW(hwnd, TVM_EXPAND"), "{fold}");
+        assert!(before(fold, "SendMessageW(hwnd, TVM_EXPAND", "self.suppress_tree_events.set(false);"), "{fold}");
     }
 }

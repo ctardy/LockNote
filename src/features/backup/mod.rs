@@ -747,6 +747,7 @@ mod tests {
             active_tab: 1,
             cursor_line: 9,
             agent_keys: vec!["ssh-ed25519 AAAA machine-key".into()],
+            vault_collapsed: vec!["Email".into()],
         };
         text = crate::features::session_state::combine(&text, &session);
         let mut plain = b.settings.serialize(&text);

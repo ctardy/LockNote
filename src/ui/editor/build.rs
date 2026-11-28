@@ -1046,6 +1046,16 @@ impl EditorForm {
             .build(&mut vault_search)
             .expect("Failed to build vault search field");
 
+        // Its text says what a click does (`refresh_vault_tree` sets it).
+        let mut vault_btn_fold = nwg::Button::default();
+        nwg::Button::builder()
+            .text(&t("vault.btn.fold_all"))
+            .parent(&vault_frame)
+            .position((8 + 280 - crate::ui::vault_panel::FOLD_BUTTON_WIDTH as i32, 8))
+            .size((crate::ui::vault_panel::FOLD_BUTTON_WIDTH as i32, 24))
+            .build(&mut vault_btn_fold)
+            .expect("Failed to build vault fold button");
+
         let mut vault_tree = nwg::TreeView::default();
         nwg::TreeView::builder()
             .parent(&vault_frame)
@@ -1638,6 +1648,8 @@ impl EditorForm {
             vault_info,
             suppress_tree_events: Cell::new(false),
             vault_drag: Cell::new(None),
+            vault_collapsed: RefCell::new(Vec::new()),
+            vault_btn_fold,
             vault_btn_add,
             vault_btn_edit,
             vault_btn_delete,

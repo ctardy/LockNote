@@ -7,6 +7,14 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 ## [Unreleased]
 
 ### Added
+- **Fold the vault categories**: a **Collapse all** / **Expand all** button
+  beside the vault search field folds every category that holds a secret, or
+  opens them all. The categories folded by hand or with the button stay
+  folded when the tree is rebuilt (a secret added, edited, deleted or moved,
+  a lock) and are saved in the note's session block (one
+  `vault_collapsed=<category>` line each), so they are folded again at the
+  next start. A search shows every matching category open; a secret selected
+  from elsewhere opens its category. Older versions ignore those lines.
 - **Help in Sync with OpenBao**: a **Help** button in the window opens the
   user guide's section on the sync in the browser (French guide in French,
   English guide otherwise), at the version of the running LockNote. The

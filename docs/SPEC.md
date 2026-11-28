@@ -289,7 +289,7 @@ Steps 1 to 4b are `features::payload::compose(tabs, prompts, secrets, attachment
 2b. `prompts::combine(tabData, prompts)` → tabs + `[LOCKNOTE_PROMPTS]` block (issue 058; omitted when there is no prompt, so a note without prompts is written as before)
 3. `vault::combine(tabData, secrets)` → tabs + vault block
 4. `attachments::combine(data, attachments)` → + attachments block
-4b. `session_state::combine(data, state)` → + `[LOCKNOTE_STATE]` block (active tab + caret line + one `agent_key=` line per SSH key loaded into ssh-agent; omitted when all are empty/0)
+4b. `session_state::combine(data, state)` → + `[LOCKNOTE_STATE]` block (active tab + caret line + one `agent_key=` line per SSH key loaded into ssh-agent + one `vault_collapsed=<category>` line per vault category folded in the tree, existing categories only, in list order; omitted when all are empty/0. LockNote 2.3.0 and older ignore the `vault_collapsed=` lines and drop them when they save; a category not listed is open)
 5. `Settings.PrependTo(combined)` → settings header + all blocks
 6. `Compression.Compress(payload)` → `"LNGZ:"` + Base64(GZip(payload))
 7. `Crypto.Encrypt(compressed, password)` → `[salt][iv][hmac][ciphertext]`

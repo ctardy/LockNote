@@ -880,6 +880,8 @@ impl EditorForm {
                                 f3.on_vault_copy();
                             } else if handle == f3.vault_btn_reveal.handle {
                                 f3.on_vault_reveal();
+                            } else if handle == f3.vault_btn_fold.handle {
+                                f3.on_vault_fold_all();
                             }
                         }
                         // Selecting a secret updates the buttons and copies
@@ -910,14 +912,20 @@ impl EditorForm {
 
             // Drag a secret onto another category (issue 053). Start on
             // TVN_BEGINDRAGW (sent to the frame), then track the mouse on the
-            // tree while it holds the capture.
+            // tree while it holds the capture. TVN_ITEMEXPANDEDW (same frame)
+            // is a category the user folded or opened.
             let fd = form.clone();
             let drag_start = nwg::bind_raw_event_handler(&form.vault_frame.handle, 0x40010, move |_h, msg, _w, l| {
                 if msg == 0x004E {
-                    use windows::Win32::UI::Controls::{NMTREEVIEWW, TVN_BEGINDRAGW};
+                    use windows::Win32::UI::Controls::{NMTREEVIEWW, TVE_COLLAPSE, TVE_EXPAND, TVN_BEGINDRAGW, TVN_ITEMEXPANDEDW};
                     let nm = unsafe { &*(l as *const NMTREEVIEWW) };
                     if nm.hdr.code == TVN_BEGINDRAGW {
                         fd.on_vault_drag_start(nm.itemNew.hItem.0);
+                    } else if nm.hdr.code == TVN_ITEMEXPANDEDW && !fd.suppress_tree_events.get() {
+                        let action = nm.action.0 & (TVE_COLLAPSE.0 | TVE_EXPAND.0);
+                        if action == TVE_COLLAPSE.0 || action == TVE_EXPAND.0 {
+                            fd.on_vault_node_toggled(nm.itemNew.hItem.0, action == TVE_COLLAPSE.0);
+                        }
                     }
                 }
                 None

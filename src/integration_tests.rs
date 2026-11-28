@@ -222,7 +222,7 @@ fn issue42_full_exe_payload_with_every_block_round_trips() {
         SecretEntry::in_category("c", "v", "Custom"),
     ];
     let atts = vec![Attachment::new("a.bin", (0..=255u8).cycle().take(1000).collect())];
-    let state = SessionState { active_tab: 1, cursor_line: 3, agent_keys: vec!["ssh-ed25519 AAAA k".into()] };
+    let state = SessionState { active_tab: 1, cursor_line: 3, agent_keys: vec!["ssh-ed25519 AAAA k".into()], ..Default::default() };
 
     let note = crate::features::payload::compose(&tabs, &prompts, &secrets, &atts, &state);
     let combined = settings.serialize(&note);

@@ -243,6 +243,11 @@ pub struct EditorForm {
     suppress_tree_events: Cell<bool>,
     /// Storage index of the secret being dragged in the tree (issue 053).
     vault_drag: Cell<Option<usize>>,
+    /// Categories folded in the tree, by name (`vault_panel::node_expanded`):
+    /// kept across rebuilds, saved in the session block.
+    vault_collapsed: RefCell<Vec<String>>,
+    /// "Collapse all" / "Expand all", right of the search field.
+    vault_btn_fold: nwg::Button,
     vault_btn_add: nwg::Button,
     vault_btn_edit: nwg::Button,
     vault_btn_delete: nwg::Button,

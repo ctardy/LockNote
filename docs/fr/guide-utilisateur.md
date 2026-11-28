@@ -881,7 +881,8 @@ de coffre... ou **Ctrl+B**. Le panneau est ouvert au démarrage de LockNote.
 
 **Le panneau.**
 
-- Un champ de recherche (« Rechercher un nom ») en haut.
+- Un champ de recherche (« Rechercher un nom ») en haut, et à sa droite le
+  bouton **Tout plier** / **Tout déplier**.
 - Une arborescence : chaque catégorie, triée par nom, avec ses secrets
   dessous. Seul le nom d'un secret est affiché, jamais sa valeur.
 - Des boutons : **Ajout.**, **Modif.**, **Suppr.**, **Copier**, **Voir**.
@@ -937,6 +938,19 @@ enregistre.
 **Recherche.** Tapez dans le champ de recherche : l'arborescence ne montre plus
 que les secrets dont le nom contient le texte, sans tenir compte de la casse ni
 des accents. La recherche ne porte jamais sur les valeurs.
+
+**Plier les catégories.** Cliquez sur la marque à gauche d'une catégorie (ou
+double-cliquez dessus) pour la plier ou la déplier. **Tout plier** plie toutes
+les catégories qui contiennent un secret ; une fois toutes pliées, le bouton
+devient **Tout déplier** et les rouvre toutes. Les catégories pliées le restent
+quand le coffre change (ajout, modification, suppression, déplacement) et à
+travers un verrouillage. Elles sont enregistrées avec la note, au prochain
+enregistrement ou à la fermeture de LockNote, et sont de nouveau pliées au
+démarrage suivant. Pendant une recherche, toutes les catégories affichées sont
+ouvertes et le bouton est grisé. Un secret sélectionné depuis ailleurs (palette
+de commandes, Rechercher dans tous les onglets, secret qui vient d'être ajouté
+ou modifié) ouvre sa catégorie. Une catégorie renommée garde son état. Les
+catégories pliées ne font pas partie d'une sauvegarde exportée.
 
 **Catégories.** Clic droit dans l'arborescence :
 

@@ -7,6 +7,7 @@
 //   active=2
 //   line=42
 //   agent_key=ssh-ed25519 AAAA...     (one per SSH key in ssh-agent, issue 054)
+//   vault_collapsed=Email             (one per folded vault category)
 //   [/LOCKNOTE_STATE]
 //
 // Parsed before anything else; a missing block means "no prior session".
@@ -20,6 +21,11 @@ pub struct SessionState {
     /// Public lines of the SSH keys this file loaded into ssh-agent and has
     /// not removed yet (issue 054). One `agent_key=` line each.
     pub agent_keys: Vec<String>,
+    /// Vault categories folded in the tree, by name, in list order. A
+    /// category not listed is open (every category in an older file). One
+    /// `vault_collapsed=` line each; a category name holds no line break
+    /// (`vault::categories::FORBIDDEN_CHARS`).
+    pub vault_collapsed: Vec<String>,
 }
 
 use crate::crypto::wiping::WipingString;
@@ -27,6 +33,8 @@ use crate::features::markers::{find_marker_line, rfind_loose_marker_line, rfind_
 
 /// One line per SSH key loaded into ssh-agent and not removed yet (issue 054).
 const AGENT_KEY: &str = "agent_key=";
+/// One line per folded vault category.
+const VAULT_COLLAPSED: &str = "vault_collapsed=";
 
 /// Serialize the session state. Returns an empty string when the state is
 /// fully default — no point writing `active=0\nline=0` for a fresh file.
@@ -40,7 +48,7 @@ pub fn serialize(state: &SessionState) -> String {
 
 /// True when the state is written at all (not fully default).
 pub fn is_written(state: &SessionState) -> bool {
-    !(state.active_tab == 0 && state.cursor_line == 0 && state.agent_keys.is_empty())
+    !(state.active_tab == 0 && state.cursor_line == 0 && state.agent_keys.is_empty() && state.vault_collapsed.is_empty())
 }
 
 /// The session block, appended to `out` (nothing for a default state).
@@ -59,6 +67,11 @@ pub fn write_block(out: &mut WipingString, state: &SessionState) {
     for key in &state.agent_keys {
         out.push_str(AGENT_KEY);
         out.push_str(key);
+        out.push('\n');
+    }
+    for name in &state.vault_collapsed {
+        out.push_str(VAULT_COLLAPSED);
+        out.push_str(name);
         out.push('\n');
     }
     out.push_str(STATE_FOOTER);
@@ -127,6 +140,11 @@ pub fn parse(input: &str) -> (Option<SessionState>, String) {
             let key = rest.trim();
             if !key.is_empty() {
                 state.agent_keys.push(key.to_string());
+            }
+        } else if let Some(rest) = line.strip_prefix(VAULT_COLLAPSED) {
+            let name = rest.trim();
+            if !name.is_empty() {
+                state.vault_collapsed.push(name.to_string());
             }
         }
     }
@@ -255,6 +273,7 @@ mod tests {
             active_tab: 1,
             cursor_line: 2,
             agent_keys: vec![KEY_A.to_string(), KEY_B.to_string()],
+            ..Default::default()
         };
         let (parsed, remaining) = parse(&combine("note data", &s));
         assert_eq!(parsed, Some(s));
@@ -277,6 +296,39 @@ mod tests {
         let input = "x\n[LOCKNOTE_STATE]\nactive=1\nline=4\n[/LOCKNOTE_STATE]";
         let (parsed, _) = parse(input);
         assert_eq!(parsed.unwrap().agent_keys, Vec::<String>::new());
+    }
+
+    #[test]
+    fn collapsed_categories_roundtrip() {
+        let s = SessionState {
+            active_tab: 1,
+            vault_collapsed: vec!["Email".to_string(), "Cloud perso".to_string()],
+            ..Default::default()
+        };
+        let block = serialize(&s);
+        assert!(block.contains("\nvault_collapsed=Email\nvault_collapsed=Cloud perso\n"), "{block}");
+        let (parsed, remaining) = parse(&combine("note data", &s));
+        assert_eq!(parsed, Some(s));
+        assert_eq!(remaining, "note data");
+    }
+
+    #[test]
+    fn collapsed_categories_alone_are_serialized() {
+        // Tab 0, line 0, every other category open: the block must be
+        // written, otherwise the folded category opens again on reload.
+        let s = SessionState { vault_collapsed: vec!["General".to_string()], ..Default::default() };
+        assert!(is_written(&s));
+        assert_eq!(serialize(&s), "[LOCKNOTE_STATE]\nactive=0\nline=0\nvault_collapsed=General\n[/LOCKNOTE_STATE]");
+        let (parsed, _) = parse(&combine("data", &s));
+        assert_eq!(parsed, Some(s));
+    }
+
+    #[test]
+    fn state_without_collapsed_categories_opens_every_category() {
+        // Block written before the fold state existed, and an empty name.
+        let input = "x\n[LOCKNOTE_STATE]\nactive=1\nline=4\nvault_collapsed=\n[/LOCKNOTE_STATE]";
+        let (parsed, _) = parse(input);
+        assert_eq!(parsed.unwrap().vault_collapsed, Vec::<String>::new());
     }
 
     #[test]
