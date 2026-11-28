@@ -126,6 +126,11 @@ pub struct ThemePalette {
     pub button_secondary: Color,
     pub error_text: Color,
     pub match_highlight: Color,
+    /// The system colours this palette was derived from, when it is the
+    /// Windows high contrast palette (`high_contrast_palette`); `None` for
+    /// the Dark and Light palettes. Owner-drawn parts use it to switch to
+    /// the system pairs (highlight text on highlight) in high contrast.
+    pub high_contrast: Option<SystemColors>,
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +166,7 @@ static DARK_PALETTE: ThemePalette = ThemePalette {
     button_secondary:  Color::new(68, 74, 88),
     error_text:        Color::new(248, 92, 92),    // WCAG AA >=4.5:1 on the dark background
     match_highlight:   Color::new(85, 80, 15),
+    high_contrast:     None,
 };
 
 static LIGHT_PALETTE: ThemePalette = ThemePalette {
@@ -194,6 +200,7 @@ static LIGHT_PALETTE: ThemePalette = ThemePalette {
     button_secondary:  Color::new(190, 210, 240),
     error_text:        Color::new(178, 30, 30),
     match_highlight:   Color::new(255, 255, 0),
+    high_contrast:     None,
 };
 
 // ---------------------------------------------------------------------------
@@ -209,7 +216,8 @@ pub enum ThemeMode {
 /// Atomic backing store for the current theme mode (0 = Dark, 1 = Light).
 static CURRENT_MODE: AtomicU8 = AtomicU8::new(0);
 
-/// Set the global theme mode.
+/// Set the global theme mode (the user's Dark / Light choice; while Windows
+/// high contrast is on, `current_mode` follows the system colours instead).
 pub fn set_mode(mode: ThemeMode) {
     let val = match mode {
         ThemeMode::Dark => 0,
@@ -218,12 +226,194 @@ pub fn set_mode(mode: ThemeMode) {
     CURRENT_MODE.store(val, Ordering::SeqCst);
 }
 
-/// Get the current global theme mode.
-pub fn current_mode() -> ThemeMode {
+/// The Dark / Light mode chosen by the user, whatever high contrast says.
+pub fn chosen_mode() -> ThemeMode {
     match CURRENT_MODE.load(Ordering::SeqCst) {
         0 => ThemeMode::Dark,
         _ => ThemeMode::Light,
     }
+}
+
+/// Get the current global theme mode: the user's choice, or under Windows
+/// high contrast the mode of the system window colour (dark title bar,
+/// scrollbars and popup menus on a dark contrast theme).
+pub fn current_mode() -> ThemeMode {
+    effective_mode(chosen_mode(), high_contrast())
+}
+
+// ---------------------------------------------------------------------------
+// Windows high contrast ("contrast themes")
+// ---------------------------------------------------------------------------
+
+/// The Windows system colours (GetSysColor) a high contrast palette is
+/// derived from. Read by `ui::high_contrast`; never saved anywhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SystemColors {
+    /// COLOR_WINDOW: background of windows and of the editor.
+    pub window: Color,
+    /// COLOR_WINDOWTEXT: text on `window`.
+    pub window_text: Color,
+    /// COLOR_HIGHLIGHT: selected item background.
+    pub highlight: Color,
+    /// COLOR_HIGHLIGHTTEXT: text on `highlight`.
+    pub highlight_text: Color,
+    /// COLOR_BTNFACE: face of buttons (the chrome, when window text reads on it).
+    pub button_face: Color,
+    /// COLOR_GRAYTEXT: disabled text.
+    pub gray_text: Color,
+    /// COLOR_HOTLIGHT: hyperlinks and hot-tracked items.
+    pub hot_light: Color,
+}
+
+/// WCAG thresholds the derived palette keeps: text, and UI glyphs / lines.
+const HC_TEXT_MIN: f64 = 4.5;
+const HC_GLYPH_MIN: f64 = 3.0;
+
+/// The palette used under Windows high contrast: only the system colours.
+/// Each colour that is not one of the core pairs (window text on window,
+/// highlight text on highlight) is used only where it keeps its contrast
+/// threshold, otherwise the window text replaces it (a contrast theme the
+/// user customised can pair anything).
+pub fn high_contrast_palette(sys: &SystemColors) -> ThemePalette {
+    let (w, t) = (sys.window, sys.window_text);
+    // Chrome (title bar, menu bar, tab strip, status bar): the button face
+    // when the window text reads on it, else the window colour.
+    let chrome = if t.contrast_ratio(&sys.button_face) >= HC_TEXT_MIN { sys.button_face } else { w };
+    // `c` where it reaches `min` on both the window and the chrome.
+    let on_both = |c: Color, min: f64, fallback: Color| {
+        if c.contrast_ratio(&w) >= min && c.contrast_ratio(&chrome) >= min { c } else { fallback }
+    };
+    let text_muted = on_both(sys.gray_text, HC_TEXT_MIN, t);
+    let accent = on_both(sys.highlight, HC_GLYPH_MIN, t);
+    let accent_hover = on_both(sys.hot_light, HC_GLYPH_MIN, accent);
+    let (status_background, status_text) = selection_pair(sys);
+    // Occurrence highlight: a tint of the highlight under the window text,
+    // the strongest that keeps the text at 4.5:1; none when no tint does.
+    let match_highlight = [40u32, 25, 15]
+        .iter()
+        .map(|p| w.mix(&sys.highlight, *p))
+        .find(|c| t.contrast_ratio(c) >= HC_TEXT_MIN)
+        .unwrap_or(w);
+    ThemePalette {
+        background: w,
+        surface: w,
+        surface_light: w,
+        border: t,
+        chrome,
+        chrome_border: t,
+        // No hover fill: a hover is shown by an outline (toolbar) and the
+        // menu bar is left to Windows in high contrast.
+        chrome_hover: chrome,
+        text_primary: t,
+        text_secondary: t,
+        text_muted,
+        accent,
+        accent_hover,
+        editor_background: w,
+        editor_text: t,
+        gutter_background: w,
+        gutter_text: t,
+        status_background,
+        status_text,
+        menu_background: chrome,
+        menu_text: t,
+        menu_hover: chrome,
+        input_background: w,
+        input_border: t,
+        button_background: chrome,
+        button_text: t,
+        button_secondary: chrome,
+        // Colour is not a reliable signal in high contrast: errors use the
+        // window text (their wording says they are errors).
+        error_text: t,
+        match_highlight,
+        high_contrast: Some(*sys),
+    }
+}
+
+/// Fill and text of a selected / pressed item: the system highlight pair,
+/// with the more legible of white and near-black when the user's theme
+/// pairs them below 4.5:1.
+pub fn selection_pair(sys: &SystemColors) -> (Color, Color) {
+    let bg = sys.highlight;
+    let fg = if sys.highlight_text.contrast_ratio(&bg) >= HC_TEXT_MIN { sys.highlight_text } else { bg.readable_text() };
+    (bg, fg)
+}
+
+/// Dark when the system window colour is dark (white text reads better on
+/// it), else Light: drives what follows the mode (DWM dark title bar,
+/// scrollbars, popup menus).
+pub fn high_contrast_base_mode(sys: &SystemColors) -> ThemeMode {
+    if sys.window.readable_text() == Color::new(255, 255, 255) { ThemeMode::Dark } else { ThemeMode::Light }
+}
+
+/// The mode in force: the user's choice, or the base mode of the system
+/// colours while high contrast is on.
+pub fn effective_mode(chosen: ThemeMode, high_contrast: Option<SystemColors>) -> ThemeMode {
+    match high_contrast {
+        Some(sys) => high_contrast_base_mode(&sys),
+        None => chosen,
+    }
+}
+
+struct HighContrastState {
+    sys: SystemColors,
+    palette: &'static ThemePalette,
+}
+
+/// High contrast in force (None = off). Written on the UI thread at startup
+/// and on WM_SETTINGCHANGE / WM_THEMECHANGED / WM_SYSCOLORCHANGE.
+static HIGH_CONTRAST: std::sync::RwLock<Option<HighContrastState>> = std::sync::RwLock::new(None);
+
+/// Turn high contrast on with `sys`, or off with `None`. Returns whether the
+/// state changed. `current()` hands out `&'static` palettes, so each new set
+/// of system colours leaks one palette (a few hundred bytes per change of
+/// the Windows contrast theme, never per paint).
+pub fn set_high_contrast(sys: Option<SystemColors>) -> bool {
+    let mut state = HIGH_CONTRAST.write().expect("high contrast state lock poisoned");
+    match (state.as_ref(), sys) {
+        (None, None) => false,
+        (Some(cur), Some(new)) if cur.sys == new => false,
+        (_, Some(new)) => {
+            let palette: &'static ThemePalette = Box::leak(Box::new(high_contrast_palette(&new)));
+            *state = Some(HighContrastState { sys: new, palette });
+            true
+        }
+        (Some(_), None) => {
+            *state = None;
+            true
+        }
+    }
+}
+
+/// The system colours of the high contrast in force, `None` when it is off.
+pub fn high_contrast() -> Option<SystemColors> {
+    HIGH_CONTRAST.read().expect("high contrast state lock poisoned").as_ref().map(|s| s.sys)
+}
+
+fn high_contrast_palette_in_force() -> Option<&'static ThemePalette> {
+    HIGH_CONTRAST.read().expect("high contrast state lock poisoned").as_ref().map(|s| s.palette)
+}
+
+/// What is on screen: the mode in force and the high contrast colours. Two
+/// different values need a repaint of everything themed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Appearance {
+    pub mode: ThemeMode,
+    pub high_contrast: Option<SystemColors>,
+}
+
+impl Appearance {
+    /// The look of `mode` without high contrast.
+    #[cfg(test)]
+    pub fn plain(mode: ThemeMode) -> Self {
+        Self { mode, high_contrast: None }
+    }
+}
+
+/// The appearance in force now.
+pub fn appearance() -> Appearance {
+    Appearance { mode: current_mode(), high_contrast: high_contrast() }
 }
 
 /// The theme mode a saved `settings.theme` choice stands for.
@@ -242,9 +432,44 @@ pub fn get_palette(mode: ThemeMode) -> &'static ThemePalette {
     }
 }
 
-/// Return a reference to the palette for the current global mode.
+/// Return a reference to the palette for the current global mode (the high
+/// contrast palette while Windows high contrast is on).
 pub fn current() -> &'static ThemePalette {
-    get_palette(current_mode())
+    high_contrast_palette_in_force().unwrap_or_else(|| get_palette(current_mode()))
+}
+
+/// The palette to paint `mode` with: the high contrast palette while it is
+/// on, else the static palette of `mode`.
+pub fn palette_for(mode: ThemeMode) -> &'static ThemePalette {
+    high_contrast_palette_in_force().unwrap_or_else(|| get_palette(mode))
+}
+
+/// Windows contrast themes as test fixtures: the four Windows 11 themes and
+/// the classic High Contrast Black / White, plus a customised theme whose
+/// highlight, gray text and button face do not read (fallback paths).
+#[cfg(test)]
+pub(crate) fn contrast_theme_fixtures() -> Vec<(&'static str, SystemColors)> {
+    fn hex(v: u32) -> Color {
+        Color::new((v >> 16) as u8, (v >> 8) as u8, v as u8)
+    }
+    let sys = |w, t, h, ht, bf, g, hl| SystemColors {
+        window: hex(w),
+        window_text: hex(t),
+        highlight: hex(h),
+        highlight_text: hex(ht),
+        button_face: hex(bf),
+        gray_text: hex(g),
+        hot_light: hex(hl),
+    };
+    vec![
+        ("aquatic", sys(0x202020, 0xFFFFFF, 0x8EE3F0, 0x263B50, 0x202020, 0xA6A6A6, 0x75E9FC)),
+        ("desert", sys(0xFFFAEF, 0x3D3D3D, 0x903909, 0xFFF5E3, 0xFFFAEF, 0x676767, 0x1C5E75)),
+        ("dusk", sys(0x2D3236, 0xB6F6F0, 0xA1BFDE, 0x212D3B, 0x2D3236, 0xA6A6A6, 0x70EBDE)),
+        ("night_sky", sys(0x000000, 0xFFFFFF, 0xD6B4FD, 0x2B2B2B, 0x000000, 0xA6A6A6, 0x8080FF)),
+        ("hc_black", sys(0x000000, 0xFFFFFF, 0x1AEBFF, 0x000000, 0x000000, 0x3FF23F, 0xFFFF00)),
+        ("hc_white", sys(0xFFFFFF, 0x000000, 0x37006E, 0xFFFFFF, 0xFFFFFF, 0x600000, 0x00009F)),
+        ("custom_low", sys(0x808080, 0x000000, 0x7F7F7F, 0xFFFFFF, 0x000000, 0x7A7A7A, 0x808080)),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -461,6 +686,121 @@ mod tests {
             assert!(fg.contrast_ratio(&d.chrome) >= 4.5, "{fg:?}");
         }
         assert!(d.text_primary.contrast_ratio(&d.chrome_hover) >= 4.5);
+    }
+
+    // ── Windows high contrast ──
+
+    fn fixture(name: &str) -> SystemColors {
+        contrast_theme_fixtures().into_iter().find(|(n, _)| *n == name).expect("fixture").1
+    }
+
+    #[test]
+    fn high_contrast_palette_is_built_from_the_system_colours() {
+        let sys = fixture("aquatic");
+        let p = high_contrast_palette(&sys);
+        assert_eq!(p.high_contrast, Some(sys));
+        for bg in [p.background, p.surface, p.editor_background, p.gutter_background, p.input_background] {
+            assert_eq!(bg, sys.window);
+        }
+        for fg in [p.text_primary, p.text_secondary, p.editor_text, p.gutter_text, p.menu_text, p.button_text] {
+            assert_eq!(fg, sys.window_text);
+        }
+        assert_eq!(p.chrome, sys.button_face);
+        assert_eq!(p.accent, sys.highlight);
+        assert_eq!(p.accent_hover, sys.hot_light);
+        assert_eq!(p.text_muted, sys.gray_text);
+        assert_eq!((p.status_background, p.status_text), (sys.highlight, sys.highlight_text));
+        assert_eq!(selection_pair(&sys), (sys.highlight, sys.highlight_text));
+    }
+
+    #[test]
+    fn high_contrast_palette_keeps_the_thresholds_for_every_contrast_theme() {
+        for (name, sys) in contrast_theme_fixtures() {
+            let p = high_contrast_palette(&sys);
+            for bg in [p.background, p.chrome, p.editor_background, p.surface, p.surface_light, p.button_background, p.menu_background, p.gutter_background, p.input_background] {
+                for (fname, fg) in [("text_primary", p.text_primary), ("text_secondary", p.text_secondary), ("text_muted", p.text_muted), ("menu_text", p.menu_text), ("button_text", p.button_text), ("error_text", p.error_text), ("editor_text", p.editor_text), ("gutter_text", p.gutter_text)] {
+                    let r = fg.contrast_ratio(&bg);
+                    assert!(r >= 4.5, "{name}: {fname} on {bg:?} {r:.2}:1");
+                }
+                assert!(p.accent.contrast_ratio(&bg) >= 3.0, "{name}: accent on {bg:?}");
+                assert!(p.accent_hover.contrast_ratio(&bg) >= 3.0, "{name}: accent_hover on {bg:?}");
+                assert!(p.border.contrast_ratio(&bg) >= 3.0, "{name}: border on {bg:?}");
+                assert!(p.chrome_border.contrast_ratio(&bg) >= 3.0, "{name}: chrome_border on {bg:?}");
+                assert!(p.input_border.contrast_ratio(&bg) >= 3.0, "{name}: input_border on {bg:?}");
+            }
+            assert!(p.status_text.contrast_ratio(&p.status_background) >= 4.5, "{name}: status");
+            assert!(p.editor_text.contrast_ratio(&p.match_highlight) >= 4.5, "{name}: text on an occurrence");
+            let (sel_bg, sel_fg) = selection_pair(&sys);
+            assert!(sel_fg.contrast_ratio(&sel_bg) >= 4.5, "{name}: selection pair");
+            // The saved dot (status bar) still finds its 3:1 on this chrome.
+            assert!(status_saved_color(&p).contrast_ratio(&p.chrome) >= 3.0, "{name}: saved dot");
+        }
+    }
+
+    #[test]
+    fn high_contrast_falls_back_to_the_window_text_when_a_colour_does_not_read() {
+        let sys = fixture("custom_low");
+        let p = high_contrast_palette(&sys);
+        // Window text does not read on the black button face: chrome = window.
+        assert_eq!(p.chrome, sys.window);
+        // Highlight, hot light and gray text are too close to the window.
+        assert_eq!(p.accent, sys.window_text);
+        assert_eq!(p.accent_hover, sys.window_text);
+        assert_eq!(p.text_muted, sys.window_text);
+        // White on a mid-grey highlight is below 4.5:1: near-black replaces it.
+        let (bg, fg) = selection_pair(&sys);
+        assert_eq!(bg, sys.highlight);
+        assert_ne!(fg, sys.highlight_text);
+        assert!(fg.contrast_ratio(&bg) >= 4.5);
+    }
+
+    #[test]
+    fn occurrence_highlight_is_a_visible_tint_on_the_real_themes() {
+        for name in ["aquatic", "desert", "dusk", "night_sky", "hc_black", "hc_white"] {
+            let sys = fixture(name);
+            let p = high_contrast_palette(&sys);
+            assert_ne!(p.match_highlight, sys.window, "{name}");
+        }
+    }
+
+    #[test]
+    fn high_contrast_mode_follows_the_window_colour() {
+        for (name, want) in [
+            ("aquatic", ThemeMode::Dark),
+            ("dusk", ThemeMode::Dark),
+            ("night_sky", ThemeMode::Dark),
+            ("hc_black", ThemeMode::Dark),
+            ("desert", ThemeMode::Light),
+            ("hc_white", ThemeMode::Light),
+        ] {
+            assert_eq!(high_contrast_base_mode(&fixture(name)), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn effective_mode_is_the_choice_without_high_contrast_and_the_system_mode_with_it() {
+        for chosen in [ThemeMode::Dark, ThemeMode::Light] {
+            assert_eq!(effective_mode(chosen, None), chosen);
+            assert_eq!(effective_mode(chosen, Some(fixture("hc_white"))), ThemeMode::Light);
+            assert_eq!(effective_mode(chosen, Some(fixture("hc_black"))), ThemeMode::Dark);
+        }
+    }
+
+    #[test]
+    fn dark_and_light_palettes_are_not_high_contrast() {
+        assert_eq!(get_palette(ThemeMode::Dark).high_contrast, None);
+        assert_eq!(get_palette(ThemeMode::Light).high_contrast, None);
+    }
+
+    #[test]
+    fn appearances_differ_on_mode_or_on_the_system_colours() {
+        let (a, b) = (fixture("aquatic"), fixture("night_sky"));
+        assert_eq!(Appearance::plain(ThemeMode::Dark), Appearance { mode: ThemeMode::Dark, high_contrast: None });
+        assert_ne!(Appearance::plain(ThemeMode::Dark), Appearance { mode: ThemeMode::Dark, high_contrast: Some(a) });
+        assert_ne!(
+            Appearance { mode: ThemeMode::Dark, high_contrast: Some(a) },
+            Appearance { mode: ThemeMode::Dark, high_contrast: Some(b) }
+        );
     }
 
     #[test]

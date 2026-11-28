@@ -373,6 +373,13 @@ impl EditorForm {
                     return Some(0);
                 }
 
+                // WM_SETTINGCHANGE = 0x001A, WM_SYSCOLORCHANGE = 0x0015,
+                // WM_THEMECHANGED = 0x031A: Windows high contrast turned on
+                // or off, or another contrast theme. Observed, not consumed.
+                if msg == 0x001A || msg == 0x0015 || msg == 0x031A {
+                    f2.on_system_colours_changed(msg);
+                }
+
                 // WM_CLOSE = 0x0010 — intercept to allow cancel
                 if msg == 0x0010 {
                     if f2.on_close() {

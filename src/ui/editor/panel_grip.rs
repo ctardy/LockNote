@@ -35,6 +35,7 @@ const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_CAPTURECHANGED: u32 = 0x0215;
+const WM_GETOBJECT: u32 = 0x003D;
 /// Id of the mouse subclass on the grip window.
 const GRIP_HANDLER_ID: usize = 0x40060;
 
@@ -55,6 +56,17 @@ unsafe extern "system" fn grip_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             LRESULT(1)
         }
         WM_ERASEBKGND => LRESULT(1), // painted in WM_PAINT
+        // Narrator: a named grip (0x003D = WM_GETOBJECT), in the UI language of the moment.
+        WM_GETOBJECT => {
+            crate::ui::accessibility::publish(
+                hwnd.0 as isize,
+                crate::ui::accessibility::grip_tree(&crate::features::i18n::get("a11y.panel_grip")),
+            );
+            match crate::ui::accessibility::on_get_object(hwnd, wparam, lparam) {
+                Some(r) => r,
+                None => DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
+        }
         WM_PAINT => {
             let mut ps = std::mem::zeroed::<PAINTSTRUCT>();
             let hdc = BeginPaint(hwnd, &mut ps);

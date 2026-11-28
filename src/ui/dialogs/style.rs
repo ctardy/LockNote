@@ -1072,7 +1072,8 @@ impl NcFill {
 /// (inputs only), for `kind` under the theme `mode`. Resolved at paint time so
 /// a theme switch is followed.
 pub(crate) fn nc_colors(kind: NcFill, mode: ThemeMode) -> (Color, Option<Color>) {
-    let pal = theme::get_palette(mode);
+    // The high contrast palette while Windows high contrast is on.
+    let pal = theme::palette_for(mode);
     match kind {
         NcFill::Window => (pal.background, None),
         NcFill::Input => (pal.input_background, Some(pal.input_border)),

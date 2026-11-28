@@ -698,6 +698,16 @@ fn build_en() -> Dict {
     m.insert("menu.toggle.totp", "TOTP");
     m.insert("menu.toggle.attach", "Attach");
     m.insert("menu.toggle.lock", "\u{1F512} Lock");
+    // Accessibility: Narrator names of the owner-drawn controls (tab strip, grip, lock button)
+    m.insert("a11y.lock_button", "Lock");
+    m.insert("a11y.tab_strip", "Tabs");
+    m.insert("a11y.new_tab", "New tab");
+    m.insert("a11y.more_tabs", "More tabs");
+    m.insert("a11y.tab_modified", "modified");
+    m.insert("a11y.tab_color", "color {color}");
+    m.insert("a11y.action_switch", "Switch");
+    m.insert("a11y.action_press", "Press");
+    m.insert("a11y.panel_grip", "Resize the side panel");
 
     // Attachments
     m.insert("menu.tools.attachments", "&Attachments\tCtrl+J");
@@ -1475,6 +1485,16 @@ fn build_fr() -> Dict {
     m.insert("menu.toggle.totp", "TOTP");
     m.insert("menu.toggle.attach", "Fichiers");
     m.insert("menu.toggle.lock", "\u{1F512} Verrouiller");
+    // Accessibility: Narrator names of the owner-drawn controls (tab strip, grip, lock button)
+    m.insert("a11y.lock_button", "Verrouiller");
+    m.insert("a11y.tab_strip", "Onglets");
+    m.insert("a11y.new_tab", "Nouvel onglet");
+    m.insert("a11y.more_tabs", "Autres onglets");
+    m.insert("a11y.tab_modified", "modifié");
+    m.insert("a11y.tab_color", "couleur {color}");
+    m.insert("a11y.action_switch", "Activer");
+    m.insert("a11y.action_press", "Appuyer");
+    m.insert("a11y.panel_grip", "Redimensionner le panneau latéral");
 
     // Attachments
     m.insert("menu.tools.attachments", "&Pi\u{00e8}ces jointes\tCtrl+J");
@@ -2245,6 +2265,16 @@ fn build_es() -> Dict {
     m.insert("menu.toggle.totp", "TOTP");
     m.insert("menu.toggle.attach", "Adjuntos");
     m.insert("menu.toggle.lock", "\u{1F512} Bloquear");
+    // Accessibility: Narrator names of the owner-drawn controls (tab strip, grip, lock button)
+    m.insert("a11y.lock_button", "Bloquear");
+    m.insert("a11y.tab_strip", "Pestañas");
+    m.insert("a11y.new_tab", "Nueva pestaña");
+    m.insert("a11y.more_tabs", "Más pestañas");
+    m.insert("a11y.tab_modified", "modificada");
+    m.insert("a11y.tab_color", "color {color}");
+    m.insert("a11y.action_switch", "Activar");
+    m.insert("a11y.action_press", "Pulsar");
+    m.insert("a11y.panel_grip", "Cambiar el tamaño del panel lateral");
 
     // Attachments
     m.insert("menu.tools.attachments", "&Adjuntos\tCtrl+J");
@@ -3016,6 +3046,16 @@ fn build_de() -> Dict {
     m.insert("menu.toggle.totp", "TOTP");
     m.insert("menu.toggle.attach", "Dateien");
     m.insert("menu.toggle.lock", "\u{1F512} Sperren");
+    // Accessibility: Narrator names of the owner-drawn controls (tab strip, grip, lock button)
+    m.insert("a11y.lock_button", "Sperren");
+    m.insert("a11y.tab_strip", "Registerkarten");
+    m.insert("a11y.new_tab", "Neue Registerkarte");
+    m.insert("a11y.more_tabs", "Weitere Registerkarten");
+    m.insert("a11y.tab_modified", "geändert");
+    m.insert("a11y.tab_color", "Farbe {color}");
+    m.insert("a11y.action_switch", "Aktivieren");
+    m.insert("a11y.action_press", "Drücken");
+    m.insert("a11y.panel_grip", "Größe der Seitenleiste ändern");
 
     // Attachments
     m.insert("menu.tools.attachments", "&Anh\u{00e4}nge\tCtrl+J");
@@ -3617,6 +3657,25 @@ mod tests {
 
     // Issue 058: the prompts panel is translated everywhere the vault is,
     // and both import confirmations show the prompt count.
+    #[test]
+    fn accessibility_names_exist_in_every_language() {
+        let keys = [
+            "a11y.lock_button", "a11y.tab_strip", "a11y.new_tab", "a11y.more_tabs", "a11y.tab_modified",
+            "a11y.tab_color", "a11y.action_switch", "a11y.action_press", "a11y.panel_grip",
+        ];
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            let d = dict_for(lang);
+            assert_eq!(d.keys().filter(|k| k.starts_with("a11y.")).count(), keys.len(), "{lang:?}");
+            for key in keys {
+                let v = d.get(key).unwrap_or_else(|| panic!("{key} missing in {lang:?}"));
+                assert!(!v.trim().is_empty(), "{key} of {lang:?}");
+                // A name is read aloud: no emoji, no access-key ampersand.
+                assert!(!v.contains('&') && v.chars().all(|c| (c as u32) < 0x2000), "{key} of {lang:?}: {v}");
+            }
+            assert!(d["a11y.tab_color"].contains("{color}"), "{lang:?}");
+        }
+    }
+
     #[test]
     fn prompts_keys_exist_in_every_language() {
         for lang in [Language::English, Language::French, Language::Spanish, Language::German] {

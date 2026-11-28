@@ -12,7 +12,7 @@
 #[allow(unused_imports)]
 use super::*;
 
-use crate::theme::ThemeMode;
+use crate::theme::{Appearance, SystemColors, ThemeMode};
 
 /// One thing a theme change must refresh.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,15 @@ pub(super) enum ThemeRefresh {
 
 /// What a switch from `old` to `new` must refresh, in execution order.
 /// Nothing when the mode does not change.
+#[cfg(test)]
 pub(super) fn refresh_plan(old: ThemeMode, new: ThemeMode) -> Vec<ThemeRefresh> {
+    appearance_refresh_plan(Appearance::plain(old), Appearance::plain(new))
+}
+
+/// What a change of appearance (mode, Windows high contrast on / off, new
+/// contrast theme colours) must refresh, in execution order. Nothing when
+/// nothing visible changes.
+pub(super) fn appearance_refresh_plan(old: Appearance, new: Appearance) -> Vec<ThemeRefresh> {
     use ThemeRefresh::*;
     if old == new {
         return Vec::new();
@@ -55,18 +63,111 @@ pub(super) fn refresh_plan(old: ThemeMode, new: ThemeMode) -> Vec<ThemeRefresh> 
     ]
 }
 
+/// The steps of a Windows colour change (WM_SETTINGCHANGE, WM_THEMECHANGED,
+/// WM_SYSCOLORCHANGE), behind a trait so the sequence is tested with a fake.
+pub(super) trait SystemColourSteps {
+    /// High contrast as Windows reports it now: `Some(colours)` when on.
+    fn read_high_contrast(&mut self) -> Result<Option<SystemColors>, String>;
+    /// The appearance in force.
+    fn appearance(&self) -> Appearance;
+    /// Record the new high contrast state (`theme::set_high_contrast`).
+    fn set_high_contrast(&mut self, sys: Option<SystemColors>);
+    /// Repaint what `plan` lists.
+    fn refresh(&mut self, plan: Vec<ThemeRefresh>);
+}
+
+/// What a system colour change did.
+#[derive(Debug, PartialEq)]
+pub(super) enum SystemColourOutcome {
+    /// Windows could not be asked: the current look is kept.
+    Unread(String),
+    /// Nothing visible changed.
+    Unchanged,
+    /// The window was repainted with that many steps.
+    Repainted(usize),
+}
+
+/// Read high contrast, record it, and repaint only when the appearance
+/// changed. Nothing is saved: the note keeps its Dark / Light choice.
+pub(super) fn on_system_colours(steps: &mut dyn SystemColourSteps) -> SystemColourOutcome {
+    let sys = match steps.read_high_contrast() {
+        Ok(sys) => sys,
+        Err(e) => return SystemColourOutcome::Unread(e),
+    };
+    let before = steps.appearance();
+    steps.set_high_contrast(sys);
+    let plan = appearance_refresh_plan(before, steps.appearance());
+    if plan.is_empty() {
+        return SystemColourOutcome::Unchanged;
+    }
+    let n = plan.len();
+    steps.refresh(plan);
+    SystemColourOutcome::Repainted(n)
+}
+
+/// The real steps: the Windows settings and the editor window.
+struct WindowColourSteps<'a> {
+    form: &'a EditorForm,
+}
+
+impl SystemColourSteps for WindowColourSteps<'_> {
+    fn read_high_contrast(&mut self) -> Result<Option<SystemColors>, String> {
+        crate::ui::high_contrast::read_system()
+    }
+    fn appearance(&self) -> Appearance {
+        crate::theme::appearance()
+    }
+    fn set_high_contrast(&mut self, sys: Option<SystemColors>) {
+        crate::theme::set_high_contrast(sys);
+    }
+    fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
+        self.form.run_refresh_plan(plan);
+    }
+}
+
 impl EditorForm {
+    /// Windows changed a setting or its colours (WM_SETTINGCHANGE,
+    /// WM_THEMECHANGED, WM_SYSCOLORCHANGE = `msg`): follow high contrast
+    /// on / off and a new contrast theme at once, without a restart.
+    pub(super) fn on_system_colours_changed(&self, msg: u32) {
+        let before = crate::theme::appearance();
+        match on_system_colours(&mut WindowColourSteps { form: self }) {
+            SystemColourOutcome::Unread(e) => {
+                eprintln!("WARN theme: high contrast not read msg={msg:#06x} err={e}; the current look is kept");
+            }
+            SystemColourOutcome::Unchanged => {}
+            SystemColourOutcome::Repainted(steps) => {
+                let after = crate::theme::appearance();
+                eprintln!(
+                    "INFO theme: system colours msg={msg:#06x} high_contrast={}->{} mode={:?}->{:?} steps={steps}",
+                    before.high_contrast.is_some(),
+                    after.high_contrast.is_some(),
+                    before.mode,
+                    after.mode
+                );
+            }
+        }
+    }
+
     /// Switch the whole window to `new` without a restart: set the global
-    /// mode, then run every step of `refresh_plan`. No text, modified flag,
-    /// undo stack or selection is touched. A no-op when the mode is unchanged.
+    /// mode, then run every step of the refresh plan. No text, modified flag,
+    /// undo stack or selection is touched. A no-op on screen when nothing
+    /// visible changes (same mode, or Windows high contrast in force: the
+    /// choice is still recorded for when it is turned off).
     pub(super) fn apply_theme_live(&self, new: ThemeMode) {
-        let old = crate::theme::current_mode();
-        let plan = refresh_plan(old, new);
+        let before = crate::theme::appearance();
+        crate::theme::set_mode(new);
+        let after = crate::theme::appearance();
+        let plan = appearance_refresh_plan(before, after);
         if plan.is_empty() {
             return;
         }
-        crate::theme::set_mode(new);
-        eprintln!("INFO theme: live switch {old:?} -> {new:?} steps={}", plan.len());
+        eprintln!("INFO theme: live switch {:?} -> {:?} steps={}", before.mode, after.mode, plan.len());
+        self.run_refresh_plan(plan);
+    }
+
+    /// Perform each step of a refresh plan (exhaustive `match`).
+    fn run_refresh_plan(&self, plan: Vec<ThemeRefresh>) {
         for step in plan {
             match step {
                 // Also resets the class background brush shared by every nwg window.
@@ -160,6 +261,106 @@ mod tests {
                 assert_eq!(plan.iter().filter(|s| **s == needed).count(), 1, "{needed:?} {a:?}->{b:?}");
             }
         }
+    }
+
+    #[test]
+    fn high_contrast_on_off_or_a_new_contrast_theme_refreshes_everything() {
+        let fx = crate::theme::contrast_theme_fixtures();
+        let (a, b) = (fx[0].1, fx[3].1);
+        let full = refresh_plan(ThemeMode::Dark, ThemeMode::Light);
+        let dark = Appearance::plain(ThemeMode::Dark);
+        let hc = |sys| Appearance { mode: ThemeMode::Dark, high_contrast: Some(sys) };
+        // Same mode, high contrast turned on / off: everything, not nothing.
+        assert_eq!(appearance_refresh_plan(dark, hc(a)), full);
+        assert_eq!(appearance_refresh_plan(hc(a), dark), full);
+        // Another contrast theme.
+        assert_eq!(appearance_refresh_plan(hc(a), hc(b)), full);
+        assert!(appearance_refresh_plan(hc(a), hc(a)).is_empty());
+    }
+
+    /// Fake Windows + window for the system colour sequence.
+    struct FakeSystem {
+        reported: Result<Option<SystemColors>, String>,
+        chosen: ThemeMode,
+        hc: Option<SystemColors>,
+        log: Vec<String>,
+    }
+
+    impl SystemColourSteps for FakeSystem {
+        fn read_high_contrast(&mut self) -> Result<Option<SystemColors>, String> {
+            self.log.push("read".into());
+            self.reported.clone()
+        }
+        fn appearance(&self) -> Appearance {
+            Appearance { mode: crate::theme::effective_mode(self.chosen, self.hc), high_contrast: self.hc }
+        }
+        fn set_high_contrast(&mut self, sys: Option<SystemColors>) {
+            self.log.push(format!("set {}", sys.is_some()));
+            self.hc = sys;
+        }
+        fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
+            self.log.push(format!("refresh {}", plan.len()));
+        }
+    }
+
+    fn fake(reported: Result<Option<SystemColors>, String>, hc: Option<SystemColors>) -> FakeSystem {
+        FakeSystem { reported, chosen: ThemeMode::Light, hc, log: Vec::new() }
+    }
+
+    #[test]
+    fn turning_high_contrast_on_records_it_then_repaints() {
+        let sys = crate::theme::contrast_theme_fixtures()[0].1;
+        let mut f = fake(Ok(Some(sys)), None);
+        let n = refresh_plan(ThemeMode::Dark, ThemeMode::Light).len();
+        assert_eq!(on_system_colours(&mut f), SystemColourOutcome::Repainted(n));
+        let refresh = format!("refresh {n}");
+        assert_eq!(f.log, ["read", "set true", refresh.as_str()]);
+        assert_eq!(f.hc, Some(sys));
+        // The user's choice is untouched (nothing saved in the note).
+        assert_eq!(f.chosen, ThemeMode::Light);
+    }
+
+    #[test]
+    fn turning_high_contrast_off_repaints_with_the_users_choice() {
+        let sys = crate::theme::contrast_theme_fixtures()[0].1;
+        let mut f = fake(Ok(None), Some(sys));
+        assert!(matches!(on_system_colours(&mut f), SystemColourOutcome::Repainted(_)));
+        assert_eq!(f.hc, None);
+        assert_eq!(f.appearance(), Appearance::plain(ThemeMode::Light));
+    }
+
+    #[test]
+    fn an_unrelated_setting_change_repaints_nothing() {
+        let sys = crate::theme::contrast_theme_fixtures()[1].1;
+        for (reported, hc) in [(None, None), (Some(sys), Some(sys))] {
+            let mut f = fake(Ok(reported), hc);
+            assert_eq!(on_system_colours(&mut f), SystemColourOutcome::Unchanged);
+            assert!(!f.log.iter().any(|l| l.starts_with("refresh")), "{:?}", f.log);
+        }
+    }
+
+    #[test]
+    fn an_unreadable_setting_keeps_the_current_look() {
+        let sys = crate::theme::contrast_theme_fixtures()[1].1;
+        let mut f = fake(Err("SystemParametersInfoW failed".into()), Some(sys));
+        assert_eq!(on_system_colours(&mut f), SystemColourOutcome::Unread("SystemParametersInfoW failed".into()));
+        assert_eq!(f.log, ["read"]);
+        assert_eq!(f.hc, Some(sys));
+    }
+
+    #[test]
+    fn the_main_window_follows_windows_colour_changes() {
+        let src = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/editor/events.rs"));
+        let hook = src.find("f2.on_system_colours_changed(msg)").expect("main window hook");
+        let before = &src[..hook];
+        let cond = &before[before.rfind("if ").expect("condition")..];
+        for m in ["0x001A", "0x031A", "0x0015"] {
+            assert!(cond.contains(m), "{m} missing in {cond}");
+        }
+        // Observed, never consumed: the default handling still runs.
+        let rest = &src[hook..];
+        let block = &rest[..rest.find('}').expect("end of the hook")];
+        assert!(!block.contains("return"), "{block}");
     }
 
     #[test]

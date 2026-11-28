@@ -22,6 +22,8 @@ pub mod attachments_panel;
 pub mod totp_panel;
 pub mod side_panel;
 pub mod capture_exclusion;
+pub mod high_contrast;
+pub mod accessibility;
 
 fn t(key: &str) -> String {
     crate::features::i18n::get(key).to_string()
@@ -265,6 +267,9 @@ fn run_session(exe_path: PathBuf) {
         .build(&mut default_font)
         .expect("Failed to build default font");
     nwg::Font::set_global_default(Some(default_font));
+
+    // Windows high contrast: the system colours from the first window on.
+    high_contrast::apply_at_startup();
 
     // Pending .tmp staging file: settle it, then open the notes, before any
     // password is asked.

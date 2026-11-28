@@ -285,19 +285,29 @@ pub struct CardColors {
 }
 
 impl CardColors {
+    /// The card of `mode`, or of the Windows high contrast palette while it is on.
     pub fn for_mode(mode: ThemeMode) -> CardColors {
-        Self::from_palette(theme::get_palette(mode), mode)
+        Self::from_palette(theme::palette_for(mode), mode)
     }
 
     pub fn from_palette(pal: &ThemePalette, mode: ThemeMode) -> CardColors {
-        let (backdrop, card_bg, field_bg) = match mode {
-            ThemeMode::Dark => (pal.chrome, pal.surface, pal.background),
-            ThemeMode::Light => (pal.chrome, WHITE, pal.surface),
+        // High contrast: every fill is the system window colour; the card is
+        // told from the backdrop by its window-text border.
+        let (backdrop, card_bg, field_bg) = match (pal.high_contrast, mode) {
+            (Some(_), _) => (pal.chrome, pal.surface, pal.background),
+            (None, ThemeMode::Dark) => (pal.chrome, pal.surface, pal.background),
+            (None, ThemeMode::Light) => (pal.chrome, WHITE, pal.surface),
         };
         // The border must stand out from both the card and the field fill.
         let field_border = ensure_contrast(ensure_contrast(pal.border, card_bg, 3.0), field_bg, 3.0);
-        let primary_bg = pal.accent;
-        let primary_bg_pressed = pal.accent_hover;
+        // High contrast: the primary button is the system selection pair.
+        let (primary_bg, primary_bg_pressed, primary_text) = match pal.high_contrast {
+            Some(sys) => {
+                let (bg, fg) = theme::selection_pair(&sys);
+                (bg, bg, fg)
+            }
+            None => (pal.accent, pal.accent_hover, best_text_on(&[pal.accent, pal.accent_hover])),
+        };
         let primary_bg_disabled = card_bg.mix(&pal.text_secondary, 18);
         let text_secondary = ensure_contrast(pal.text_secondary, card_bg, 4.5);
         CardColors {
@@ -314,7 +324,7 @@ impl CardColors {
             warning: ensure_contrast(WARNING_BASE, card_bg, 4.5),
             primary_bg,
             primary_bg_pressed,
-            primary_text: best_text_on(&[primary_bg, primary_bg_pressed]),
+            primary_text,
             primary_bg_disabled,
             primary_text_disabled: ensure_contrast(pal.text_secondary, primary_bg_disabled, 3.0),
             secondary_bg: card_bg,
@@ -1600,6 +1610,45 @@ mod tests {
         for (mode, c) in both() {
             assert_ne!(c.backdrop, c.card_bg, "{mode:?}");
             assert_ne!(c.card_bg, c.field_bg, "{mode:?}: the field is an inset, not the same fill as the card");
+        }
+    }
+
+    #[test]
+    fn high_contrast_card_keeps_every_threshold_with_the_system_colours() {
+        for (name, sys) in theme::contrast_theme_fixtures() {
+            let pal = theme::high_contrast_palette(&sys);
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                let c = CardColors::from_palette(&pal, mode);
+                assert_eq!(c.card_bg, sys.window, "{name} {mode:?}");
+                assert_eq!(c.field_bg, sys.window, "{name} {mode:?}");
+                assert_eq!((c.primary_bg, c.primary_text), theme::selection_pair(&sys), "{name} {mode:?}");
+                let text = [
+                    ("title", c.text_primary, c.card_bg),
+                    ("subtitle", c.text_secondary, c.card_bg),
+                    ("error", c.error, c.card_bg),
+                    ("caps warning", c.warning, c.card_bg),
+                    ("input text", c.text_primary, c.field_bg),
+                    ("primary", c.primary_text, c.primary_bg),
+                    ("primary pressed", c.primary_text, c.primary_bg_pressed),
+                    ("secondary", c.secondary_text, c.secondary_bg),
+                    ("secondary pressed", c.secondary_text, c.secondary_bg_pressed),
+                ];
+                for (what, fg, bg) in text {
+                    let r = contrast_ratio(fg, bg);
+                    assert!(r >= 4.5, "{name} {mode:?} {what}: {r:.2}:1");
+                }
+                let graphics = [
+                    ("card border / backdrop", c.card_border, c.backdrop),
+                    ("field border / field", c.field_border, c.field_bg),
+                    ("focus ring / card", c.field_border_focus, c.card_bg),
+                    ("padlock / card", c.icon, c.card_bg),
+                    ("secondary border / card", c.secondary_border, c.secondary_bg),
+                ];
+                for (what, fg, bg) in graphics {
+                    let r = contrast_ratio(fg, bg);
+                    assert!(r >= 3.0, "{name} {mode:?} {what}: {r:.2}:1");
+                }
+            }
         }
     }
 

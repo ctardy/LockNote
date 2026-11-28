@@ -109,7 +109,14 @@ windows = { version = "0.62", features = [
     # SystemTimeToTzSpecificLocalTime: date of a vault value change in
     # local time, with the daylight saving rule of that date
     "Win32_System_Time",
+    # Narrator: IAccessible of the tab strip and the panel grip,
+    # NotifyWinEvent, SPI_GETHIGHCONTRAST (ui/accessibility.rs, ui/high_contrast.rs)
+    "Win32_UI_Accessibility",
+    "Win32_System_Variant",
 ] }
+# #[implement] (IAccessible server) expands to `::windows_core` paths: the
+# crate `windows` already builds on, at the same version.
+windows-core = "0.62"
 
 [build-dependencies]
 winres = "0.1"

@@ -1179,6 +1179,18 @@ rename tabs or categories that already exist.
 **Theme.** File > Settings > Preferences > **Theme:** Dark (default) or Light.
 It applies at once, without restart.
 
+**High contrast.** When a Windows contrast theme is on (Settings >
+Accessibility > Contrast themes), LockNote uses its colours instead of the
+Dark or Light theme, from startup and as soon as you turn it on, off or pick
+another one. Your Dark / Light choice is kept and comes back when high
+contrast is turned off.
+
+**Narrator.** Narrator and other screen readers read the tab strip: each tab
+by its name, "selected" for the active one, then "modified" and its colour;
+"New tab" and "More tabs" are buttons. Switching tab is announced. The lock
+button and the side panel resize grip have a name too. The note text is never
+read from the tab strip.
+
 ## 20. Safety backups
 
 **What it does.** Before an action that replaces your notes, LockNote writes an

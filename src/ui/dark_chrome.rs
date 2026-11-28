@@ -166,10 +166,11 @@ fn dwm_attribute_candidates() -> [u32; 2] {
     [DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD]
 }
 
-/// Whether the custom menu bar painting is active for a mode.
-fn paints_menu_bar(mode: ThemeMode) -> bool {
+/// Whether the custom menu bar painting is active for a mode. Not under
+/// Windows high contrast: the system draws the bar with its own colours.
+fn paints_menu_bar(mode: ThemeMode, pal: &ThemePalette) -> bool {
     match mode {
-        ThemeMode::Dark | ThemeMode::Light => true,
+        ThemeMode::Dark | ThemeMode::Light => pal.high_contrast.is_none(),
     }
 }
 
@@ -191,7 +192,11 @@ struct TitleBarColors {
 
 /// Dark: the immersive dark title bar needs no colour. Light: the chrome
 /// tint with the palette's text colour (>= 4.5:1, tested) and its border.
+/// High contrast: the system colours (Windows draws the caption itself).
 fn title_bar_colors(mode: ThemeMode, pal: &ThemePalette) -> TitleBarColors {
+    if pal.high_contrast.is_some() {
+        return TitleBarColors { caption: None, text: None, border: None };
+    }
     match mode {
         ThemeMode::Dark => TitleBarColors { caption: None, text: None, border: None },
         ThemeMode::Light => TitleBarColors {
@@ -388,7 +393,7 @@ pub fn apply_main_window(handle: &nwg::ControlHandle) {
 /// Hook for the main window's raw event handler. Returns `None` for every
 /// message it does not take over.
 pub fn handle_message(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> Option<isize> {
-    if !paints_menu_bar(theme::current_mode()) {
+    if !paints_menu_bar(theme::current_mode(), theme::current()) {
         return None;
     }
     let hwnd_w = HWND(hwnd as *mut c_void);
@@ -570,8 +575,19 @@ mod tests {
 
     #[test]
     fn menu_bar_is_painted_in_both_themes() {
-        assert!(paints_menu_bar(ThemeMode::Dark));
-        assert!(paints_menu_bar(ThemeMode::Light));
+        assert!(paints_menu_bar(ThemeMode::Dark, dark()));
+        assert!(paints_menu_bar(ThemeMode::Light, light()));
+    }
+
+    #[test]
+    fn high_contrast_leaves_the_menu_bar_and_the_caption_to_windows() {
+        for (name, sys) in theme::contrast_theme_fixtures() {
+            let p = theme::high_contrast_palette(&sys);
+            for mode in [ThemeMode::Dark, ThemeMode::Light] {
+                assert!(!paints_menu_bar(mode, &p), "{name} {mode:?}");
+                assert_eq!(title_bar_colors(mode, &p), TitleBarColors { caption: None, text: None, border: None }, "{name} {mode:?}");
+            }
+        }
     }
 
     #[test]

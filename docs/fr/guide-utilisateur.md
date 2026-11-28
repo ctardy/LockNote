@@ -1306,6 +1306,19 @@ déjà.
 **Thème.** Fichier > Paramètres... > Préférences... > **Thème :** Sombre (par
 défaut) ou Clair. Il s'applique tout de suite, sans redémarrage.
 
+**Contraste élevé.** Quand un thème de contraste de Windows est actif
+(Paramètres > Accessibilité > Thèmes de contraste), LockNote prend ses
+couleurs à la place du thème Sombre ou Clair, dès le démarrage et dès que vous
+l'activez, le désactivez ou en changez. Votre choix Sombre / Clair est
+conservé et revient quand le contraste élevé est désactivé.
+
+**Narrateur.** Le Narrateur et les autres lecteurs d'écran lisent la barre
+d'onglets : chaque onglet par son nom, « sélectionné » pour l'onglet actif,
+puis « modifié » et sa couleur ; « Nouvel onglet » et « Autres onglets » sont
+des boutons. Le changement d'onglet est annoncé. Le bouton de verrouillage et
+la poignée de redimensionnement du panneau latéral ont aussi un nom. Le texte
+de la note n'est jamais lu depuis la barre d'onglets.
+
 ## 20. Sauvegardes de sécurité
 
 **Ce que ça fait.** Avant une action qui remplace vos notes, LockNote écrit sans

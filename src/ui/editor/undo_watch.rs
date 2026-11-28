@@ -424,7 +424,10 @@ mod tests {
         let hl = body_of("highlight.rs", "pub(super) fn update_occurrence_highlights");
         assert!(hl.contains("self.note_undo(painted,"), "the highlights' undo result is noted");
 
-        let theme = body_of("theme_switch.rs", "pub(super) fn apply_theme_live");
+        // The live switch (and a Windows high contrast change) runs its steps
+        // in run_refresh_plan.
+        assert!(body_of("theme_switch.rs", "pub(super) fn apply_theme_live").contains("self.run_refresh_plan(plan)"));
+        let theme = body_of("theme_switch.rs", "fn run_refresh_plan(");
         let retheme = theme.find("surface::retheme(").expect("retheme");
         let noted = theme.find("self.note_undo(").expect("the colours' undo result is noted");
         assert!(retheme < noted);

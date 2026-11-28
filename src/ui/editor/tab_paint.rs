@@ -215,6 +215,19 @@ impl EditorForm {
             let _ = DeleteObject(bitmap.into());
             let _ = DeleteDC(hdc);
             let _ = ReleaseDC(Some(tb_hwnd), screen_dc);
+
+            // Narrator: the same tabs, "+" and "…" as painted, by name.
+            let labels = crate::ui::accessibility::TabStripLabels {
+                strip: t("a11y.tab_strip"),
+                new_tab: t("a11y.new_tab"),
+                more_tabs: t("a11y.more_tabs"),
+                modified: t("a11y.tab_modified"),
+                color: t("a11y.tab_color"),
+                switch: t("a11y.action_switch"),
+                press: t("a11y.action_press"),
+            };
+            let tree = crate::ui::accessibility::tab_strip_tree(&tabs, active_idx, &layout, h, &labels, &super::helpers::tab_color_label);
+            crate::ui::accessibility::publish_and_notify(tb_hwnd_val, tree);
         }
     }
 }

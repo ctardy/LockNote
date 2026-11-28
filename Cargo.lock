@@ -927,6 +927,7 @@ dependencies = [
  "ssh-key",
  "ureq",
  "windows",
+ "windows-core",
  "winres",
  "zeroize",
  "zip",

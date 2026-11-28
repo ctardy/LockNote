@@ -82,6 +82,21 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   backups; notes and backups made before read it as on. If Windows refuses
   to send the session lock notification, LockNote says so and the option
   stays on (lock with Ctrl+L before leaving).
+- **Narrator and other screen readers** read the parts LockNote draws
+  itself: the tab strip is a list of tabs announced by name, with
+  "selected" for the active tab and "modified" and its colour after the
+  name; "New tab" and "More tabs" are named buttons; switching tab,
+  renaming, adding, closing or moving a tab is announced. The lock button
+  of the toolbar and the side panel resize grip have a name. A tab or a
+  button can be activated from the screen reader (the same as a click;
+  refused while a dialog is open). No note text is ever exposed.
+- **Windows high contrast** (contrast themes): LockNote uses the system
+  colours instead of its Dark / Light palette while high contrast is on,
+  from startup and at once when it is turned on, off or changed (no
+  restart). The menu bar and the title bar are left to Windows; selected
+  or pressed buttons use the system highlight colours. Nothing is saved in
+  the note: the Dark / Light choice comes back when high contrast is
+  turned off.
 
 ## [2.2.0] - 2026-11-28
 

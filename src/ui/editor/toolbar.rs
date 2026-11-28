@@ -90,6 +90,9 @@ fn readable_on(bg: Color, pal: &ThemePalette) -> Color {
 /// (`chrome`), hovering lifts it to `surface_light`, pressing to `border`; an
 /// open panel is the accent (`accent_hover` while hot).
 pub(super) fn button_paint(pal: &ThemePalette, st: ButtonState) -> ButtonPaint {
+    if let Some(sys) = pal.high_contrast {
+        return high_contrast_button_paint(pal, &sys, st);
+    }
     let (background, border) = if st.active {
         let bg = if st.hot || st.pressed { pal.accent_hover } else { pal.accent };
         (bg, bg)
@@ -121,6 +124,29 @@ pub(super) fn button_paint(pal: &ThemePalette, st: ButtonState) -> ButtonPaint {
         badge_background,
         badge_foreground,
         focus_ring: st.focused.then_some(if st.active { foreground } else { pal.accent }),
+    }
+}
+
+/// Windows high contrast: only the system pairs. Idle, window text on the
+/// strip with a window-text outline; hot, the outline turns to the hot-light
+/// colour; pressed or open panel, highlight text on the highlight. The badge
+/// inverts the button, the focus ring is the label colour.
+fn high_contrast_button_paint(pal: &ThemePalette, sys: &theme::SystemColors, st: ButtonState) -> ButtonPaint {
+    let (background, border, foreground) = if st.active || st.pressed {
+        let (bg, fg) = theme::selection_pair(sys);
+        (bg, bg, fg)
+    } else if st.hot {
+        (pal.chrome, pal.accent_hover, pal.text_primary)
+    } else {
+        (pal.chrome, pal.chrome_border, pal.text_primary)
+    };
+    ButtonPaint {
+        background,
+        border,
+        foreground,
+        badge_background: foreground,
+        badge_foreground: background,
+        focus_ring: st.focused.then_some(foreground),
     }
 }
 
@@ -589,6 +615,40 @@ mod tests {
     }
 
     const DPIS: [u32; 4] = [96, 120, 144, 192];
+
+    #[test]
+    fn high_contrast_buttons_use_only_the_system_pairs() {
+        for (name, sys) in theme::contrast_theme_fixtures() {
+            let pal = theme::high_contrast_palette(&sys);
+            let (sel_bg, sel_fg) = theme::selection_pair(&sys);
+            for st in all_states() {
+                let p = button_paint(&pal, st);
+                let label = p.foreground.contrast_ratio(&p.background);
+                assert!(label >= 4.5, "{name} {st:?}: label {label:.2}:1");
+                assert!(p.badge_foreground.contrast_ratio(&p.badge_background) >= 4.5, "{name} {st:?}: badge text");
+                assert!(p.badge_background.contrast_ratio(&p.background) >= 3.0, "{name} {st:?}: badge shape");
+                if st.active || st.pressed {
+                    assert_eq!((p.background, p.foreground), (sel_bg, sel_fg), "{name} {st:?}");
+                } else {
+                    assert_eq!(p.background, pal.chrome, "{name} {st:?}: no fill of its own");
+                    assert_eq!(p.foreground, sys.window_text, "{name} {st:?}");
+                    assert!(p.border.contrast_ratio(&pal.chrome) >= 3.0, "{name} {st:?}: outline");
+                }
+                let ring = button_paint(&pal, ButtonState { focused: true, ..st }).focus_ring.expect("ring");
+                assert!(ring.contrast_ratio(&p.background) >= 3.0, "{name} {st:?}: focus ring");
+            }
+        }
+    }
+
+    #[test]
+    fn high_contrast_hover_is_told_apart_by_its_outline_on_the_real_themes() {
+        for (name, sys) in theme::contrast_theme_fixtures().into_iter().filter(|(n, _)| *n != "custom_low") {
+            let pal = theme::high_contrast_palette(&sys);
+            let idle = button_paint(&pal, ButtonState::default());
+            let hot = button_paint(&pal, ButtonState { hot: true, ..Default::default() });
+            assert_ne!(idle.border, hot.border, "{name}");
+        }
+    }
 
     #[test]
     fn lock_glyph_is_centred_and_scaled() {

@@ -589,7 +589,9 @@ impl EditorForm {
 
         let mut toolbar_lock = nwg::Button::default();
         nwg::Button::builder()
-            .text("") // icon drawn in WM_DRAWITEM; tooltip provides the label
+            // Padlock drawn in WM_DRAWITEM (the text is not painted): the
+            // text is the button's name for Narrator.
+            .text(&t("a11y.lock_button"))
             .parent(&window)
             .position((0, 0))
             .size((32, 24))
@@ -771,6 +773,14 @@ impl EditorForm {
                             LRESULT(1)
                         }
                         0x0014 => LRESULT(1), // WM_ERASEBKGND
+                        0x003D => {
+                            // WM_GETOBJECT — Narrator: the tabs, "+" and "…"
+                            // as named children (snapshot of the last paint).
+                            match crate::ui::accessibility::on_get_object(hwnd, wparam, lparam) {
+                                Some(r) => r,
+                                None => DefWindowProcW(hwnd, msg, wparam, lparam),
+                            }
+                        }
                         0x000F => {
                             // WM_PAINT — validate region, then ask parent to
                             // run paint_tab_bar() so any system-triggered
