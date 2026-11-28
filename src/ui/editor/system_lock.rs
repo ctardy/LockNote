@@ -244,9 +244,7 @@ mod tests {
         // The window reads the option through this function only.
         let own = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor").join("system_lock.rs"));
         let start = own.find("pub(super) fn on_system_lock_event(").unwrap();
-        let end = start + own[start..].find("
-    }
-").unwrap();
+        let end = start + own[start..].find("\n    }\n").unwrap();
         assert!(own[start..end].contains("let enabled = system_lock_enabled(&self.settings, event);"));
     }
 
@@ -258,9 +256,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor").join("backup_ops.rs");
         let src = crate::read_source(path);
         let start = src.find("pub(super) fn apply_backup(").expect("apply_backup");
-        let end = src[start..].find("
-    }
-").map_or(src.len(), |e| start + e);
+        let end = src[start..].find("\n    }\n").map_or(src.len(), |e| start + e);
         let body = &src[start..end];
         let replaced = body.find("*self.settings.borrow_mut() = settings;").expect("settings replaced");
         let ensured = body.find("let session_notify = self.ensure_session_notify();").expect("registered after an import");
@@ -293,6 +289,11 @@ mod tests {
         let own = read("system_lock.rs");
         let on_event = body(&own, "pub(super) fn on_system_lock_event(");
         assert!(on_event.contains("super::lock_flow::on_system_lock(&mut FormLockSteps { form: self }, enabled, event)"), "{}", on_event);
+        // As Ctrl+L and the auto-lock: the curtain subtitle follows a lock
+        // requested by Windows at once, not at the next pending-lock tick.
+        let requested = on_event.find("super::lock_flow::on_system_lock(").unwrap();
+        let subtitle = on_event.find("self.update_curtain_subtitle();").expect("curtain subtitle updated after a system lock");
+        assert!(requested < subtitle, "{}", on_event);
         let code = &own[..own.find("#[cfg(test)]").expect("tests")];
         assert!(!code.contains("do_lock(") && !code.contains("wipe_plaintext_stores(") && !code.contains("lock_now("), "no other path to the wipe");
         let run = read("mod.rs");

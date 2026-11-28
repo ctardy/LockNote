@@ -182,7 +182,10 @@ passe.
   comme Ctrl+L. Si Windows refuse de prévenir LockNote du verrouillage de la
   session, un message le dit (au démarrage, ou après les Préférences ou une
   importation qui active l'option) : l'option reste cochée, mais verrouillez
-  avec Ctrl+L avant de vous absenter.
+  avec Ctrl+L avant de vous absenter. Une déconnexion du Bureau à distance ou
+  un changement d'utilisateur ne verrouille pas LockNote, et certains PC
+  (veille moderne, Modern Standby) se mettent en veille sans le prévenir : là
+  aussi, verrouillez avec Ctrl+L.
 
 **Ce qui se passe au verrouillage.**
 

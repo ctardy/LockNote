@@ -167,7 +167,9 @@ decrypted contents from memory until you type the password again.
   exactly like Ctrl+L. If Windows refuses to tell LockNote that the session
   locks, a message says so (at start, or after Preferences or an import that
   turns the option on): the option stays ticked, but lock with Ctrl+L before
-  you leave.
+  you leave. A Remote Desktop disconnect or a switch to another user does not
+  lock LockNote, and some PCs (Modern Standby) go to sleep without telling
+  it: there too, lock with Ctrl+L.
 
 **What happens when LockNote locks.**
 
