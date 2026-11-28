@@ -387,12 +387,20 @@ pub fn enable_at_least(
 /// The settings of a new decoy: those of the note (language, theme, font,
 /// locks: what an observer sees first), without anything secret or that
 /// belongs to the real notes: no two-factor check or TOTP seed, no TOTP
-/// entry, no custom vault category, and no claim on the other slot.
+/// entry, no custom vault category, no OpenBao server or token, and no
+/// claim on the other slot (`every_settings_field_has_a_decoy_decision`).
 pub fn decoy_settings(base: &crate::settings::Settings) -> crate::settings::Settings {
     let mut s = base.clone();
     s.duress = crate::settings::DuressRole::None;
     s.totp_2fa = false;
     zeroize::Zeroize::zeroize(&mut s.totp_2fa_secret);
+    // The token is the real notes' vault credential: the duress password
+    // must not reach it (nor sync the real secrets into the decoy). The
+    // server, mount and path would hint at a vault the decoy does not have.
+    zeroize::Zeroize::zeroize(&mut s.openbao_token);
+    s.openbao_url.clear();
+    s.openbao_mount.clear();
+    s.openbao_path.clear();
     s.totp_entries.clear();
     s.vault_categories.clear();
     s.active_tab = 0;

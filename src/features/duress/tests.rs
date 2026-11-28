@@ -587,3 +587,85 @@ fn a_new_decoy_starts_with_the_default_panel_widths() {
     assert_eq!(s.attach_panel_width, default_width(SidePanel::Attach));
     assert_eq!(s.prompts_panel_width, default_width(SidePanel::Prompts));
 }
+
+/// Integration with the OpenBao sync: the decoy must not carry the real
+/// notes' vault credential (whoever has the duress password could read it,
+/// or sync the real secrets into the decoy), nor the server address, mount
+/// or path (a hint at a vault the decoy does not have).
+#[test]
+fn a_new_decoy_carries_no_openbao_setting_of_the_real_notes() {
+    use crate::settings::Settings;
+    let mut base = Settings::default();
+    base.openbao_url = "https://bao.example:8200".into();
+    base.openbao_mount = "kv-team".into();
+    base.openbao_path = "apps/prod".into();
+    base.openbao_token = "hvs.REAL-TEAM-TOKEN".into();
+    let s = decoy_settings(&base);
+    assert_eq!(
+        (s.openbao_url.as_str(), s.openbao_mount.as_str(), s.openbao_path.as_str(), s.openbao_token.as_str()),
+        ("", "", "", "")
+    );
+
+    let body = decoy_body(&base, "milk").unwrap();
+    let text = crate::features::compression::decompress(&body).unwrap();
+    for needle in ["hvs.REAL-TEAM-TOKEN", "bao.example", "kv-team", "apps/prod", "openbao_"] {
+        assert!(!text.contains(needle), "the decoy body holds {needle}");
+    }
+    let (parsed, _) = Settings::parse(&text);
+    assert!(parsed.openbao_token.is_empty() && parsed.openbao_url.is_empty());
+}
+
+/// Every `Settings` field is listed below, on purpose and without `..`.
+/// Adding a field to `Settings` stops this test from compiling until
+/// someone decides whether a new decoy keeps it (what an observer sees
+/// first) or `decoy_settings` resets it (secret, or belongs to the real
+/// notes), with a test for the reset.
+#[test]
+fn every_settings_field_has_a_decoy_decision() {
+    let crate::settings::Settings {
+        // kept: what an observer sees first, nothing secret
+        save_on_close: _,
+        theme: _,
+        word_wrap: _,
+        minimize_to_tray: _,
+        min_password_length: _,
+        font_family: _,
+        font_size: _,
+        save_key: _,
+        save_modifiers: _,
+        language: _,
+        auto_lock: _,
+        lock_on_system_lock: _,
+        clipboard_clear: _,
+        auto_save: _,
+        show_line_numbers: _,
+        hotkey_modifiers: _,
+        hotkey_key: _,
+        max_attachment_size_mb: _,
+        max_total_attachments_mb: _,
+        passgen: _,
+        exclude_from_capture: _,
+        window_width: _,
+        window_height: _,
+        window_x: _,
+        window_y: _,
+        window_maximized: _,
+        // reset (`a_new_decoy_carries_no_secret_of_the_real_notes`)
+        totp_2fa: _,
+        totp_2fa_secret: _,
+        totp_entries: _,
+        vault_categories: _,
+        active_tab: _,
+        duress: _,
+        // reset (`a_new_decoy_starts_with_the_default_panel_widths`)
+        vault_panel_width: _,
+        totp_panel_width: _,
+        attach_panel_width: _,
+        prompts_panel_width: _,
+        // reset (`a_new_decoy_carries_no_openbao_setting_of_the_real_notes`)
+        openbao_url: _,
+        openbao_mount: _,
+        openbao_path: _,
+        openbao_token: _,
+    } = crate::settings::Settings::default();
+}
