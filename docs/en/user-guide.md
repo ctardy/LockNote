@@ -861,8 +861,10 @@ server, and nothing is deleted from the vault.
    **Path**: a folder (every secret in it; sub-folders are not read) or one
    secret, empty for the whole mount.
 2. **Token**. If a token is stored in the note, leave the field empty to use
-   it. **Remember the token in this note** keeps it, encrypted with the note;
-   unchecked, a stored token is forgotten.
+   it: it is only sent to the server it was stored for, so after changing
+   the URL, type the token again. **Remember the token in this note** keeps
+   it, encrypted with the note (the box is checked each time the window
+   opens); unchecked, a stored token is forgotten.
 3. **Fetch** ("Contacting host..."). **Cancel** abandons the request.
 4. LockNote then shows what would change in the category **OpenBao**
    (created on the first import): the secrets to add and those whose value
@@ -871,12 +873,19 @@ server, and nothing is deleted from the vault.
    `<secret>/<field>`.
 
 Secrets with the same name in another category are never touched; a secret
-removed from the server stays in the vault. The token is never written to a
-full backup (`.lnbak`); restoring one keeps the token of the current note.
-Messages: "Access denied (403)..." (wrong or expired token, or no right to
-read the path), "Nothing found at this path (404).", "The server did not
-answer in time.", "Cannot reach the server: ...". If the note locks while the
-window is open, the window closes and nothing is imported.
+removed from the server stays in the vault. Skipped and counted in the
+preview: sub-folders, deleted secrets, names that are invalid (brackets,
+invisible characters, more than 200 characters) and values holding a NUL
+character or larger than 256 KiB. A path whose values add up to more than
+8 MiB is refused: choose a narrower one. The token is never written to a
+full backup (`.lnbak`); restoring one (or importing an exe) keeps the token
+of the current note only if it names the same OpenBao server, otherwise the
+token is dropped. Messages: "Access denied (401/403)..." (wrong or expired
+token, or no right to read the path), "Nothing found at this path (404).",
+"The server did not answer in time." (20 s per request, 2 minutes in all),
+"Cannot reach the server: ...", "The stored token belongs to another
+server...". If the note locks while the window is open, the window closes
+and nothing is imported.
 
 ## 10. Prompts
 

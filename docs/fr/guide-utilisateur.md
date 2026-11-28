@@ -958,8 +958,11 @@ jamais envoyé au serveur, et rien n'est supprimé du coffre.
    (`secret` par défaut), **Chemin** : un dossier (tous ses secrets ; les
    sous-dossiers ne sont pas lus) ou un secret, vide pour tout le montage.
 2. **Jeton**. Si un jeton est enregistré dans la note, laissez le champ vide
-   pour l'utiliser. **Mémoriser le jeton dans cette note** le conserve,
-   chiffré avec la note ; décochée, un jeton enregistré est oublié.
+   pour l'utiliser : il n'est envoyé qu'au serveur pour lequel il a été
+   enregistré ; après un changement d'URL, saisissez-le à nouveau.
+   **Mémoriser le jeton dans cette note** le conserve, chiffré avec la note
+   (la case est cochée à chaque ouverture de la fenêtre) ; décochée, un jeton
+   enregistré est oublié.
 3. **Récupérer** (« Connexion à hôte... »). **Annuler** abandonne la requête.
 4. LockNote montre alors ce qui changerait dans la catégorie **OpenBao**
    (créée au premier import) : les secrets à ajouter et ceux dont la valeur
@@ -968,13 +971,20 @@ jamais envoyé au serveur, et rien n'est supprimé du coffre.
    secret du coffre nommé `<secret>/<champ>`.
 
 Les secrets de même nom dans une autre catégorie ne sont jamais touchés ; un
-secret retiré du serveur reste dans le coffre. Le jeton n'est jamais écrit
-dans une sauvegarde complète (`.lnbak`) ; en restaurer une conserve le jeton
-de la note actuelle. Messages : « Accès refusé (403)... » (jeton faux ou
-expiré, ou sans droit de lecture sur le chemin), « Rien à ce chemin (404). »,
-« Le serveur n'a pas répondu à temps. », « Serveur injoignable : ... ». Si la
-note se verrouille pendant que la fenêtre est ouverte, la fenêtre se ferme
-et rien n'est importé.
+secret retiré du serveur reste dans le coffre. Ignorés et comptés dans
+l'aperçu : les sous-dossiers, les secrets supprimés, les noms invalides
+(crochets, caractères invisibles, plus de 200 caractères) et les valeurs qui
+contiennent un caractère NUL ou dépassent 256 Kio. Un chemin dont les
+valeurs dépassent 8 Mio au total est refusé : choisissez un chemin plus
+précis. Le jeton n'est jamais écrit dans une sauvegarde complète
+(`.lnbak`) ; en restaurer une (ou importer un exe) conserve le jeton de la
+note actuelle seulement si elle désigne le même serveur OpenBao, sinon le
+jeton est abandonné. Messages : « Accès refusé (401/403)... » (jeton faux ou
+expiré, ou sans droit de lecture sur le chemin), « Rien à ce chemin
+(404). », « Le serveur n'a pas répondu à temps. » (20 s par requête, 2
+minutes au total), « Serveur injoignable : ... », « Le jeton enregistré
+appartient à un autre serveur... ». Si la note se verrouille pendant que la
+fenêtre est ouverte, la fenêtre se ferme et rien n'est importé.
 
 ## 10. Prompts
 
