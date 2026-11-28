@@ -1155,8 +1155,12 @@ passe de contrainte...** > **Remplacer le leurre** en écrit un nouveau
 (nouveau mot de passe de contrainte et nouveau texte).
 
 **Le désactiver.** **Mot de passe de contrainte...** > **Désactiver**. Le
-leurre est remplacé par des données aléatoires de même taille : le fichier
-garde sa taille et sa forme.
+leurre est remplacé par des données aléatoires, aussi grandes que le plus
+grand des deux contenus : le fichier garde sa forme et ne rétrécit jamais.
+
+**Remplacer le leurre** et **Désactiver** demandent d'abord « Le leurre actuel
+sera perdu : il n'est conservé dans aucune sauvegarde. Continuer ? ». La
+sauvegarde de sécurité ne contient que vos notes, jamais le leurre.
 
 **Règles.**
 
@@ -1168,6 +1172,9 @@ garde sa taille et sa forme.
   notes.
 - Votre mot de passe ne peut pas devenir le mot de passe de contrainte (ni
   l'inverse) : « Ce mot de passe ne peut pas être utilisé pour cette note. »
+  Le mot de passe reste inchangé. (Les deux contenus s'ouvriraient sinon
+  avec le même mot de passe, et LockNote refuserait d'ouvrir l'un comme
+  l'autre.)
 - Le leurre reprend votre langue, votre thème et vos verrouillages, sans votre
   double authentification, vos entrées TOTP ni vos catégories du coffre.
 - Une sauvegarde complète ou un export fait dans le leurre ne contient que le
@@ -1176,7 +1183,9 @@ garde sa taille et sa forme.
 - Le déverrouillage essaie les deux contenus à chaque fois : il prend environ
   deux fois plus de temps qu'avant, quel que soit le mot de passe tapé.
 - Une fois défini (même après **Désactiver**), le fichier ne s'ouvre plus avec
-  LockNote 2.2 ou plus ancien : ils répondent « mot de passe incorrect ».
+  LockNote 2.2 ou plus ancien : leur fenêtre de déverrouillage affiche une
+  erreur cryptographique (paramètres Argon2 invalides), non comptée comme
+  une tentative ; dans de rares cas, elle affiche « mot de passe incorrect ».
   Gardez une sauvegarde complète si vous pouvez avoir besoin d'une ancienne
   version.
 - Si vous oubliez votre mot de passe, le leurre n'aide pas : les deux contenus
@@ -1201,6 +1210,24 @@ garde sa taille et sa forme.
   vous trahir ; gardez-en une copie ailleurs.
 - Dans le leurre, quelqu'un qui connaît LockNote peut remarquer l'absence du
   bouton **Mot de passe de contrainte...**.
+- Dans le leurre, Changer le mot de passe permet de tester des essais du vrai
+  mot de passe : « Ce mot de passe ne peut pas être utilisé pour cette
+  note » répond à un essai qui ouvre vos notes (une dérivation de clé par
+  essai, sans limite de tentatives). Une copie de l'exe permet de toute
+  façon les mêmes essais hors ligne ; dans les deux cas, c'est la force du
+  mot de passe qui protège.
+- La distance de 3 caractères entre les deux mots de passe est vérifiée à la
+  définition du mot de passe de contrainte, pas quand vous changez votre mot
+  de passe ensuite : LockNote ne connaît jamais l'autre mot de passe, il sait
+  seulement si un nouveau mot de passe l'ouvre.
+- Le leurre et vos notes partagent le dossier des sauvegardes de sécurité et
+  sa rétention : les sauvegardes périodiques faites dans le leurre peuvent
+  faire sortir les sauvegardes automatiques de vos notes des plus récentes
+  conservées (la sauvegarde de sécurité de l'activation est manuelle, jamais
+  purgée). Un changement de mot de passe dans le leurre propose de supprimer
+  toutes les sauvegardes de sécurité, y compris celles de vos notes.
+- `import.log`, écrit en clair à côté des sauvegardes, note une sauvegarde de
+  sécurité manuelle au moment où le mot de passe de contrainte est défini.
 - Il ne résiste pas à une analyse forensique de l'ordinateur (mémoire,
   fichier d'échange, fichiers temporaires d'un enregistrement antérieur,
   copies de l'exe faites avant l'activation).

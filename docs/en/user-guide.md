@@ -1038,7 +1038,12 @@ the decoy and save. Or, from your notes, **Duress password...** >
 **Replace the decoy** writes a new one (new duress password and text).
 
 **Disable it.** **Duress password...** > **Disable**. The decoy is replaced by
-random data of the same size: the file keeps its size and its shape.
+random data, as large as the bigger of the decoy and your notes: the file
+keeps its shape and never shrinks.
+
+**Replace** and **Disable** first ask "The current decoy will be lost: it is
+not kept in any backup. Continue?". The safety backup holds your notes only,
+never the decoy.
 
 **Rules.**
 
@@ -1047,7 +1052,9 @@ random data of the same size: the file keeps its size and its shape.
 - In the decoy, the Security window has no **Duress password...** button, so
   nothing done in the decoy can overwrite your notes.
 - Your password cannot be changed to the duress password (and the reverse):
-  "This password cannot be used for this note."
+  "This password cannot be used for this note." The password stays as it
+  was. (Both contents would then open with one password, and LockNote would
+  refuse to open either.)
 - The decoy starts with your language, theme and locks, without your
   two-factor check, TOTP entries or vault categories.
 - A full backup or an export made in the decoy holds the decoy only. An
@@ -1056,8 +1063,10 @@ random data of the same size: the file keeps its size and its shape.
 - Unlocking tries both contents every time, so it takes about twice as long
   as before, whichever password you type.
 - Once set (even after **Disable**), the file can no longer be opened by
-  LockNote 2.2 or older: they answer "wrong password". Keep a full backup if
-  you may need an older version.
+  LockNote 2.2 or older: their unlock window shows a cryptographic error
+  (invalid Argon2 parameters), not counted as an attempt; in rare cases it
+  shows "wrong password" instead. Keep a full backup if you may need an
+  older version.
 - If you forget your password, the decoy does not help: the two contents are
   not linked.
 
@@ -1079,6 +1088,21 @@ random data of the same size: the file keeps its size and its shape.
   elsewhere.
 - Someone in the decoy who knows LockNote may notice the missing
   **Duress password...** button.
+- In the decoy, Change password can test guesses at your real password:
+  "This password cannot be used for this note" answers a guess that opens
+  your notes (one key derivation per try, no attempt limit). A copy of the
+  exe allows the same guesses offline anyway; a strong password is the
+  protection in both cases.
+- The 3-character distance between the two passwords is checked when the
+  duress password is set, not when you change your password later: LockNote
+  never knows the other password, only whether a new one opens it.
+- The decoy and your notes share the safety backups folder and its
+  retention: periodic backups made in the decoy can push the automatic
+  backups of your notes out of the newest ones kept (the safety backup of
+  the setup is manual, never purged). A password change in the decoy offers
+  to delete every safety backup, those of your notes included.
+- `import.log`, written in clear next to the backups, records a manual
+  safety backup at the moment the duress password is set.
 - It does not resist a forensic analysis of the computer (memory, swap,
   staging files of an earlier save, copies of the exe made before the
   feature was set).

@@ -154,12 +154,14 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   always tries both, so the time does not tell which one opened (and takes
   two key derivations). Enabling first writes a safety backup (no backup, no
   change) and then saves the note and the decoy in one atomic save; Disable
-  replaces the decoy by random data of the same size. The lock screen only
+  replaces the decoy by random data of the same size. Replace and Disable
+  ask first, since the old decoy is not kept in any backup. The lock screen only
   reopens the content it locked. The decoy's session offers nothing that
   could overwrite the real notes. A new password that would open the other
   content is refused. Export from the decoy carries the decoy only; an import
   replaces the open content only. Notes without a duress password keep the
-  exact format of 2.2.0; a note with one cannot be opened by 2.2.0 or older.
+  exact format of 2.2.0; a note with one cannot be opened by 2.2.0 or older
+  (they show a cryptographic error).
   Limits are listed in the user guide (section 12a).
 
 ## [2.2.0] - 2026-11-28
