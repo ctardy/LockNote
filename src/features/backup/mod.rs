@@ -34,6 +34,9 @@
 //
 // Not exported on purpose: session state (active tab, caret line, keys loaded
 // in ssh-agent) and window geometry. They belong to this machine and session.
+// Nor the OpenBao token: it opens a server that holds other secrets, so it
+// stays in the note that holds it (dropped at export and at read, kept by
+// an import, see `portable_settings` and `keep_local_secrets`).
 
 use crate::features::attachments::Attachment;
 use crate::features::prompts::PromptEntry;
@@ -113,6 +116,7 @@ impl Backup {
         self.prompts.clear();
         self.settings.totp_entries.clear();
         self.settings.totp_2fa_secret.zeroize();
+        self.settings.openbao_token.zeroize();
     }
 }
 
@@ -190,7 +194,18 @@ fn portable_settings(settings: &Settings) -> Settings {
     s.attach_panel_width = defaults.attach_panel_width;
     s.prompts_panel_width = defaults.prompts_panel_width;
     s.active_tab = 0;
+    // The OpenBao token opens a server holding other secrets: it stays in
+    // this note and never travels (the URL, mount and path do).
+    zeroize::Zeroize::zeroize(&mut s.openbao_token);
     s
+}
+
+/// Secrets of this note that an import never brings and must not drop:
+/// copied from the current settings `from` into the imported `into` (the
+/// OpenBao token, see `portable_settings`).
+pub fn keep_local_secrets(from: &Settings, into: &mut Settings) {
+    zeroize::Zeroize::zeroize(&mut into.openbao_token);
+    into.openbao_token.push_str(&from.openbao_token);
 }
 
 /// Append `s` as a JSON string literal. Hand-written so secrets go straight
@@ -525,7 +540,11 @@ fn read_v1(root: &mut Map<String, Value>, b: &mut Backup) -> Result<(), BackupEr
         Some(text) => {
             // The settings text holds the secrets: wiped once read (issue #41).
             let text = Zeroizing::new(text);
-            Settings::parse(&text).0
+            let mut settings = Settings::parse(&text).0;
+            // Never written by an export: a token found here is not taken
+            // (`portable_settings`).
+            zeroize::Zeroize::zeroize(&mut settings.openbao_token);
+            settings
         }
         None => Settings::default(),
     };
@@ -858,6 +877,13 @@ mod tests {
             max_total_attachments_mb: _,
             passgen: _,
             exclude_from_capture: _,
+            openbao_url: _,
+            openbao_mount: _,
+            openbao_path: _,
+            // a secret of this note only, emptied by `portable_settings` and
+            // at read (`the_openbao_token_never_travels`), kept by an import
+            // (`keep_local_secrets`)
+            openbao_token: _,
             // machine / session state, reset by `portable_settings`
             window_width: _,
             window_height: _,
@@ -923,6 +949,10 @@ mod tests {
         s.totp_panel_width = 420;
         s.attach_panel_width = 430;
         s.prompts_panel_width = 440;
+        s.openbao_url = "https://vault.example.com:8200".into();
+        s.openbao_mount = "kv".into();
+        s.openbao_path = "team/app".into();
+        s.openbao_token = "hvs.FULL-SETTINGS-TOKEN".into();
         s
     }
 
@@ -1235,6 +1265,53 @@ mod tests {
         assert_eq!(tab_view(&back.tabs), vec![("Note 1".into(), String::new(), None)]);
         assert!(back.snapshots.is_empty() && back.secrets.is_empty() && back.attachments.is_empty());
         assert!(back.prompts.is_empty());
+    }
+
+    /// The OpenBao URL, mount and path travel like any setting; the token
+    /// never does: not written by an export, not taken from an old exe, not
+    /// read from a file that holds one.
+    #[test]
+    fn the_openbao_token_never_travels() {
+        let mut b = sample();
+        b.settings.openbao_url = "https://vault.example.com".into();
+        b.settings.openbao_mount = "kv".into();
+        b.settings.openbao_path = "team".into();
+        b.settings.openbao_token = "hvs.MUST-NOT-TRAVEL".into();
+
+        let bytes = encode(&b, PW, FAST).unwrap();
+        let back = decode(&bytes, PW).unwrap();
+        assert_eq!(back.settings.openbao_url, "https://vault.example.com");
+        assert_eq!(back.settings.openbao_mount, "kv");
+        assert_eq!(back.settings.openbao_path, "team");
+        assert_eq!(back.settings.openbao_token, "");
+        let json = to_json(&b, FORMAT);
+        assert!(!json.contains("MUST-NOT-TRAVEL") && !json.contains("openbao_token"));
+
+        let got = decode_exe_payload(&exe_payload(&b, None, true), PW).unwrap();
+        assert_eq!(got.settings.openbao_url, "https://vault.example.com");
+        assert_eq!(got.settings.openbao_token, "");
+
+        let forged = seal_json(
+            r#"{"format":1,"settings":"[LOCKNOTE_SETTINGS]\nopenbao_url=https://h\nopenbao_token=hvs.FORGED\n[/LOCKNOTE_SETTINGS]\n","tabs":[]}"#,
+            1,
+        );
+        let read = decode(&forged, PW).unwrap();
+        assert_eq!(read.settings.openbao_url, "https://h");
+        assert_eq!(read.settings.openbao_token, "", "a token found in a backup is not taken");
+    }
+
+    /// Restoring a backup (or importing an exe) keeps the token this note
+    /// holds: the import carries none, and must not drop it silently.
+    #[test]
+    fn an_import_keeps_this_notes_openbao_token() {
+        let mut current = Settings::default();
+        current.openbao_token = "hvs.LOCAL".into();
+        let mut imported = decode(&encode(&sample(), PW, FAST).unwrap(), PW).unwrap().settings;
+        keep_local_secrets(&current, &mut imported);
+        assert_eq!(imported.openbao_token, "hvs.LOCAL");
+        let mut none = Settings::default();
+        keep_local_secrets(&Settings::default(), &mut none);
+        assert_eq!(none.openbao_token, "");
     }
 
     #[test]

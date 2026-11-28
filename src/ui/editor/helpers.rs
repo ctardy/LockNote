@@ -930,6 +930,7 @@ pub(super) fn zeroize_settings_secrets(s: &mut crate::settings::Settings) {
     }
     s.totp_entries.clear();
     s.totp_2fa_secret.zeroize();
+    s.openbao_token.zeroize();
 }
 
 /// Put the 2FA secret a dialog returned into the settings. The two are

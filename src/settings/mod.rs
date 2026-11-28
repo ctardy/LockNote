@@ -166,6 +166,15 @@ pub struct Settings {
     /// (`ui::capture_exclusion`). Off by default; written only when on, so
     /// a note that never turned it on keeps the header of earlier versions.
     pub exclude_from_capture: bool,
+    /// OpenBao sync (Tools > Sync with OpenBao...): server URL, KV v2 mount
+    /// and path, empty until the first sync. They travel in a backup.
+    pub openbao_url: String,
+    pub openbao_mount: String,
+    pub openbao_path: String,
+    /// The OpenBao token, kept in the encrypted note only when the user
+    /// asks to remember it. A secret: redacted in Debug, wiped on drop,
+    /// never in a backup (see `features::backup::portable_settings`).
+    pub openbao_token: String,
 }
 
 // Custom Debug: redact the 2FA seed. All other fields are fine to print
@@ -211,7 +220,11 @@ impl std::fmt::Debug for Settings {
                 .field("totp_panel_width", &self.totp_panel_width)
                 .field("attach_panel_width", &self.attach_panel_width)
                 .field("prompts_panel_width", &self.prompts_panel_width)
-                .field("exclude_from_capture", &self.exclude_from_capture);
+                .field("exclude_from_capture", &self.exclude_from_capture)
+                .field("openbao_url", &self.openbao_url)
+                .field("openbao_mount", &self.openbao_mount)
+                .field("openbao_path", &self.openbao_path)
+                .field("openbao_token", &"<redacted>");
         }
         ds.finish()
     }
@@ -226,6 +239,7 @@ impl std::fmt::Debug for Settings {
 impl Drop for Settings {
     fn drop(&mut self) {
         zeroize::Zeroize::zeroize(&mut self.totp_2fa_secret);
+        zeroize::Zeroize::zeroize(&mut self.openbao_token);
     }
 }
 
@@ -295,6 +309,10 @@ impl Default for Settings {
             attach_panel_width: crate::ui::side_panel::default_width(crate::ui::side_panel::SidePanel::Attach),
             prompts_panel_width: crate::ui::side_panel::default_width(crate::ui::side_panel::SidePanel::Prompts),
             exclude_from_capture: false,
+            openbao_url: String::new(),
+            openbao_mount: String::new(),
+            openbao_path: String::new(),
+            openbao_token: String::new(),
         }
     }
 
@@ -593,6 +611,17 @@ impl Settings {
                     Err(_) => eprintln!("settings: invalid passgen_symbol_set ignored"),
                 }
             }
+            // OpenBao sync: taken as written (the dialog validates them
+            // before use and before storing).
+            "openbao_url" => self.openbao_url = value.to_string(),
+            "openbao_mount" => self.openbao_mount = value.to_string(),
+            "openbao_path" => self.openbao_path = value.to_string(),
+            "openbao_token" => {
+                // A later line replaces the token: the earlier one is wiped
+                // in place first (same as the 2FA secret, issue #41).
+                zeroize::Zeroize::zeroize(&mut self.openbao_token);
+                self.openbao_token.push_str(value);
+            }
             _ => {
                 // Unknown keys silently ignored
             }
@@ -607,6 +636,16 @@ impl Settings {
     /// and the secrets go straight into it, never through a `format!`
     /// temporary (issue #41). The caller wraps the result in `Zeroizing`.
     pub fn serialize(&self, note_text: &str) -> String {
+        for (key, value) in [
+            ("openbao_url", &self.openbao_url),
+            ("openbao_mount", &self.openbao_mount),
+            ("openbao_path", &self.openbao_path),
+            ("openbao_token", &self.openbao_token),
+        ] {
+            if value.contains(['\n', '\r']) {
+                eprintln!("WARN settings: {} holds a line break, not written", key);
+            }
+        }
         let mut len = ByteCount(0);
         self.write_serialized(note_text, &mut len)
             .expect("counting bytes never fails");
@@ -706,6 +745,28 @@ impl Settings {
             if self.exclude_from_capture {
                 write!(w, "exclude_from_capture={}\n", bool_str(true))?;
             }
+            // OpenBao sync: only once set, so a note that never synced keeps
+            // the header of earlier versions. A value with a line break would
+            // inject a key: never written (the dialog refuses it first).
+            for (key, value) in [
+                ("openbao_url", &self.openbao_url),
+                ("openbao_mount", &self.openbao_mount),
+                ("openbao_path", &self.openbao_path),
+                ("openbao_token", &self.openbao_token),
+            ] {
+                if value.is_empty() {
+                    continue;
+                }
+                if value.contains(['\n', '\r']) {
+                    // Logged by `serialize` (this runs twice per save).
+                    continue;
+                }
+                // The token goes in as it stands, no formatting (issue #41).
+                w.write_str(key)?;
+                w.write_char('=')?;
+                w.write_str(value)?;
+                w.write_char('\n')?;
+            }
         }
 
         w.write_str(FOOTER)?;
@@ -793,6 +854,10 @@ mod tests {
             totp_panel_width: 280,
             attach_panel_width: 280,
             prompts_panel_width: 320,
+            openbao_url: String::new(),
+            openbao_mount: String::new(),
+            openbao_path: String::new(),
+            openbao_token: String::new(),
             exclude_from_capture: false,
         }
     }
@@ -821,6 +886,58 @@ mod tests {
             let (s, _) = Settings::parse(&format!("[LOCKNOTE_SETTINGS]\nlock_on_system_lock={}\n[/LOCKNOTE_SETTINGS]\n", value));
             assert_eq!(s.lock_on_system_lock, expected, "value {:?}", value);
         }
+    }
+
+    // ── OpenBao sync settings ──
+
+    #[test]
+    fn openbao_settings_roundtrip() {
+        let mut s = Settings::default();
+        s.openbao_url = "https://vault.example.com:8200".into();
+        s.openbao_mount = "kv/team".into();
+        s.openbao_path = "app/prod".into();
+        s.openbao_token = "hvs.CAESIJ-token".into();
+        let text = s.serialize("note");
+        let (back, note) = Settings::parse(&text);
+        assert_eq!(note, "note");
+        assert_eq!(back.openbao_url, s.openbao_url);
+        assert_eq!(back.openbao_mount, s.openbao_mount);
+        assert_eq!(back.openbao_path, s.openbao_path);
+        assert_eq!(back.openbao_token, s.openbao_token);
+    }
+
+    /// A note that never synced keeps the settings header of earlier
+    /// versions byte for byte: the keys are written only once set.
+    #[test]
+    fn openbao_keys_are_not_written_until_set() {
+        let text = Settings::default().serialize("");
+        assert!(!text.contains("openbao"), "{text}");
+        let (back, _) = Settings::parse("[LOCKNOTE_SETTINGS]\ntheme=light\n[/LOCKNOTE_SETTINGS]\n");
+        assert_eq!((back.openbao_url.as_str(), back.openbao_mount.as_str(), back.openbao_path.as_str(), back.openbao_token.as_str()), ("", "", "", ""));
+        let mut only_url = Settings::default();
+        only_url.openbao_url = "https://h".into();
+        let text = only_url.serialize("");
+        assert!(text.contains("openbao_url=https://h\n") && !text.contains("openbao_token"), "{text}");
+    }
+
+    #[test]
+    fn the_openbao_token_is_redacted_from_debug() {
+        let mut s = Settings::default();
+        s.openbao_token = "hvs.SECRET-TOKEN".into();
+        let shown = format!("{:?}", s);
+        assert!(!shown.contains("hvs.SECRET-TOKEN") && shown.contains("openbao_token: \"<redacted>\""), "{shown}");
+    }
+
+    /// A value holding a line break would end the settings line and inject
+    /// a key: refused at write, the key is left out (the dialog validates
+    /// before storing, this is the last guard).
+    #[test]
+    fn an_openbao_value_with_a_line_break_is_not_written() {
+        let mut s = Settings::default();
+        s.openbao_path = "a\ntheme=light".into();
+        s.openbao_token = "t\r\nx".into();
+        let text = s.serialize("");
+        assert!(!text.contains("openbao_path") && !text.contains("openbao_token") && !text.contains("theme=light"), "{text}");
     }
 
     #[test]
@@ -1299,6 +1416,12 @@ mod tests {
             // Off: these bytes are frozen from before the option existed
             // (written only when on; `exclude_from_capture_*` tests it on).
             exclude_from_capture: false,
+            // Added after the freeze: empty keeps the pinned bytes (the keys
+            // are only written once set; `openbao_settings_roundtrip`).
+            openbao_url: String::new(),
+            openbao_mount: String::new(),
+            openbao_path: String::new(),
+            openbao_token: String::new(),
         }
     }
 
@@ -1601,7 +1724,10 @@ exclude_from_capture={v}
         assert!(in_order(&migrate, "let portable = portable_settings(&settings);", "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);"));
         assert!(in_order(&migrate, "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);", "Ok(Backup {\n        settings: portable,"));
         let import = source_region("src/features/backup/mod.rs", "fn read_v1(", "\n}\n");
-        assert!(import.contains("let text = Zeroizing::new(text);\n            Settings::parse(&text).0"));
+        assert!(import.contains(
+            "let text = Zeroizing::new(text);\n            let mut settings = Settings::parse(&text).0;"
+        ));
+        assert!(import.contains("zeroize::Zeroize::zeroize(&mut settings.openbao_token);"), "a token read from a backup is dropped");
     }
 
     /// Issue #42: every `Settings` wipes its 2FA secret when dropped (a
@@ -1612,7 +1738,9 @@ exclude_from_capture={v}
         fn wipes_on_drop<T: zeroize::ZeroizeOnDrop>(_: &T) {}
         wipes_on_drop(&Settings::default());
         let drop_impl = source_region("src/settings/mod.rs", "impl Drop for Settings {", "\n}\n");
-        assert!(drop_impl.contains("    fn drop(&mut self) {\n        zeroize::Zeroize::zeroize(&mut self.totp_2fa_secret);\n    }"));
+        assert!(drop_impl.contains(
+            "    fn drop(&mut self) {\n        zeroize::Zeroize::zeroize(&mut self.totp_2fa_secret);\n        zeroize::Zeroize::zeroize(&mut self.openbao_token);\n    }"
+        ));
         // The fallback keeps its values (written without struct update).
         let f = Settings::parse_fallback();
         assert_eq!(f.min_password_length, 4);

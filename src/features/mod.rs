@@ -47,6 +47,9 @@ pub mod stego;
 
 pub mod ssh_keys;
 
+// OpenBao / Vault KV v2 sync (read only): Tools > Sync with OpenBao...
+pub mod openbao;
+
 // Password generator (Tools menu and the vault's secret dialog).
 pub mod passgen;
 

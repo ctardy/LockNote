@@ -662,6 +662,8 @@ impl EditorForm {
             settings.window_height = current.window_height;
             settings.window_maximized = current.window_maximized;
             crate::ui::side_panel::keep_machine_panel_widths(&current, &mut settings);
+            // The OpenBao token never travels: the note keeps its own.
+            crate::features::backup::keep_local_secrets(&current, &mut settings);
         }
         settings.active_tab = 0;
         let new_mode = crate::theme::mode_for_choice(settings.theme);

@@ -1394,8 +1394,10 @@
         let mut s = crate::settings::Settings::default();
         s.totp_2fa_secret = "JBSWY3DPEHPK3PXP".into();
         s.totp_entries.push(crate::settings::TotpEntry { name: "x".into(), secret: "GEZDGNBVGY3TQOJQ".into() });
+        s.openbao_token = "hvs.TOKEN".into();
         zeroize_settings_secrets(&mut s);
         assert!(s.totp_2fa_secret.is_empty() && s.totp_entries.is_empty());
+        assert!(s.openbao_token.is_empty(), "the OpenBao token is wiped with the other secrets");
     }
 
     /// Issue #38: the 2FA secret a dialog returns replaces the one in the
