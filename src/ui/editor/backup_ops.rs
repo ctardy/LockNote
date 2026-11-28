@@ -664,6 +664,9 @@ impl EditorForm {
             crate::ui::side_panel::keep_machine_panel_widths(&current, &mut settings);
             // The OpenBao token never travels: the note keeps its own.
             crate::features::backup::keep_local_secrets(&current, &mut settings);
+            // Duress password: file state. An import replaces the open
+            // content only; the claim on the other slot stays this session's.
+            settings.duress = current.duress;
         }
         settings.active_tab = 0;
         let new_mode = crate::theme::mode_for_choice(settings.theme);

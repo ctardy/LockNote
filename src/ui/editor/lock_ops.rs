@@ -28,18 +28,23 @@ impl EditorForm {
         };
         let (_hint, encrypted) = crate::storage::split_hint_and_encrypted(&raw_payload);
         let parent = if let nwg::ControlHandle::Hwnd(h) = self.window.handle { h as isize } else { 0 };
+        // Duress password: only this session's slot unlocks it (the other
+        // password is a wrong one here, after the same work).
+        let own = self.slots.borrow().as_ref().map(|s| s.own());
         // The unlock window is not a registered LockNote dialog: counted as
         // a modal through the guard (pass 5).
         let unlocked = {
             let _modal = self.modal();
-            crate::ui::dialogs::unlock::show_with_parent(&encrypted, parent)
+            crate::ui::dialogs::unlock::show_with_parent(&encrypted, parent, own)
         };
         match unlocked {
-            Some((password, decrypted_text)) => {
+            Some((password, opened)) => {
                 // The decrypted text (wrapped by `crypto::decrypt`, issue
                 // #42), its decompressed form and the payload read from it
                 // are in wrappers, wiped on drop (issue #41).
-                let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&decrypted_text));
+                let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));
+                drop(opened.text);
+                let slots = opened.slots;
                 let (settings, note_text) = crate::settings::Settings::parse(&decrypted_text);
                 let note_text = Zeroizing::new(note_text);
 
@@ -51,9 +56,11 @@ impl EditorForm {
                 // this session stay, saved or not.
                 let mut settings = settings;
                 crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
+                settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
                 *self.settings.borrow_mut() = settings;
                 // The capture exclusion of the settings read back.
                 let capture = self.apply_capture_exclusion();
+                *self.slots.borrow_mut() = slots;
 
                 // Restore every block + the session (decryption succeeded,
                 // so the state captured at lock time can be consumed).
@@ -628,9 +635,11 @@ impl EditorForm {
 
         self.lock_status_msg.set(Tone::Neutral, &t("unlock.decrypting"));
 
-        match crate::crypto::decrypt(&encrypted, pw.as_str()) {
-            Ok(plaintext) => {
-                self.restore_after_unlock(pw, plaintext);
+        // Duress password: only this session's slot lifts the lock.
+        let own = self.slots.borrow().as_ref().map(|s| s.own());
+        match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::Expect::Session(own)) {
+            Ok(opened) => {
+                self.restore_after_unlock(pw, opened);
             }
             Err(err) => {
                 // Same anti-oracle classification as UnlockDialog: only
@@ -732,7 +741,7 @@ impl EditorForm {
 
     /// Parse the decrypted payload and restore editor state in place.
     /// Shared between the inline unlock flow and (future) alternative paths.
-    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, plaintext: Zeroizing<String>) {
+    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, opened: crate::features::duress::Opened) {
         // A wipe still pending from the lock must not hit the restored notes.
         self.wipe_pending.set(false);
         *self.password.borrow_mut() = password;
@@ -740,15 +749,19 @@ impl EditorForm {
         // The decrypted text (wrapped by `crypto::decrypt`, issue #42), its
         // decompressed form and the payload read from it are in wrappers,
         // wiped on drop (issue #41).
-        let plaintext = Zeroizing::new(crate::features::compression::decompress(&plaintext));
+        let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));
+        drop(opened.text);
+        let slots = opened.slots;
         let (mut settings, note_text) = crate::settings::Settings::parse(&plaintext);
         let note_text = Zeroizing::new(note_text);
         // The side panel widths of this session stay, saved or not.
         crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
+        settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
         // Settings first: the payload parse needs them (vault categories).
         *self.settings.borrow_mut() = settings;
         // The capture exclusion of the settings read back.
         let capture = self.apply_capture_exclusion();
+        *self.slots.borrow_mut() = slots;
 
         // Decryption succeeded (we are only called on Ok), so the state
         // captured at lock time can be consumed now.

@@ -197,6 +197,9 @@ fn portable_settings(settings: &Settings) -> Settings {
     // The OpenBao token opens a server holding other secrets: it stays in
     // this note and never travels (the URL, mount and path do).
     zeroize::Zeroize::zeroize(&mut s.openbao_token);
+    // File state: whether this note owns the second slot of ITS file
+    // (duress password). A backup restored elsewhere has no such slot.
+    s.duress = defaults.duress;
     s
 }
 
@@ -441,9 +444,18 @@ pub fn decode(bytes: &[u8], password: &str) -> Result<Backup, BackupError> {
 /// like in an export.
 pub fn decode_exe_payload(raw_payload: &[u8], password: &str) -> Result<Backup, BackupError> {
     let (_hint, encrypted) = crate::storage::split_hint_and_encrypted(raw_payload);
-    check_kdf_cost(&encrypted)?;
+    // A two-slot payload (duress password): the cost of each slot is checked
+    // before any derivation, then the slot the password opens is imported.
+    if crate::features::duress::is_two_slot(&encrypted) {
+        let slots = crate::features::duress::split(&encrypted).map_err(|e| BackupError::Corrupt(e.to_string()))?;
+        for slot in slots {
+            check_kdf_cost(slot)?;
+        }
+    } else {
+        check_kdf_cost(&encrypted)?;
+    }
     let plain: Zeroizing<String> =
-        crate::crypto::decrypt(&encrypted, password).map_err(|e| match e {
+        crate::features::duress::open(&encrypted, password).map(|o| o.text).map_err(|e| match e {
             crate::crypto::CryptoError::HmacMismatch => BackupError::WrongPasswordOrCorrupt,
             other => BackupError::Corrupt(other.to_string()),
         })?;
@@ -907,6 +919,9 @@ mod tests {
             totp_panel_width: _,
             attach_panel_width: _,
             prompts_panel_width: _,
+            // file state (duress password: owner of the second slot of this
+            // exe), reset by `portable_settings`, kept by an import
+            duress: _,
         } = Settings::default();
     }
 
@@ -951,6 +966,7 @@ mod tests {
             symbol_set: "-_#".into(),
         };
         s.exclude_from_capture = true;
+        s.duress = crate::settings::DuressRole::Enabled;
         s.window_width = 1234;
         s.window_height = 777;
         s.window_x = 10;
@@ -1890,6 +1906,177 @@ mod tests {
         assert_eq!(b.secrets[0], SecretEntry::in_category("gmail", "n0uveau", "Work"));
         assert_frozen_1_2_27_ssh_key(&b.secrets);
         assert_frozen_1_2_27_blocks(&b);
+    }
+
+    // ── Duress password (two-slot payload) ──
+
+    const DECOY_PW: &str = "decoy password 9";
+
+    /// A two-slot payload built like `EditorForm::save_note` then the duress
+    /// activation: real notes = `b`, decoy = one tab.
+    fn two_slot_payload(b: &Backup, hint: Option<&str>) -> Vec<u8> {
+        let state = crate::features::session_state::SessionState::default();
+        let mut settings = b.settings.clone();
+        settings.duress = crate::settings::DuressRole::Enabled;
+        let note = crate::features::payload::compose(&b.tabs, &b.prompts, &b.secrets, &b.attachments, &state);
+        let real = crate::features::compression::compress(&settings.serialize(&note));
+        let decoy_tabs = vec![NoteTab::with_content("Note 1", "milk\neggs", None)];
+        let decoy_note = crate::features::payload::compose(&decoy_tabs, &[], &[], &[], &state);
+        let decoy = crate::features::compression::compress(&Settings::default().serialize(&decoy_note));
+        let (enc, _) = crate::features::duress::enable(&real, PW, &decoy, DECOY_PW, None, FAST).unwrap();
+        let mut out = Vec::new();
+        if let Some(h) = hint {
+            out.extend_from_slice(b"HNT\x00");
+            out.extend_from_slice(&(h.len() as u16).to_le_bytes());
+            out.extend_from_slice(h.as_bytes());
+        }
+        out.extend_from_slice(&enc);
+        out
+    }
+
+    /// Import from another LockNote of a file with a duress password: the
+    /// content the given password opens, and only that one; the setting
+    /// that owns the second slot never comes along.
+    #[test]
+    fn exe_payload_with_two_slots_imports_the_slot_of_the_password() {
+        // Categories must belong to the user's list, as in a real note.
+        let mut b = sample();
+        b.secrets = vec![SecretEntry::in_category("gmail", "s3cret", "Work")];
+        for hint in [None, Some("h")] {
+            let payload = two_slot_payload(&b, hint);
+            let real = decode_exe_payload(&payload, PW).unwrap();
+            assert_eq!(tab_view(&real.tabs), tab_view(&b.tabs));
+            assert_eq!(real.secrets, b.secrets);
+            assert_eq!(real.settings.duress, crate::settings::DuressRole::None);
+            let decoy = decode_exe_payload(&payload, DECOY_PW).unwrap();
+            assert_eq!(tab_view(&decoy.tabs), vec![("Note 1".to_string(), "milk\neggs".to_string(), None)]);
+            assert!(decoy.secrets.is_empty() && decoy.attachments.is_empty() && decoy.prompts.is_empty());
+            assert_eq!(decode_exe_payload(&payload, "nope").unwrap_err(), BackupError::WrongPasswordOrCorrupt);
+        }
+    }
+
+    #[test]
+    fn exe_payload_with_two_slots_refuses_a_forged_kdf_cost_in_either_slot() {
+        let payload = two_slot_payload(&sample(), None);
+        let [_, slot1] = crate::features::duress::split(&payload).unwrap();
+        let slot1_at = payload.len() - slot1.len();
+        for at in [16, slot1_at] {
+            let mut p = payload.clone();
+            let off = at + crate::crypto::SALT_SIZE + crate::crypto::IV_SIZE;
+            p[off..off + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            assert!(matches!(decode_exe_payload(&p, PW), Err(BackupError::Corrupt(_))), "slot at {at}");
+        }
+        let mut p = payload.clone();
+        p[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(matches!(decode_exe_payload(&p, PW), Err(BackupError::Corrupt(_))));
+    }
+
+    /// The export of a session (the decoy's included) carries what it holds
+    /// and never the setting that owns the second slot of its exe.
+    #[test]
+    fn the_duress_setting_never_travels_in_a_backup() {
+        let mut b = sample();
+        b.settings.duress = crate::settings::DuressRole::Enabled;
+        let back = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+        assert_eq!(back.settings.duress, crate::settings::DuressRole::None);
+        b.settings.duress = crate::settings::DuressRole::Disabled;
+        let back = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+        assert_eq!(back.settings.duress, crate::settings::DuressRole::None);
+    }
+
+    const FROZEN_DURESS_EXE: &[u8] = include_bytes!("fixtures/v2_3_duress_exe_payload.bin");
+    const FROZEN_DURESS_PW: &str = "fixture-duress-real";
+    const FROZEN_DURESS_DECOY_PW: &str = "fixture-duress-decoy";
+
+    /// The notes of the duress fixture, by password.
+    fn frozen_duress_notes() -> (Vec<NoteTab>, Vec<SecretEntry>, Vec<NoteTab>) {
+        (
+            vec![
+                NoteTab::with_content("R\u{e9}el", "compte: 1234\n[TAB:x] pas un onglet", None),
+                NoteTab::with_content("Codes", "porte 4711", Some("red")),
+            ],
+            vec![SecretEntry::in_category("banque", "s3cret\nligne 2", "Banque")],
+            vec![NoteTab::with_content("Note 1", "Courses : lait, \u{153}ufs", None)],
+        )
+    }
+
+    /// Written once (`write_frozen_duress_fixture`, ignored) by the code that
+    /// introduced the duress password: a fake program, the marker and a
+    /// two-slot payload (default Argon2 cost) staged by `write_data_in`, as
+    /// the activation writes it. Never regenerated: fix the reader.
+    #[test]
+    fn frozen_duress_exe_opens_each_content_with_its_password() {
+        let (real_tabs, real_secrets, decoy_tabs) = frozen_duress_notes();
+        let d = exe_dir("duress", "LockNote.exe", FROZEN_DURESS_EXE);
+        let payload = crate::storage::read_data_in(&d.staging, &d.exe).unwrap().expect("notes in the exe");
+        let (hint, encrypted) = crate::storage::split_hint_and_encrypted(&payload);
+        assert_eq!(hint, "");
+        assert!(crate::features::duress::is_two_slot(&encrypted));
+        let [a, b] = crate::features::duress::split(&encrypted).unwrap();
+        assert_eq!(a.len(), b.len(), "both slots have the same size");
+
+        // Startup with the password: the real notes, owner of the slot.
+        let opened = crate::features::duress::open(&encrypted, FROZEN_DURESS_PW).unwrap();
+        let own = opened.slots.as_ref().expect("two slots").own();
+        let text = crate::features::compression::decompress(&opened.text);
+        let (s, note) = Settings::parse(&text);
+        assert_eq!(s.duress, crate::settings::DuressRole::Enabled);
+        let parsed = crate::features::payload::parse_payload(&note, &crate::features::vault::categories::effective(&s.vault_categories));
+        assert_eq!(tab_view(&parsed.tabs), tab_view(&real_tabs));
+        assert_eq!(parsed.secrets, real_secrets);
+
+        // Startup with the duress password: the decoy, the other slot.
+        let opened = crate::features::duress::open(&encrypted, FROZEN_DURESS_DECOY_PW).unwrap();
+        assert_eq!(opened.slots.as_ref().expect("two slots").own(), 1 - own);
+        let text = crate::features::compression::decompress(&opened.text);
+        let (s, note) = Settings::parse(&text);
+        assert_eq!(s.duress, crate::settings::DuressRole::None);
+        let parsed = crate::features::payload::parse_payload(&note, &crate::features::vault::categories::effective(&s.vault_categories));
+        assert_eq!(tab_view(&parsed.tabs), tab_view(&decoy_tabs));
+        assert!(parsed.secrets.is_empty());
+
+        assert!(matches!(
+            crate::features::duress::open(&encrypted, "fixture-duress"),
+            Err(crate::crypto::CryptoError::HmacMismatch)
+        ));
+    }
+
+    /// Wrote `fixtures/v2_3_duress_exe_payload.bin` once, over the empty
+    /// placeholder that let this module compile before. Refuses any file
+    /// with content: the fixture is frozen.
+    #[test]
+    #[ignore]
+    fn write_frozen_duress_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/features/backup/fixtures/v2_3_duress_exe_payload.bin");
+        let existing = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        assert_eq!(existing, 0, "frozen fixture: never regenerated");
+        let (real_tabs, real_secrets, decoy_tabs) = frozen_duress_notes();
+        let program = b"MZ fake program of the duress fixture".to_vec();
+        let d = exe_dir("duress-write", "LockNote.exe", &program);
+        let state = crate::features::session_state::SessionState::default();
+        let mut real_settings = Settings::default();
+        real_settings.language = crate::settings::Language::Fr;
+        real_settings.vault_categories = vec!["Banque".into(), "Divers".into()];
+        real_settings.duress = crate::settings::DuressRole::Enabled;
+        let real_note = crate::features::payload::compose(&real_tabs, &[], &real_secrets, &[], &state);
+        let real = crate::features::compression::compress(&real_settings.serialize(&real_note));
+        let mut decoy_settings = Settings::default();
+        decoy_settings.language = crate::settings::Language::Fr;
+        let decoy_note = crate::features::payload::compose(&decoy_tabs, &[], &[], &[], &state);
+        let decoy = crate::features::compression::compress(&decoy_settings.serialize(&decoy_note));
+        let (payload, _) = crate::features::duress::enable(
+            &real,
+            FROZEN_DURESS_PW,
+            &decoy,
+            FROZEN_DURESS_DECOY_PW,
+            None,
+            crate::features::duress::DEFAULT_KDF,
+        )
+        .unwrap();
+        let (mut session, _) = crate::storage::open_session_in(&d.staging, &d.exe).unwrap();
+        crate::storage::write_data_in(&d.staging, &mut session, &payload).unwrap();
+        let image = std::fs::read(crate::storage::get_tmp_path_in(&d.staging, &d.exe)).unwrap();
+        std::fs::write(&path, image).unwrap();
     }
 
     const FROZEN_1_2_1_EXE: &[u8] = include_bytes!("fixtures/v1_2_1_exe_payload.bin");

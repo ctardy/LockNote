@@ -730,8 +730,12 @@ mod tests {
     fn issue42_decrypted_text_is_wrapped_up_to_the_callers() {
         fn wipes_on_drop<T: zeroize::ZeroizeOnDrop>() {}
         let _: fn(&[u8], &str) -> Result<Zeroizing<String>, CryptoError> = decrypt;
-        let _: fn(&[u8]) -> Option<(Zeroizing<String>, Zeroizing<String>)> = crate::ui::dialogs::unlock::show;
-        let _: fn(&[u8], isize) -> Option<(Zeroizing<String>, Zeroizing<String>)> = crate::ui::dialogs::unlock::show_with_parent;
+        use crate::features::duress::Opened;
+        let _: fn(&[u8]) -> Option<(Zeroizing<String>, Opened)> = crate::ui::dialogs::unlock::show;
+        let _: fn(&[u8], isize, Option<usize>) -> Option<(Zeroizing<String>, Opened)> = crate::ui::dialogs::unlock::show_with_parent;
+        // The text of an unlock (single blob or slot) stays in its wrapper.
+        let _: fn(Opened) -> Zeroizing<String> = |o| o.text;
+        let _: fn(&[u8], &str) -> Result<Opened, CryptoError> = crate::features::duress::open;
         wipes_on_drop::<Aes256>();
         wipes_on_drop::<Aes256CbcEnc>();
         wipes_on_drop::<Aes256CbcDec>();
@@ -792,17 +796,25 @@ mod tests {
         let read = |p: &str| crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p));
         let unlock = read("src/ui/dialogs/unlock.rs");
         assert!(unlock.contains(
-            "                            Ok(plaintext) => {\n                                *result_clone.borrow_mut() = Some((pw, plaintext));\n"
+            "                            Ok(opened) => {\n                                *result_clone.borrow_mut() = Some((pw, opened));\n"
         ));
         let lock_ops = read("src/ui/editor/lock_ops.rs");
-        assert!(lock_ops.contains("            Ok(plaintext) => {\n                self.restore_after_unlock(pw, plaintext);\n"));
+        assert!(lock_ops.contains("            Ok(opened) => {\n                self.restore_after_unlock(pw, opened);\n"));
+        // The duress reader moves the text of a single blob, or the text of
+        // the slot that opened; the framing is removed into a new wrapper,
+        // the decrypted slot (a wrapper too) wiped on drop.
+        let duress = read("src/features/duress/mod.rs");
+        assert!(duress.contains("        return crypto::decrypt(encrypted, password).map(|text| Opened { text, slots: None });\n"));
+        assert!(duress.contains("        (Ok(text), Err(_)) => (0, text, slot1),\n        (Err(_), Ok(text)) => (1, text, slot0),\n"));
+        assert!(duress.contains("fn unframe(plain: Zeroizing<String>) -> Result<Zeroizing<String>, CryptoError> {"));
+        assert!(duress.contains("    Ok(Zeroizing::new(body.to_string()))\n"));
         let stego = read("src/features/stego/mod.rs");
         assert!(stego.contains("        Ok(mut plaintext) => Ok(std::mem::take(&mut *plaintext)),\n"));
         let backup = read("src/features/backup/mod.rs");
         assert!(backup.contains("    let compressed: Zeroizing<String> =\n        crate::crypto::decrypt(&bytes[HEADER_LEN..], password).map_err("));
-        assert!(backup.contains("    let plain: Zeroizing<String> =\n        crate::crypto::decrypt(&encrypted, password).map_err("));
+        assert!(backup.contains("    let plain: Zeroizing<String> =\n        crate::features::duress::open(&encrypted, password).map(|o| o.text).map_err("));
         // Every production call site is one of those (tests excepted).
-        let calls: usize = ["src/ui/dialogs/unlock.rs", "src/ui/editor/lock_ops.rs", "src/features/stego/mod.rs", "src/features/backup/mod.rs", "src/ui/mod.rs"]
+        let calls: usize = ["src/ui/dialogs/unlock.rs", "src/ui/editor/lock_ops.rs", "src/features/stego/mod.rs", "src/features/backup/mod.rs", "src/ui/mod.rs", "src/features/duress/mod.rs"]
             .iter()
             .map(|p| {
                 let src = read(p);
@@ -810,7 +822,9 @@ mod tests {
                 code.matches("crypto::decrypt(").count()
             })
             .sum();
-        assert_eq!(calls, 5);
+        // stego, backup (.lnbak), duress (single blob, two slots, the
+        // check of a new password against the other slot).
+        assert_eq!(calls, 6);
     }
 
     /// Argon2 memory that cannot be allocated is an error, as it was when the

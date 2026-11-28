@@ -3,7 +3,8 @@
 // Layout (top to bottom):
 //   1. Change Password button (full width, prominent)
 //   2. Security section: password length, PBKDF2 iterations, auto-lock, clipboard, TOTP
-//   3. OK / Cancel buttons
+//   3. Duress password... (not in the session of the decoy, see `features::duress`)
+//   4. OK / Cancel buttons
 //
 // Returns Option<SecurityChanges>: None if cancelled
 
@@ -32,6 +33,9 @@ pub struct SecurityChanges {
     pub totp_2fa_secret: zeroize::Zeroizing<String>,
     pub auto_lock: u32,
     pub clipboard_clear: u32,
+    /// "Duress password..." was clicked: the changes apply like OK, then the
+    /// caller opens the duress flow.
+    pub open_duress: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -131,8 +135,13 @@ impl SecurityDialog {
     /// Show the security dialog. `current` is the current settings to pre-fill.
     /// Returns Some(changes) on OK, None on Cancel. `copied_out` receives the
     /// 2FA secret copied in the setup dialog (OK or Cancel), for the caller's
-    /// clipboard guard, wiped on drop (issue #38).
-    pub fn show(current: &Settings, copied_out: &mut Option<zeroize::Zeroizing<String>>) -> Option<SecurityChanges> {
+    /// clipboard guard, wiped on drop (issue #38). `duress_button`: show the
+    /// "Duress password..." button (false in the session of the decoy).
+    pub fn show(
+        current: &Settings,
+        copied_out: &mut Option<zeroize::Zeroizing<String>>,
+        duress_button: bool,
+    ) -> Option<SecurityChanges> {
         let copied: Rc<RefCell<Option<zeroize::Zeroizing<String>>>> = Rc::new(RefCell::new(None));
         let copied_in_handler = copied.clone();
         // Window height from the rows:
@@ -142,7 +151,8 @@ impl SecurityDialog {
         let row_count: i32 = 3;
         let checkbox_count: i32 = 1; // TOTP 2FA
         let section_count: i32 = 1; // Security
-        let win_height = 15 + 50 + section_count * SECTION_H + row_count * ROW_H + checkbox_count * 35 + 15 + 40 + 10;
+        let duress_h: i32 = if duress_button { 40 } else { 0 };
+        let win_height = 15 + 50 + section_count * SECTION_H + row_count * ROW_H + checkbox_count * 35 + duress_h + 15 + 40 + 10;
 
         let mut window = Default::default();
         nwg::Window::builder()
@@ -270,6 +280,20 @@ impl SecurityDialog {
             y += 35;
         }
 
+        // --- Duress password (built only when offered) ---
+        let mut btn_duress = nwg::Button::default();
+        if duress_button {
+            nwg::Button::builder()
+                .text(&t("duress.button"))
+                .parent(&window)
+                .position((LABEL_X, y))
+                .size((270, 30))
+                .font(Some(&font))
+                .build(&mut btn_duress)
+                .expect("duress password button");
+            y += 40;
+        }
+
         // =================================================================
         // Buttons
         // =================================================================
@@ -379,7 +403,8 @@ impl SecurityDialog {
                             }
                         }
                     }
-                    if handle == btn_ok.handle {
+                    let open_duress = duress_button && handle == btn_duress.handle;
+                    if handle == btn_ok.handle || open_duress {
                         let pw_idx = cmb_pw.selection().unwrap_or(1);
 
                         let (totp_enabled, totp_secret) = totp_state_clone.borrow().clone();
@@ -391,6 +416,7 @@ impl SecurityDialog {
                             totp_2fa_secret: totp_secret,
                             auto_lock: AUTO_LOCK_VALUES[cmb_autolock.selection().unwrap_or(4)],
                             clipboard_clear: CLIPBOARD_VALUES[cmb_clipboard.selection().unwrap_or(2)],
+                            open_duress,
                         });
                         nwg::stop_thread_dispatch();
                     } else if handle == btn_cancel.handle {
@@ -436,6 +462,7 @@ mod tests {
             totp_2fa_secret: zeroize::Zeroizing::new("JBSWY3DPEHPK3PXP".to_string()),
             auto_lock: 0,
             clipboard_clear: 0,
+            open_duress: false,
         };
         wiped_on_drop(&changes.totp_2fa_secret);
         wiped_on_drop(changes.new_password.as_ref().expect("password"));
@@ -446,6 +473,6 @@ mod tests {
     /// wrapper that wipes it on drop.
     #[test]
     fn the_copied_2fa_secret_is_handed_back_wiped_on_drop() {
-        let _: fn(&Settings, &mut Option<zeroize::Zeroizing<String>>) -> Option<SecurityChanges> = SecurityDialog::show;
+        let _: fn(&Settings, &mut Option<zeroize::Zeroizing<String>>, bool) -> Option<SecurityChanges> = SecurityDialog::show;
     }
 }

@@ -370,6 +370,14 @@ pub struct EditorForm {
     /// request may still land): kept while absent. Not persisted: the next
     /// run sees them for what they are by then.
     ssh_agent_unconfirmed: RefCell<Vec<String>>,
+    /// Duress password (`features::duress`): the slot of this session and
+    /// the other slot, written back unchanged at each save. `None` for a
+    /// note with a single blob (the format of every version).
+    slots: RefCell<Option<crate::features::duress::SlotContext>>,
+    /// A change of the other slot the next save applies (enable, replace
+    /// or disable the duress password), then clears. Set and cleared by
+    /// `duress_ops` only.
+    slot_change: RefCell<Option<duress_ops::SlotChange>>,
 }
 
 impl EditorForm {
@@ -380,6 +388,7 @@ impl EditorForm {
         password: Zeroizing<String>,
         content: String,
         settings: crate::settings::Settings,
+        slots: Option<crate::features::duress::SlotContext>,
     ) {
         // `run` lasts the whole session: the payload is wiped once loaded,
         // the active tab's text once in the editor (issue #42).
@@ -401,6 +410,7 @@ impl EditorForm {
         // the main window (built hidden) before it is first shown; a failure
         // is told once it is shown.
         let capture = form.apply_capture_exclusion();
+        *form.slots.borrow_mut() = slots;
         // Split the payload into its blocks and restore the saved session
         // (single pipeline shared with the unlock paths, see load_payload).
         let (content, cursor_line) = form.load_payload(&payload, None);
@@ -551,6 +561,7 @@ mod case_ops;
 mod zoom;
 mod undo_watch;
 mod markdown_preview;
+mod duress_ops;
 
 #[allow(unused_imports)]
 use self::helpers::*;

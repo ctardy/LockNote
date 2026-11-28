@@ -1115,7 +1115,7 @@
         assert!(sec.contains("TotpSetupDialog::show(\"LockNote 2FA\", None, &mut setup_copied)"));
         assert!(sec.contains("*copied_out = copied.borrow_mut().take();"));
         let prefs = crate::read_source(root.join("editor").join("prefs_ops.rs"));
-        let at = prefs.find("SecurityDialog::show(&current, &mut copied)").expect("copied passed");
+        let at = prefs.find("SecurityDialog::show(&current, &mut copied, duress_button)").expect("copied passed");
         assert!(prefs[at..].find("self.arm_clipboard_guard(copied);").map_or(false, |i| i < 400));
     }
 
@@ -1832,7 +1832,7 @@
         let refused = &body[read..];
         let refused = &refused[..refused.find("};").expect("end of the read")];
         assert!(refused.contains("return Err(SaveFailure::Failed(e.user_message()));"), "{refused}");
-        for later in ["set_tab_content(", "crypto::encrypt(", "write_data(", "self.mark_clean()"] {
+        for later in ["set_tab_content(", "seal_for_save(", "write_data(", "self.mark_clean()"] {
             let at = body.find(later).unwrap_or_else(|| panic!("{later} not found"));
             assert!(at > read, "{later} runs before the strict read");
         }

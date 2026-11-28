@@ -132,14 +132,11 @@ impl EditorForm {
             Zeroizing::new(crate::features::compression::compress(&combined));
         let password = self.password.borrow();
 
-        let encrypted = match crate::crypto::encrypt(
-            &combined,
-            &password,
-            crate::crypto::DEFAULT_M_COST,
-            crate::crypto::DEFAULT_T_COST,
-            crate::crypto::DEFAULT_P_LANES,
-        ) {
-            Ok(bytes) => bytes,
+        // A single blob as in every version (`crypto::encrypt`), or, once a
+        // duress password exists, this session's slot beside the other one
+        // written back unchanged (`features::duress`, `duress_ops`).
+        let (encrypted, new_slots) = match self.seal_for_save(&combined, &password) {
+            Ok(sealed) => sealed,
             Err(e) => {
                 eprintln!("WARN save: failed stage=encrypt err={}", e);
                 return Err(SaveFailure::Failed(t("save.error.encrypt").replace("{}", &e.to_string())));
@@ -148,6 +145,10 @@ impl EditorForm {
 
         match crate::storage::write_data(&self.exe_path, &encrypted) {
             Ok(()) => {
+                // A duress change is the session's from now on (written).
+                if new_slots.is_some() {
+                    *self.slots.borrow_mut() = new_slots;
+                }
                 self.mark_clean();
                 // Tab > Compare with Last Save compares with what was just
                 // written (the tabs were synced above, nothing ran since).

@@ -1724,6 +1724,8 @@ impl EditorForm {
             attachments: RefCell::new(Vec::new()),
             ssh_agent_keys: RefCell::new(Vec::new()),
             ssh_agent_unconfirmed: RefCell::new(Vec::new()),
+            slots: RefCell::new(None),
+            slot_change: RefCell::new(None),
         }
     }
 }

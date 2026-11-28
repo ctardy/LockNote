@@ -9,6 +9,12 @@ impl EditorForm {
     pub(super) fn on_change_password(&self) {
         let min_len = self.settings.borrow().min_password_length;
         if let Some(new_password) = crate::ui::dialogs::create_password::show(min_len) {
+            // Duress password: a password that opens the other slot is
+            // refused (the same words in both sessions).
+            if !self.password_fits_slots(&new_password) {
+                self.inform(&t("security.title"), &t("security.pw_unusable"));
+                return;
+            }
             *self.password.borrow_mut() = new_password;
             self.mark_modified();
             self.offer_purge_auto_backups();
@@ -148,7 +154,9 @@ impl EditorForm {
         let mut current = self.settings.borrow().clone();
         let mut copied = None;
         let epoch = self.lock_epoch();
-        let changes = crate::ui::dialogs::security_dialog::SecurityDialog::show(&current, &mut copied);
+        // The duress password is offered except in the session of the decoy.
+        let duress_button = self.duress_entry() != crate::features::duress::Entry::Hidden;
+        let changes = crate::ui::dialogs::security_dialog::SecurityDialog::show(&current, &mut copied, duress_button);
         // The copy of the settings held TOTP secrets (pass 5).
         zeroize_settings_secrets(&mut current);
         // The 2FA secret copied in its setup is cleared like any copy.
@@ -182,13 +190,25 @@ impl EditorForm {
                 settings.clipboard_clear = changes.clipboard_clear;
             }
             drop(settings);
-            let password_changed = changes.new_password.is_some();
-            if let Some(new_password) = changes.new_password {
+            // Duress password: a password that opens the other slot is
+            // refused, the other changes still apply.
+            let new_password = match changes.new_password {
+                Some(p) if !self.password_fits_slots(&p) => {
+                    self.inform(&t("security.title"), &t("security.pw_unusable"));
+                    None
+                }
+                other => other,
+            };
+            let password_changed = new_password.is_some();
+            if let Some(new_password) = new_password {
                 *self.password.borrow_mut() = new_password;
             }
             self.mark_modified();
             if password_changed {
                 self.offer_purge_auto_backups();
+            }
+            if changes.open_duress && self.still_valid(epoch) {
+                self.on_duress();
             }
         }
     }

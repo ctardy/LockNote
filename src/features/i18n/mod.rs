@@ -505,6 +505,32 @@ fn build_en() -> Dict {
     // Security dialog
     m.insert("security.title", "Security");
     m.insert("security.changepw", "Change Password...");
+    // Duress password (features::duress)
+    m.insert("duress.title", "Duress password");
+    m.insert("duress.button", "Duress password...");
+    m.insert("duress.intro", "A second password that opens a harmless decoy instead of your notes. Give it if you are forced to open LockNote: nothing in the file shows that your notes are there too. Saving with the duress password only changes the decoy.");
+    m.insert("duress.state.none", "Status: not set.");
+    m.insert("duress.state.on", "Status: a decoy is set. Saving here replaces it.");
+    m.insert("duress.state.off", "Status: disabled (no decoy).");
+    m.insert("duress.password", "Duress password:");
+    m.insert("duress.confirm", "Confirm the duress password:");
+    m.insert("duress.text", "Decoy content (what the duress password shows):");
+    m.insert("duress.note", "To change the decoy later, open LockNote with the duress password. Once set, this file can no longer be opened by LockNote 2.2 or older.");
+    m.insert("duress.enable", "Set the decoy");
+    m.insert("duress.replace", "Replace the decoy");
+    m.insert("duress.disable", "Disable");
+    m.insert("duress.err.empty", "Enter a duress password.");
+    m.insert("duress.err.short", "The duress password is too short.");
+    m.insert("duress.err.mismatch", "The two duress passwords differ.");
+    m.insert("duress.err.same", "The duress password must differ from your password.");
+    m.insert("duress.err.close", "The duress password is too close to your password.");
+    m.insert("duress.err.text", "Write the decoy content.");
+    m.insert("duress.enabled", "The duress password is set. A safety backup of your notes was made first (File > Safety backups).");
+    m.insert("duress.disabled", "The duress password is disabled: the decoy is replaced by random data.");
+    m.insert("duress.backup_failed", "Nothing was changed: the safety backup could not be written.\n\n{}");
+    m.insert("duress.save_failed", "Nothing was changed: the note could not be saved.\n\n{}");
+    m.insert("confirmpwd.duress", "Enter your password to set the duress password:");
+    m.insert("security.pw_unusable", "This password cannot be used for this note. Choose another one. The password was not changed.");
     m.insert("security.section", "Security");
 
     // Preferences dialog
@@ -1356,6 +1382,32 @@ fn build_fr() -> Dict {
 
     m.insert("security.title", "S\u{00e9}curit\u{00e9}");
     m.insert("security.changepw", "Changer le mot de passe...");
+    // Duress password (features::duress)
+    m.insert("duress.title", "Mot de passe de contrainte");
+    m.insert("duress.button", "Mot de passe de contrainte...");
+    m.insert("duress.intro", "Un second mot de passe qui ouvre un leurre anodin au lieu de vos notes. Donnez-le si l'on vous force \u{00e0} ouvrir LockNote : rien dans le fichier ne montre que vos notes y sont aussi. Enregistrer avec le mot de passe de contrainte ne modifie que le leurre.");
+    m.insert("duress.state.none", "\u{00c9}tat : non d\u{00e9}fini.");
+    m.insert("duress.state.on", "\u{00c9}tat : un leurre est d\u{00e9}fini. L'enregistrer ici le remplace.");
+    m.insert("duress.state.off", "\u{00c9}tat : d\u{00e9}sactiv\u{00e9} (aucun leurre).");
+    m.insert("duress.password", "Mot de passe de contrainte :");
+    m.insert("duress.confirm", "Confirmez le mot de passe de contrainte :");
+    m.insert("duress.text", "Contenu du leurre (ce que montre le mot de passe de contrainte) :");
+    m.insert("duress.note", "Pour modifier le leurre plus tard, ouvrez LockNote avec le mot de passe de contrainte. Une fois d\u{00e9}fini, ce fichier ne s'ouvre plus avec LockNote 2.2 ou plus ancien.");
+    m.insert("duress.enable", "D\u{00e9}finir le leurre");
+    m.insert("duress.replace", "Remplacer le leurre");
+    m.insert("duress.disable", "D\u{00e9}sactiver");
+    m.insert("duress.err.empty", "Saisissez un mot de passe de contrainte.");
+    m.insert("duress.err.short", "Le mot de passe de contrainte est trop court.");
+    m.insert("duress.err.mismatch", "Les deux mots de passe de contrainte diff\u{00e8}rent.");
+    m.insert("duress.err.same", "Le mot de passe de contrainte doit diff\u{00e9}rer de votre mot de passe.");
+    m.insert("duress.err.close", "Le mot de passe de contrainte est trop proche de votre mot de passe.");
+    m.insert("duress.err.text", "R\u{00e9}digez le contenu du leurre.");
+    m.insert("duress.enabled", "Le mot de passe de contrainte est d\u{00e9}fini. Une sauvegarde de s\u{00e9}curit\u{00e9} de vos notes a \u{00e9}t\u{00e9} faite avant (Fichier > Sauvegardes de s\u{00e9}curit\u{00e9}).");
+    m.insert("duress.disabled", "Le mot de passe de contrainte est d\u{00e9}sactiv\u{00e9} : le leurre est remplac\u{00e9} par des donn\u{00e9}es al\u{00e9}atoires.");
+    m.insert("duress.backup_failed", "Rien n'a \u{00e9}t\u{00e9} modifi\u{00e9} : la sauvegarde de s\u{00e9}curit\u{00e9} n'a pas pu \u{00ea}tre \u{00e9}crite.\n\n{}");
+    m.insert("duress.save_failed", "Rien n'a \u{00e9}t\u{00e9} modifi\u{00e9} : la note n'a pas pu \u{00ea}tre enregistr\u{00e9}e.\n\n{}");
+    m.insert("confirmpwd.duress", "Saisissez votre mot de passe pour d\u{00e9}finir le mot de passe de contrainte :");
+    m.insert("security.pw_unusable", "Ce mot de passe ne peut pas \u{00ea}tre utilis\u{00e9} pour cette note. Choisissez-en un autre. Le mot de passe n'a pas \u{00e9}t\u{00e9} chang\u{00e9}.");
     m.insert("security.section", "S\u{00e9}curit\u{00e9}");
     m.insert("preferences.title", "Pr\u{00e9}f\u{00e9}rences");
 
@@ -2196,6 +2248,32 @@ fn build_es() -> Dict {
 
     m.insert("security.title", "Seguridad");
     m.insert("security.changepw", "Cambiar contrase\u{00f1}a...");
+    // Duress password (features::duress)
+    m.insert("duress.title", "Contrase\u{00f1}a de coacci\u{00f3}n");
+    m.insert("duress.button", "Contrase\u{00f1}a de coacci\u{00f3}n...");
+    m.insert("duress.intro", "Una segunda contrase\u{00f1}a que abre un se\u{00f1}uelo inofensivo en lugar de sus notas. D\u{00e9}la si le obligan a abrir LockNote: nada en el archivo muestra que sus notas tambi\u{00e9}n est\u{00e1}n ah\u{00ed}. Guardar con la contrase\u{00f1}a de coacci\u{00f3}n solo cambia el se\u{00f1}uelo.");
+    m.insert("duress.state.none", "Estado: no definida.");
+    m.insert("duress.state.on", "Estado: hay un se\u{00f1}uelo. Guardar aqu\u{00ed} lo reemplaza.");
+    m.insert("duress.state.off", "Estado: desactivada (sin se\u{00f1}uelo).");
+    m.insert("duress.password", "Contrase\u{00f1}a de coacci\u{00f3}n:");
+    m.insert("duress.confirm", "Confirme la contrase\u{00f1}a de coacci\u{00f3}n:");
+    m.insert("duress.text", "Contenido del se\u{00f1}uelo (lo que muestra la contrase\u{00f1}a de coacci\u{00f3}n):");
+    m.insert("duress.note", "Para cambiar el se\u{00f1}uelo m\u{00e1}s tarde, abra LockNote con la contrase\u{00f1}a de coacci\u{00f3}n. Una vez definida, LockNote 2.2 o anterior ya no abre este archivo.");
+    m.insert("duress.enable", "Definir el se\u{00f1}uelo");
+    m.insert("duress.replace", "Reemplazar el se\u{00f1}uelo");
+    m.insert("duress.disable", "Desactivar");
+    m.insert("duress.err.empty", "Introduzca una contrase\u{00f1}a de coacci\u{00f3}n.");
+    m.insert("duress.err.short", "La contrase\u{00f1}a de coacci\u{00f3}n es demasiado corta.");
+    m.insert("duress.err.mismatch", "Las dos contrase\u{00f1}as de coacci\u{00f3}n no coinciden.");
+    m.insert("duress.err.same", "La contrase\u{00f1}a de coacci\u{00f3}n debe ser distinta de su contrase\u{00f1}a.");
+    m.insert("duress.err.close", "La contrase\u{00f1}a de coacci\u{00f3}n se parece demasiado a su contrase\u{00f1}a.");
+    m.insert("duress.err.text", "Escriba el contenido del se\u{00f1}uelo.");
+    m.insert("duress.enabled", "La contrase\u{00f1}a de coacci\u{00f3}n est\u{00e1} definida. Antes se hizo una copia de seguridad de sus notas (Archivo > Copias de seguridad).");
+    m.insert("duress.disabled", "La contrase\u{00f1}a de coacci\u{00f3}n est\u{00e1} desactivada: el se\u{00f1}uelo se reemplaza por datos aleatorios.");
+    m.insert("duress.backup_failed", "No se cambi\u{00f3} nada: no se pudo escribir la copia de seguridad.\n\n{}");
+    m.insert("duress.save_failed", "No se cambi\u{00f3} nada: no se pudo guardar la nota.\n\n{}");
+    m.insert("confirmpwd.duress", "Introduzca su contrase\u{00f1}a para definir la contrase\u{00f1}a de coacci\u{00f3}n:");
+    m.insert("security.pw_unusable", "Esta contrase\u{00f1}a no se puede usar para esta nota. Elija otra. La contrase\u{00f1}a no se ha cambiado.");
     m.insert("security.section", "Seguridad");
     m.insert("preferences.title", "Preferencias");
 
@@ -3037,6 +3115,32 @@ fn build_de() -> Dict {
 
     m.insert("security.title", "Sicherheit");
     m.insert("security.changepw", "Passwort \u{00e4}ndern...");
+    // Duress password (features::duress)
+    m.insert("duress.title", "Zwangspasswort");
+    m.insert("duress.button", "Zwangspasswort...");
+    m.insert("duress.intro", "Ein zweites Passwort, das statt Ihrer Notizen einen harmlosen K\u{00f6}der \u{00f6}ffnet. Geben Sie es an, wenn Sie gezwungen werden, LockNote zu \u{00f6}ffnen: Nichts in der Datei zeigt, dass Ihre Notizen ebenfalls darin sind. Speichern mit dem Zwangspasswort \u{00e4}ndert nur den K\u{00f6}der.");
+    m.insert("duress.state.none", "Status: nicht festgelegt.");
+    m.insert("duress.state.on", "Status: ein K\u{00f6}der ist festgelegt. Speichern hier ersetzt ihn.");
+    m.insert("duress.state.off", "Status: deaktiviert (kein K\u{00f6}der).");
+    m.insert("duress.password", "Zwangspasswort:");
+    m.insert("duress.confirm", "Zwangspasswort best\u{00e4}tigen:");
+    m.insert("duress.text", "Inhalt des K\u{00f6}ders (was das Zwangspasswort zeigt):");
+    m.insert("duress.note", "Um den K\u{00f6}der sp\u{00e4}ter zu \u{00e4}ndern, \u{00f6}ffnen Sie LockNote mit dem Zwangspasswort. Einmal festgelegt, kann LockNote 2.2 oder \u{00e4}lter diese Datei nicht mehr \u{00f6}ffnen.");
+    m.insert("duress.enable", "K\u{00f6}der festlegen");
+    m.insert("duress.replace", "K\u{00f6}der ersetzen");
+    m.insert("duress.disable", "Deaktivieren");
+    m.insert("duress.err.empty", "Geben Sie ein Zwangspasswort ein.");
+    m.insert("duress.err.short", "Das Zwangspasswort ist zu kurz.");
+    m.insert("duress.err.mismatch", "Die beiden Zwangspassw\u{00f6}rter stimmen nicht \u{00fc}berein.");
+    m.insert("duress.err.same", "Das Zwangspasswort muss sich von Ihrem Passwort unterscheiden.");
+    m.insert("duress.err.close", "Das Zwangspasswort ist Ihrem Passwort zu \u{00e4}hnlich.");
+    m.insert("duress.err.text", "Schreiben Sie den Inhalt des K\u{00f6}ders.");
+    m.insert("duress.enabled", "Das Zwangspasswort ist festgelegt. Zuvor wurde eine Sicherheitskopie Ihrer Notizen erstellt (Datei > Sicherheitskopien).");
+    m.insert("duress.disabled", "Das Zwangspasswort ist deaktiviert: Der K\u{00f6}der wird durch Zufallsdaten ersetzt.");
+    m.insert("duress.backup_failed", "Nichts wurde ge\u{00e4}ndert: Die Sicherheitskopie konnte nicht geschrieben werden.\n\n{}");
+    m.insert("duress.save_failed", "Nichts wurde ge\u{00e4}ndert: Die Notiz konnte nicht gespeichert werden.\n\n{}");
+    m.insert("confirmpwd.duress", "Geben Sie Ihr Passwort ein, um das Zwangspasswort festzulegen:");
+    m.insert("security.pw_unusable", "Dieses Passwort kann f\u{00fc}r diese Notiz nicht verwendet werden. W\u{00e4}hlen Sie ein anderes. Das Passwort wurde nicht ge\u{00e4}ndert.");
     m.insert("security.section", "Sicherheit");
     m.insert("preferences.title", "Einstellungen");
 

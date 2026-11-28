@@ -1,7 +1,8 @@
 // UnlockDialog — Password prompt with attempt limiting
 //
 // Max 5 attempts. On each failure displays "Wrong password (N/5)".
-// Returns Option<(Zeroizing<String>, Zeroizing<String>)>: (password, decrypted_text), or None if cancelled/max reached.
+// Returns Option<(Zeroizing<String>, Opened)>: (password, decrypted text + the slot
+// that opened, `features::duress`), or None if cancelled/max reached.
 // Both are wrapped in Zeroizing so their buffers are wiped when the caller drops them
 // (the decrypted text as `crypto::decrypt` returns it, moved, issue #42).
 // Clears TextBox on drop for security.
@@ -11,6 +12,7 @@
 // Unlock button and a quieter Cancel), sized from the window's DPI.
 // Keyboard: Enter unlocks, Esc cancels, Tab goes field -> eye -> Unlock -> Cancel.
 
+use crate::features::duress::{Expect, Opened};
 use crate::ui::lock_card::{self, CardMode, Tone};
 use native_windows_gui as nwg;
 use std::cell::RefCell;
@@ -52,14 +54,16 @@ impl UnlockDialog {
     /// Show the unlock dialog.
     ///
     /// `encrypted_data` is the raw encrypted payload.
-    /// Uses `crate::crypto::decrypt` to attempt decryption.
-    /// Returns Some((password, decrypted_text)) on success, None on cancel/max attempts.
-    pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Zeroizing<String>)> {
-        Self::show_with_parent(encrypted_data, None)
+    /// Uses `crate::features::duress::open_expecting` to attempt decryption
+    /// (a single blob, or the two slots of a duress password).
+    /// Returns Some((password, opened)) on success, None on cancel/max attempts.
+    pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Opened)> {
+        Self::show_with_parent(encrypted_data, None, Expect::Any)
     }
 
     /// Show the unlock dialog, optionally centered on a parent window.
-    pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: Option<isize>) -> Option<(Zeroizing<String>, Zeroizing<String>)> {
+    /// `expect`: any slot at startup, the session's own slot after a lock.
+    pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: Option<isize>, expect: Expect) -> Option<(Zeroizing<String>, Opened)> {
         // Fix #036: hold the global persistence lock for the entire unlock
         // session. An in-flight autosave (non-blocking, try_acquire) will
         // simply skip its tick, and a concurrent autolock (blocking acquire)
@@ -222,7 +226,7 @@ impl UnlockDialog {
         let backoff_remaining: Rc<RefCell<u32>> = Rc::new(RefCell::new(0));
 
         // Result: Some((password, decrypted_text))
-        let result: Rc<RefCell<Option<(Zeroizing<String>, Zeroizing<String>)>>> = Rc::new(RefCell::new(None));
+        let result: Rc<RefCell<Option<(Zeroizing<String>, Opened)>>> = Rc::new(RefCell::new(None));
         let attempts: Rc<RefCell<u32>> = Rc::new(RefCell::new(0));
 
         let window_handle = window.handle;
@@ -277,9 +281,9 @@ impl UnlockDialog {
                         };
                         status.set(Tone::Neutral, &t("unlock.decrypting"));
 
-                        match crate::crypto::decrypt(&data, pw.as_str()) {
-                            Ok(plaintext) => {
-                                *result_clone.borrow_mut() = Some((pw, plaintext));
+                        match crate::features::duress::open_expecting(&data, pw.as_str(), expect) {
+                            Ok(opened) => {
+                                *result_clone.borrow_mut() = Some((pw, opened));
                                 txt_password.set_text("");
                                 nwg::stop_thread_dispatch();
                             }
@@ -442,13 +446,14 @@ fn taskbar_ex_style(ex_style: isize, has_parent: bool) -> isize {
 // ---------------------------------------------------------------------------
 
 /// Show the unlock dialog. Convenience wrapper.
-pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Zeroizing<String>)> {
+pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Opened)> {
     UnlockDialog::show(encrypted_data)
 }
 
-/// Show the unlock dialog centered on a parent window.
-pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: isize) -> Option<(Zeroizing<String>, Zeroizing<String>)> {
-    UnlockDialog::show_with_parent(encrypted_data, Some(parent_hwnd))
+/// Show the unlock dialog centered on a parent window, for a session that is
+/// already open: only its own slot unlocks it (`own`).
+pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: isize, own: Option<usize>) -> Option<(Zeroizing<String>, Opened)> {
+    UnlockDialog::show_with_parent(encrypted_data, Some(parent_hwnd), Expect::Session(own))
 }
 
 #[cfg(test)]

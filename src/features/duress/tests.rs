@@ -1,0 +1,364 @@
+// Tests of the two-slot payload (duress password).
+
+use super::*;
+use crate::settings::DuressRole;
+
+const FAST: Kdf = (8, 1, 1);
+const REAL_PW: &str = "real password 1";
+const DECOY_PW: &str = "groceries-2026";
+const REAL: &str = "LNGZ:real notes \u{e9}\u{6f22}";
+const DECOY: &str = "milk\neggs";
+
+fn enabled() -> (Vec<u8>, SlotContext) {
+    enable(REAL, REAL_PW, DECOY, DECOY_PW, None, FAST).unwrap()
+}
+
+fn slots_of(payload: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let [a, b] = split(payload).unwrap();
+    (a.to_vec(), b.to_vec())
+}
+
+// ── (1) A note without a duress password keeps its format ──
+
+#[test]
+fn without_slots_the_payload_is_the_single_blob_of_every_version() {
+    let payload = seal_payload(REAL, REAL_PW, None, FAST).unwrap();
+    assert!(!is_two_slot(&payload));
+    // Same size as `crypto::encrypt`: header + PKCS7-padded text, no slot.
+    assert_eq!(payload.len(), BLOB_OVERHEAD + (REAL.len() / 16 + 1) * 16);
+    // The reader of 2.2.0 is `crypto::decrypt` on these bytes.
+    assert_eq!(crypto::decrypt(&payload, REAL_PW).unwrap().as_str(), REAL);
+    let opened = open(&payload, REAL_PW).unwrap();
+    assert_eq!(opened.text.as_str(), REAL);
+    assert!(opened.slots.is_none());
+}
+
+#[test]
+fn the_save_of_a_single_blob_note_calls_crypto_encrypt_and_nothing_else() {
+    let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/features/duress/mod.rs"));
+    let start = src.find("pub fn seal_payload(").expect("seal_payload");
+    let body = &src[start..start + src[start..].find("\n}\n").expect("end")];
+    assert!(body.contains("None => crypto::encrypt(body, password, kdf.0, kdf.1, kdf.2),"), "{body}");
+}
+
+/// The frozen payloads of the earlier versions open through `open`, the
+/// reader of every unlock path, exactly as `crypto::decrypt` reads them.
+#[test]
+fn frozen_single_blob_fixtures_open_unchanged() {
+    for (image, pw) in [
+        (&include_bytes!("../backup/fixtures/v1_2_1_exe_payload.bin")[..], "fixture-1.2.1"),
+        (&include_bytes!("../backup/fixtures/v1_2_27_exe_payload.bin")[..], "fixture-1.2.27"),
+        (&include_bytes!("../backup/fixtures/v1_2_27_tmp_payload.bin")[..], "fixture-1.2.27"),
+    ] {
+        let at = crate::storage::find_marker(image).expect("marker") + crate::storage::get_marker_for_update().len();
+        let (_hint, encrypted) = crate::storage::split_hint_and_encrypted(&image[at..]);
+        assert!(!is_two_slot(&encrypted));
+        let opened = open(&encrypted, pw).unwrap();
+        assert!(opened.slots.is_none());
+        assert_eq!(opened.text.as_str(), crypto::decrypt(&encrypted, pw).unwrap().as_str());
+        assert!(matches!(open(&encrypted, "wrong"), Err(CryptoError::HmacMismatch)));
+    }
+}
+
+// ── Enable, open, wrong password ──
+
+#[test]
+fn each_password_opens_its_own_content() {
+    let (payload, ctx) = enabled();
+    assert!(is_two_slot(&payload));
+    let real = open(&payload, REAL_PW).unwrap();
+    assert_eq!(real.text.as_str(), REAL);
+    assert_eq!(real.slots.as_ref().map(|s| s.own()), Some(ctx.own()));
+    let decoy = open(&payload, DECOY_PW).unwrap();
+    assert_eq!(decoy.text.as_str(), DECOY);
+    assert_eq!(decoy.slots.as_ref().map(|s| s.own()), Some(1 - ctx.own()));
+    // Each session holds the other slot verbatim.
+    let (a, b) = slots_of(&payload);
+    let (mine, theirs) = if ctx.own() == 0 { (a, b) } else { (b, a) };
+    assert_eq!(real.slots.unwrap().other(), &theirs[..]);
+    assert_eq!(decoy.slots.unwrap().other(), &mine[..]);
+}
+
+#[test]
+fn a_wrong_password_is_a_wrong_password() {
+    let (payload, _) = enabled();
+    assert!(matches!(open(&payload, "nope"), Err(CryptoError::HmacMismatch)));
+    assert!(matches!(open(&payload, ""), Err(CryptoError::HmacMismatch)));
+}
+
+#[test]
+fn identical_passwords_are_refused() {
+    assert!(matches!(enable(REAL, REAL_PW, DECOY, REAL_PW, None, FAST), Err(CryptoError::InvalidInput(_))));
+    assert_eq!(validate(REAL_PW, REAL_PW, REAL_PW, 1), Err(Refusal::SameAsPassword));
+}
+
+#[test]
+fn the_slot_of_the_real_notes_is_drawn_at_random() {
+    let mut seen = [false; 2];
+    for _ in 0..64 {
+        let (_, ctx) = enabled();
+        seen[ctx.own()] = true;
+        if seen[0] && seen[1] {
+            return;
+        }
+    }
+    panic!("the real notes always land in the same slot: {:?}", seen);
+}
+
+#[test]
+fn replacing_the_decoy_keeps_the_slot_of_the_real_notes() {
+    for own in [0, 1] {
+        let (payload, ctx) = enable(REAL, REAL_PW, DECOY, DECOY_PW, Some(own), FAST).unwrap();
+        assert_eq!(ctx.own(), own);
+        assert_eq!(open(&payload, REAL_PW).unwrap().slots.unwrap().own(), own);
+    }
+    assert!(enable(REAL, REAL_PW, DECOY, DECOY_PW, Some(2), FAST).is_err());
+}
+
+// ── (7) Sizes ──
+
+#[test]
+fn both_slots_have_the_same_size_once_enabled() {
+    let big = "x".repeat(50_000);
+    for (real, decoy) in [(REAL, DECOY), (big.as_str(), DECOY), (REAL, big.as_str())] {
+        let (payload, _) = enable(real, REAL_PW, decoy, DECOY_PW, None, FAST).unwrap();
+        let (a, b) = slots_of(&payload);
+        assert_eq!(a.len(), b.len());
+        assert_eq!((a.len() - BLOB_OVERHEAD - SLACK) % BUCKET, 0);
+        assert!(a.len() >= slot_len_for(big.len()) || big.len() > real.len().max(decoy.len()));
+    }
+}
+
+#[test]
+fn a_slot_does_not_give_the_exact_size_of_its_text() {
+    let a = seal_slot("a", REAL_PW, FAST, 0).unwrap();
+    let b = seal_slot(&"b".repeat(3000), REAL_PW, FAST, 0).unwrap();
+    assert_eq!(a.len(), b.len());
+    assert_eq!(a.len(), BLOB_OVERHEAD + SLACK + BUCKET);
+    // A compressed note text is a multiple of 4 KiB: it fits in one bucket
+    // and the slack, not two buckets.
+    let c = seal_slot(&"c".repeat(4096), REAL_PW, FAST, 0).unwrap();
+    assert_eq!(c.len(), BLOB_OVERHEAD + SLACK + BUCKET);
+    let d = seal_slot(&"d".repeat(4096 * 3), REAL_PW, FAST, 0).unwrap();
+    assert_eq!(d.len(), BLOB_OVERHEAD + SLACK + 3 * BUCKET);
+}
+
+#[test]
+fn noise_has_the_shape_of_a_slot_and_opens_with_nothing() {
+    let (payload, ctx) = enabled();
+    let noisy = ctx.with_noise();
+    assert_eq!(noisy.own(), ctx.own());
+    assert_eq!(noisy.other().len(), ctx.other().len());
+    assert_ne!(noisy.other(), ctx.other());
+    let at = crypto::SALT_SIZE + crypto::IV_SIZE;
+    assert_eq!(&noisy.other()[at..at + 12], &kdf_params(FAST)[..]);
+    assert!(!other_opens_with(&noisy, DECOY_PW));
+    let p = seal_payload(REAL, REAL_PW, Some(&noisy), FAST).unwrap();
+    assert_eq!(p.len(), payload.len(), "disabling keeps the size of the file");
+    assert_eq!(open(&p, REAL_PW).unwrap().text.as_str(), REAL);
+    assert!(matches!(open(&p, DECOY_PW), Err(CryptoError::HmacMismatch)));
+    let default_noise = noise_slot(0, kdf_params(DEFAULT_KDF));
+    assert_eq!(default_noise.len(), BLOB_OVERHEAD + SLACK + BUCKET);
+    assert_eq!(&default_noise[at..at + 12], &kdf_params(DEFAULT_KDF)[..]);
+}
+
+// ── (4) A save only rewrites the slot of its session ──
+
+#[test]
+fn a_save_with_the_duress_password_keeps_the_real_slot_byte_for_byte() {
+    let (payload, _) = enabled();
+    let decoy = open(&payload, DECOY_PW).unwrap();
+    let ctx = decoy.slots.unwrap();
+    let real_slot_before = ctx.other().to_vec();
+    for text in ["milk\neggs\nbread", "", &"y".repeat(40_000)] {
+        let saved = seal_payload(text, DECOY_PW, Some(&ctx), FAST).unwrap();
+        let (a, b) = slots_of(&saved);
+        let real_slot_after = if ctx.own() == 0 { b } else { a };
+        assert_eq!(real_slot_after, real_slot_before);
+        assert_eq!(open(&saved, REAL_PW).unwrap().text.as_str(), REAL);
+        assert_eq!(open(&saved, DECOY_PW).unwrap().text.as_str(), text);
+    }
+}
+
+#[test]
+fn a_save_with_the_password_keeps_the_decoy_slot_byte_for_byte() {
+    let (payload, ctx) = enabled();
+    let real = open(&payload, REAL_PW).unwrap().slots.unwrap();
+    assert_eq!(real, ctx);
+    let saved = seal_payload("LNGZ:edited", REAL_PW, Some(&real), FAST).unwrap();
+    let (a, b) = slots_of(&saved);
+    assert_eq!(if real.own() == 0 { b } else { a }, ctx.other());
+    assert_eq!(open(&saved, DECOY_PW).unwrap().text.as_str(), DECOY);
+    assert_eq!(open(&saved, REAL_PW).unwrap().text.as_str(), "LNGZ:edited");
+}
+
+#[test]
+fn a_session_pads_its_slot_to_the_size_of_the_other_one() {
+    let (payload, _) = enabled();
+    let decoy_ctx = open(&payload, DECOY_PW).unwrap().slots.unwrap();
+    // The decoy grows past the real slot: only the decoy slot grows.
+    let grown = seal_payload(&"g".repeat(20_000), DECOY_PW, Some(&decoy_ctx), FAST).unwrap();
+    let real_ctx = open(&grown, REAL_PW).unwrap().slots.unwrap();
+    assert!(real_ctx.other().len() > decoy_ctx.other().len());
+    // The next save of the real notes is padded to the decoy's size.
+    let even = seal_payload(REAL, REAL_PW, Some(&real_ctx), FAST).unwrap();
+    let (a, b) = slots_of(&even);
+    assert_eq!(a.len(), b.len());
+}
+
+// ── Unlock of an open session (lock screen) ──
+
+#[test]
+fn a_locked_session_only_reopens_with_its_own_password() {
+    let (payload, ctx) = enabled();
+    assert_eq!(open_as(&payload, REAL_PW, Some(ctx.own())).unwrap().text.as_str(), REAL);
+    assert!(matches!(open_as(&payload, DECOY_PW, Some(ctx.own())), Err(CryptoError::HmacMismatch)));
+    assert_eq!(open_as(&payload, DECOY_PW, Some(1 - ctx.own())).unwrap().text.as_str(), DECOY);
+    assert!(matches!(open_as(&payload, REAL_PW, None), Err(CryptoError::HmacMismatch)));
+    let single = seal_payload(REAL, REAL_PW, None, FAST).unwrap();
+    assert_eq!(open_as(&single, REAL_PW, None).unwrap().text.as_str(), REAL);
+    assert!(matches!(open_as(&single, REAL_PW, Some(0)), Err(CryptoError::HmacMismatch)));
+}
+
+// ── (3) Both derivations always run ──
+
+#[test]
+fn unlock_always_tries_both_slots_before_deciding() {
+    let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/features/duress/mod.rs"));
+    let start = src.find("pub fn open(").expect("open");
+    let body = &src[start..start + src[start..].find("\n}\n").expect("end")];
+    let r0 = body.find("let r0 = crypto::decrypt(slot0, password);").expect("slot 0 tried");
+    let r1 = body.find("let r1 = crypto::decrypt(slot1, password);").expect("slot 1 tried");
+    let decide = body.find("match (r0, r1)").expect("decision");
+    assert!(r0 < r1 && r1 < decide);
+    let between = &body[r0..decide];
+    assert!(!between.contains('?') && !between.contains("return"), "nothing may return between the two: {between}");
+}
+
+// ── Structural errors are not wrong passwords ──
+
+#[test]
+fn a_damaged_layout_is_a_structural_error() {
+    let (payload, ctx) = enabled();
+    // Slot 0 length past the end.
+    let mut p = payload.clone();
+    p[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(matches!(open(&p, REAL_PW), Err(CryptoError::InvalidInput(_))));
+    // Slot 1 too short.
+    let mut p = payload.clone();
+    let len0 = (p.len() - 16 - 10) as u64;
+    p[8..16].copy_from_slice(&len0.to_le_bytes());
+    assert!(matches!(open(&p, REAL_PW), Err(CryptoError::InvalidInput(_))));
+    // Truncated: the last slot fails its HMAC; the first one still opens.
+    let cut = &payload[..payload.len() - 1];
+    let (first_pw, last_pw) = if ctx.own() == 0 { (REAL_PW, DECOY_PW) } else { (DECOY_PW, REAL_PW) };
+    assert!(matches!(open(cut, last_pw), Err(CryptoError::HmacMismatch)));
+    assert!(open(cut, first_pw).is_ok());
+    assert!(matches!(split(b"LNSLOTS1"), Err(CryptoError::InvalidInput(_))));
+}
+
+#[test]
+fn the_framing_of_a_slot_is_read_strictly() {
+    let ok = |s: &str| unframe(Zeroizing::new(s.to_string()));
+    assert_eq!(ok("LNSLOT1:3\nabc   ").unwrap().as_str(), "abc");
+    assert_eq!(ok("LNSLOT1:0\n").unwrap().as_str(), "");
+    for bad in ["LNSLOT2:3\nabc", "LNSLOT1:\nabc", "LNSLOT1:x\nabc", "LNSLOT1:5\nabc", "LNSLOT1:3\nabcd", "LNSLOT1:3", "LNSLOT1:+3\nabc"] {
+        assert!(matches!(ok(bad), Err(CryptoError::InvalidInput(_))), "{bad:?}");
+    }
+    // A length that cuts a character is refused, never sliced.
+    assert!(ok("LNSLOT1:1\n\u{e9}").is_err());
+}
+
+// ── Password changes ──
+
+#[test]
+fn a_new_password_that_opens_the_other_slot_is_detected() {
+    let (payload, _) = enabled();
+    let real = open(&payload, REAL_PW).unwrap().slots.unwrap();
+    assert!(other_opens_with(&real, DECOY_PW));
+    assert!(!other_opens_with(&real, "something else"));
+    let decoy = open(&payload, DECOY_PW).unwrap().slots.unwrap();
+    assert!(other_opens_with(&decoy, REAL_PW));
+}
+
+// ── Validation of the duress password ──
+
+#[test]
+fn the_duress_password_is_validated() {
+    assert_eq!(validate("", "", REAL_PW, 4), Err(Refusal::Empty));
+    assert_eq!(validate("abc", "abc", REAL_PW, 4), Err(Refusal::TooShort));
+    assert_eq!(validate("abcdef", "abcdeg", REAL_PW, 4), Err(Refusal::Mismatch));
+    assert_eq!(validate("real password 2", "real password 2", REAL_PW, 4), Err(Refusal::TooClose));
+    assert_eq!(validate("real password", "real password", REAL_PW, 4), Err(Refusal::TooClose));
+    assert_eq!(validate("real passwor", "real passwor", REAL_PW, 4), Ok(()), "distance 3 is enough");
+    assert_eq!(validate(DECOY_PW, DECOY_PW, REAL_PW, 4), Ok(()));
+    assert_eq!(distance("kitten", "sitting"), 3);
+    assert_eq!(distance("", "abc"), 3);
+    assert_eq!(distance("\u{e9}t\u{e9}", "ete"), 2);
+    for r in [Refusal::Empty, Refusal::TooShort, Refusal::Mismatch, Refusal::SameAsPassword, Refusal::TooClose] {
+        assert!(r.key().starts_with("duress.err."));
+    }
+}
+
+// ── What the Security dialog offers ──
+
+#[test]
+fn the_entry_is_hidden_in_the_session_that_does_not_own_the_other_slot() {
+    let (_, ctx) = enabled();
+    assert_eq!(entry(None, DuressRole::None), Entry::Offer);
+    assert_eq!(entry(Some(&ctx), DuressRole::Enabled), Entry::Owner { enabled: true });
+    assert_eq!(entry(Some(&ctx), DuressRole::Disabled), Entry::Owner { enabled: false });
+    assert_eq!(entry(Some(&ctx), DuressRole::None), Entry::Hidden);
+    assert_eq!(reconcile(None, DuressRole::Enabled), DuressRole::None);
+    assert_eq!(reconcile(Some(&ctx), DuressRole::Enabled), DuressRole::Enabled);
+    assert_eq!(reconcile(Some(&ctx), DuressRole::None), DuressRole::None);
+}
+
+#[test]
+fn the_debug_output_holds_no_slot_bytes() {
+    let (_, ctx) = enabled();
+    let s = format!("{:?}", ctx);
+    assert!(s.contains("other_len"), "{s}");
+    assert!(s.len() < 80, "{s}");
+}
+
+#[test]
+fn open_expecting_follows_its_expectation() {
+    let (payload, ctx) = enabled();
+    assert!(open_expecting(&payload, DECOY_PW, Expect::Any).is_ok());
+    assert!(open_expecting(&payload, REAL_PW, Expect::Any).is_ok());
+    assert!(open_expecting(&payload, REAL_PW, Expect::Session(Some(ctx.own()))).is_ok());
+    assert!(matches!(open_expecting(&payload, DECOY_PW, Expect::Session(Some(ctx.own()))), Err(CryptoError::HmacMismatch)));
+}
+
+/// The decoy keeps what an observer sees first and nothing secret.
+#[test]
+fn a_new_decoy_carries_no_secret_of_the_real_notes() {
+    use crate::settings::{Language, Settings, ThemeChoice, TotpEntry};
+    let mut base = Settings::default();
+    base.language = Language::Fr;
+    base.theme = ThemeChoice::Light;
+    base.auto_lock = 3;
+    base.totp_2fa = true;
+    base.totp_2fa_secret = "JBSWY3DPEHPK3PXP".into();
+    base.totp_entries = vec![TotpEntry { name: "bank".into(), secret: "GEZDGNBVGY3TQOJQ".into() }];
+    base.vault_categories = vec!["Banque".into()];
+    base.duress = DuressRole::Enabled;
+    base.active_tab = 2;
+    let s = decoy_settings(&base);
+    assert_eq!((s.language, s.theme, s.auto_lock), (Language::Fr, ThemeChoice::Light, 3));
+    assert!(!s.totp_2fa && s.totp_2fa_secret.is_empty() && s.totp_entries.is_empty());
+    assert!(s.vault_categories.is_empty());
+    assert_eq!(s.duress, DuressRole::None);
+    assert_eq!(s.active_tab, 0);
+
+    let body = decoy_body(&base, "milk\r\neggs");
+    let text = crate::features::compression::decompress(&body);
+    assert!(!text.contains("JBSWY3DPEHPK3PXP") && !text.contains("GEZDGNBVGY3TQOJQ") && !text.contains("Banque"));
+    let (parsed_settings, note) = Settings::parse(&text);
+    assert_eq!(parsed_settings.duress, DuressRole::None);
+    assert_eq!(parsed_settings.language, Language::Fr);
+    let parsed = crate::features::payload::parse_payload(&note, &crate::features::vault::categories::effective(&[]));
+    assert_eq!(parsed.tabs.len(), 1);
+    assert_eq!(parsed.tabs[0].content, "milk\r\neggs");
+}

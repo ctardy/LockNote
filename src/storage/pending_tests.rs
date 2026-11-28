@@ -2076,3 +2076,44 @@ fn a2_import_with_an_unreadable_tmp_does_not_return_the_older_notes() {
         assert_eq!(read_data_in(&f.staging, &f.exe), Ok(Some(payload(1))), "readable again");
     }
 }
+
+/// Duress password (`features::duress`): a two-slot payload is bytes like any
+/// other for the staging pair, the decision by content and the swap. A save
+/// of the decoy's session goes through them like any save and leaves the
+/// real slot as it was, byte for byte.
+#[test]
+fn two_slot_payload_goes_through_staging_decision_and_swap_unchanged() {
+    use crate::features::duress;
+    const KDF: duress::Kdf = (8, 1, 1);
+    let f = fx("two_slots");
+    // A note with a single blob, as every version writes it.
+    let single = duress::seal_payload("LNGZ:real", "real pw", None, KDF).unwrap();
+    put(&f.exe, &image(b"PROGRAM", &single), 60);
+    let (mut session, current) = f.open();
+    assert_eq!(current, Some(single.clone()));
+
+    // Enabling: one save writes both slots.
+    let (two, ctx) = duress::enable("LNGZ:real", "real pw", "LNGZ:decoy", "decoy pw", None, KDF).unwrap();
+    write_data_in(&f.staging, &mut session, &two).unwrap();
+    assert_eq!(f.decision(), PendingDecision::Promote);
+    assert_eq!(read_data_in(&f.staging, &f.exe), Ok(Some(two.clone())));
+
+    // The exit swaps it in; the next start reads the two slots from the exe.
+    exit_with_swap(&f);
+    assert!(!f.tmp.exists());
+    assert_eq!(read_data_in(&f.staging, &f.exe), Ok(Some(two.clone())));
+    let (mut session, current) = f.open();
+    assert_eq!(current, Some(two.clone()));
+
+    // A session of the decoy saves: staged like any save.
+    let decoy_ctx = duress::open(&two, "decoy pw").unwrap().slots.expect("two slots");
+    let saved = duress::seal_payload("LNGZ:decoy 2", "decoy pw", Some(&decoy_ctx), KDF).unwrap();
+    write_data_in(&f.staging, &mut session, &saved).unwrap();
+    assert_eq!(f.decision(), PendingDecision::Promote);
+    assert_eq!(session.current(), Some(&saved[..]), "what the lock screen reads back");
+    let pending = read_data_in(&f.staging, &f.exe).unwrap().expect("pending notes");
+    let real_slot_of = |p: &[u8]| duress::split(p).unwrap()[ctx.own()].to_vec();
+    assert_eq!(real_slot_of(&pending), real_slot_of(&two), "the real slot is kept byte for byte");
+    assert_eq!(duress::open(&pending, "real pw").unwrap().text.as_str(), "LNGZ:real");
+    assert_eq!(duress::open(&pending, "decoy pw").unwrap().text.as_str(), "LNGZ:decoy 2");
+}

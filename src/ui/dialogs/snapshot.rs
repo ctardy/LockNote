@@ -235,7 +235,8 @@ fn dialog_snapshots() {
     });
     shot!("password_generator", super::password_generator::PasswordGeneratorDialog::show(
         &crate::features::passgen::Options::default(), true, None));
-    shot!("security", super::security_dialog::SecurityDialog::show(&settings, &mut None));
+    shot!("security", super::security_dialog::SecurityDialog::show(&settings, &mut None, true));
+    shot!("duress", super::duress_dialog::DuressDialog::show(crate::features::duress::Entry::Owner { enabled: true }, 6, "password"));
     shot!("ssh_keygen", super::ssh_keygen::SshKeygenDialog::show(&[]));
     shot!("ssh_agent", super::ssh_keygen::SshAgentDialog::show(&["deploy key".to_string()]));
     shot!("totp_setup", super::totp_setup::TotpSetupDialog::show("Mail", None, &mut None));

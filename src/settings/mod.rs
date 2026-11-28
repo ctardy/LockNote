@@ -87,6 +87,38 @@ impl Language {
     }
 }
 
+/// What a note knows of the duress password (key `duress_slot`, written
+/// only when not `None`). Stored in the encrypted settings of the slot that
+/// owns the second one (`features::duress`); the decoy never has it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DuressRole {
+    /// Single-blob note, or the session of a slot that does not own the
+    /// other one (the decoy).
+    None,
+    /// This note owns the second slot and it holds the decoy.
+    Enabled,
+    /// This note owns the second slot and it holds random bytes (disabled).
+    Disabled,
+}
+
+impl DuressRole {
+    fn from_str(s: &str) -> Option<DuressRole> {
+        match s.trim().to_lowercase().as_str() {
+            "on" => Some(DuressRole::Enabled),
+            "off" => Some(DuressRole::Disabled),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> Option<&'static str> {
+        match self {
+            DuressRole::None => None,
+            DuressRole::Enabled => Some("on"),
+            DuressRole::Disabled => Some("off"),
+        }
+    }
+}
+
 /// TOTP entry.
 //
 // Debug is implemented manually below so `{:?}` redacts the base32 secret —
@@ -175,6 +207,9 @@ pub struct Settings {
     /// asks to remember it. A secret: redacted in Debug, wiped on drop,
     /// never in a backup (see `features::backup::portable_settings`).
     pub openbao_token: String,
+    /// Duress password (key `duress_slot`): whether this note owns the
+    /// second slot of its file. File state: never part of a backup.
+    pub duress: DuressRole,
 }
 
 // Custom Debug: redact the 2FA seed. All other fields are fine to print
@@ -224,7 +259,8 @@ impl std::fmt::Debug for Settings {
                 .field("openbao_url", &self.openbao_url)
                 .field("openbao_mount", &self.openbao_mount)
                 .field("openbao_path", &self.openbao_path)
-                .field("openbao_token", &"<redacted>");
+                .field("openbao_token", &"<redacted>")
+                .field("duress", &self.duress);
         }
         ds.finish()
     }
@@ -313,6 +349,7 @@ impl Default for Settings {
             openbao_mount: String::new(),
             openbao_path: String::new(),
             openbao_token: String::new(),
+            duress: DuressRole::None,
         }
     }
 
@@ -573,6 +610,11 @@ impl Settings {
                     self.exclude_from_capture = v;
                 }
             }
+            "duress_slot" => {
+                if let Some(v) = DuressRole::from_str(value) {
+                    self.duress = v;
+                }
+            }
             "passgen_length" => {
                 if let Ok(v) = value.parse::<u32>() {
                     self.passgen.length =
@@ -769,6 +811,11 @@ impl Settings {
                 w.write_str(value)?;
                 w.write_char('\n')?;
             }
+            // Only once the duress password was enabled: the header of every
+            // other note stays the one earlier versions wrote.
+            if let Some(v) = self.duress.as_str() {
+                write!(w, "duress_slot={v}\n")?;
+            }
         }
 
         w.write_str(FOOTER)?;
@@ -867,6 +914,7 @@ mod tests {
             openbao_path: String::new(),
             openbao_token: String::new(),
             exclude_from_capture: false,
+            duress: DuressRole::None,
         }
     }
 
@@ -1458,7 +1506,33 @@ mod tests {
             openbao_mount: String::new(),
             openbao_path: String::new(),
             openbao_token: String::new(),
+            // Left at its default on purpose: the bytes below are frozen
+            // from before the duress password, whose key is only written
+            // once enabled (`duress_slot_is_written_only_once_enabled`).
+            duress: DuressRole::None,
         }
+    }
+
+    /// Duress password: the key is written only once enabled, so the
+    /// header of every other note is the one earlier versions wrote; an
+    /// unknown value falls back to the default like any setting.
+    #[test]
+    fn duress_slot_is_written_only_once_enabled() {
+        let plain = Settings::default().serialize("n");
+        assert!(!plain.contains("duress"), "{plain}");
+        for (role, value) in [(DuressRole::Enabled, "on"), (DuressRole::Disabled, "off")] {
+            let mut s = Settings::default();
+            s.duress = role;
+            let text = s.serialize("note");
+            assert!(text.contains(&format!("\nduress_slot={value}\n")), "{text}");
+            let (back, note) = Settings::parse(&text);
+            assert_eq!(back.duress, role);
+            assert_eq!(note, "note");
+        }
+        let (back, _) = Settings::parse("[LOCKNOTE_SETTINGS]\nduress_slot=maybe\n[/LOCKNOTE_SETTINGS]\nx");
+        assert_eq!(back.duress, DuressRole::None);
+        let (back, _) = Settings::parse("[LOCKNOTE_SETTINGS]\ntheme=light\n[/LOCKNOTE_SETTINGS]\nx");
+        assert_eq!(back.duress, DuressRole::None);
     }
 
     /// Note text of the characterisation: CRLF, non-ASCII, and lines that
@@ -1702,13 +1776,13 @@ exclude_from_capture={v}
         let body = source_region("src/ui/mod.rs", "fn run_session(", "\n}\n");
         assert!(in_order(
             &body,
-            "Some((password, decrypted_text)) => {",
-            "let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&decrypted_text));"
+            "Some((password, opened)) => {",
+            "let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));"
         ));
         assert!(body.contains(
             "crate::settings::Settings::parse(&decrypted_text);\n                    let mut note_text = zeroize::Zeroizing::new(note_text);"
         ));
-        assert!(body.contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings);"));
+        assert!(body.contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);"));
         assert!(in_order(&body, "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);", "return; // TOTP verification failed"));
         assert!(!body.contains(".clone())"), "a copy before a wrap");
     }
@@ -1720,15 +1794,15 @@ exclude_from_capture={v}
         let disk = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn unlock_from_disk(", "\n    }\n");
         assert!(in_order(
             &disk,
-            "Some((password, decrypted_text)) => {",
-            "let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&decrypted_text));"
+            "Some((password, opened)) => {",
+            "let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));"
         ));
         assert!(disk.contains("crate::settings::Settings::parse(&decrypted_text);\n                let note_text = Zeroizing::new(note_text);"));
         let restore = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn restore_after_unlock(", "\n    }\n");
         assert!(restore.starts_with(
-            "    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, plaintext: Zeroizing<String>) {"
+            "    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, opened: crate::features::duress::Opened) {"
         ));
-        assert!(restore.contains("let plaintext = Zeroizing::new(crate::features::compression::decompress(&plaintext));"));
+        assert!(restore.contains("let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));"));
         assert!(restore.contains("crate::settings::Settings::parse(&plaintext);\n        let note_text = Zeroizing::new(note_text);"));
         for body in [&disk, &restore] {
             assert!(!body.contains(".clone())"), "a copy before a wrap");

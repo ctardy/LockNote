@@ -65,6 +65,9 @@ pub mod session_state;
 // takes it apart (startup + unlock).
 pub mod payload;
 
+// Duress password: the two-slot payload (a second password opens a decoy).
+pub mod duress;
+
 // Full backup (export / import of tabs, vault, snapshots, attachments, settings).
 pub mod backup;
 

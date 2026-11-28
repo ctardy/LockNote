@@ -290,7 +290,7 @@ fn run_session(exe_path: PathBuf) {
                 None => return, // User cancelled
             };
             eprintln!("INFO startup: new note lang={}", lang.code());
-            editor::EditorForm::run(exe_path, password, crate::features::payload::new_note_text(lang), settings);
+            editor::EditorForm::run(exe_path, password, crate::features::payload::new_note_text(lang), settings, None);
         }
         Some(raw_payload) => {
             // Strip legacy hint prefix if present (backward compatibility)
@@ -298,14 +298,19 @@ fn run_session(exe_path: PathBuf) {
 
             // Existing data — prompt to unlock
             match dialogs::unlock::show(&encrypted) {
-                Some((password, decrypted_text)) => {
+                Some((password, opened)) => {
                     // The decrypted text (wrapped by `crypto::decrypt`, issue
                     // #42), its decompressed form and the note read from it
                     // are in wrappers, wiped on drop on every way out (#41).
                     // Decompress after decryption
-                    let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&decrypted_text));
+                    let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));
+                    drop(opened.text);
+                    let slots = opened.slots;
                     let (mut settings, note_text) = crate::settings::Settings::parse(&decrypted_text);
                     let mut note_text = zeroize::Zeroizing::new(note_text);
+                    // Duress password: the claim on a second slot holds only
+                    // in a file that has one.
+                    settings.duress = crate::features::duress::reconcile(slots.as_ref(), settings.duress);
 
                     // Initialize i18n language from saved settings (before any further dialogs)
                     {
@@ -332,7 +337,7 @@ fn run_session(exe_path: PathBuf) {
                     crate::theme::set_mode(crate::theme::mode_for_choice(settings.theme));
 
                     // The editor owns the note from here: moved, not copied.
-                    editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings);
+                    editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);
                 }
                 None => {
                     // Unlock failed or cancelled

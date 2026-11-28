@@ -605,9 +605,9 @@ mod tests {
         check(
             "editor/lock_ops.rs",
             "pub(super) fn on_unlock_overlay(&self) {",
-            &["lock_backoff_remaining.get() > 0", "read_masked(self.lock_input.handle", "crate::crypto::decrypt("],
+            &["lock_backoff_remaining.get() > 0", "read_masked(self.lock_input.handle", "crate::features::duress::open_expecting("],
         );
-        check("dialogs/unlock.rs", "if handle == btn_unlock.handle {", &["read_masked(txt_password.handle", "crate::crypto::decrypt(", "*att += 1"]);
+        check("dialogs/unlock.rs", "if handle == btn_unlock.handle {", &["read_masked(txt_password.handle", "crate::features::duress::open_expecting(", "*att += 1"]);
         check(
             "dialogs/create_password.rs",
             "if handle == btn_ok.handle {",
@@ -620,6 +620,11 @@ mod tests {
         );
         check("editor/helpers.rs", "pub(super) fn stego_password_dialog(", &["read_masked(txt_pw.handle", "read_masked(txt_confirm.handle", "*pw != *confirm"]);
         check("dialogs/confirm_password.rs", "if handle == btn_ok.handle {", &["read_masked(txt_password.handle", "constant_time_eq("]);
+        check(
+            "dialogs/duress_dialog.rs",
+            "if handle == btn_save.handle {",
+            &["read_masked(txt_pw.handle", "read_masked(txt_confirm.handle", "read_visible(txt_text.handle", "request_from_fields("],
+        );
         check("dialogs/totp_verify.rs", "if handle == btn_verify.handle {", &["read_visible(txt_code.handle", "totp::verify(", "*att += 1"]);
         check(
             "dialogs/backup_password.rs",

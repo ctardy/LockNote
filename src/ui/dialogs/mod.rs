@@ -13,6 +13,7 @@ pub mod vault_audit;
 pub mod about;
 pub mod preferences_dialog;
 pub mod security_dialog;
+pub mod duress_dialog;
 pub mod temp_files_dialog;
 
 pub mod drop_choice;
