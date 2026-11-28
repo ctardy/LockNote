@@ -162,6 +162,47 @@ fn try_lock<S: LockSteps>(s: &mut S) {
     }
 }
 
+/// What Windows told the main window that makes a lock due when the option
+/// "Lock LockNote when Windows locks or sleeps" is on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum SystemLockEvent {
+    /// WM_WTSSESSION_CHANGE / WTS_SESSION_LOCK (Win+L, screen lock).
+    SessionLocked,
+    /// WM_POWERBROADCAST / PBT_APMSUSPEND (sleep, hibernation).
+    Suspending,
+}
+
+/// The lock event a message of the main window carries, if any.
+pub(super) fn system_lock_event(msg: u32, wparam: usize) -> Option<SystemLockEvent> {
+    use windows::Win32::UI::WindowsAndMessaging::{PBT_APMSUSPEND, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK};
+    match msg {
+        WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_LOCK as usize => Some(SystemLockEvent::SessionLocked),
+        WM_POWERBROADCAST if wparam == PBT_APMSUSPEND as usize => Some(SystemLockEvent::Suspending),
+        _ => None,
+    }
+}
+
+/// Windows locked the session or is going to sleep: with the option on
+/// (`enabled`), the same request as Ctrl+L (`request`). Already locked, or
+/// the session ending: nothing. Returns whether a lock was requested.
+pub(super) fn on_system_lock<S: LockSteps>(s: &mut S, enabled: bool, event: SystemLockEvent) -> bool {
+    if !enabled {
+        eprintln!("INFO lock: system event ignored, option off event={:?}", event);
+        return false;
+    }
+    if s.locked() {
+        eprintln!("INFO lock: system event, already locked event={:?}", event);
+        return false;
+    }
+    if s.exiting() {
+        eprintln!("INFO lock: system event ignored, the session is ending event={:?}", event);
+        return false;
+    }
+    eprintln!("INFO lock: system event, lock requested event={:?} pending={}", event, s.pending());
+    request(s);
+    true
+}
+
 /// The password typed on the curtain was checked (`password_ok`): lift it,
 /// the note comes back with its changes; the reason of a failed save is
 /// shown then. Returns whether it was lifted.
@@ -532,6 +573,108 @@ mod tests {
         f.locked = true;
         assert!(!f.answer_returns(at), "an answer acted while locked");
         assert!(!f.has("destructive"));
+    }
+
+    /// The messages that carry a system lock, and nothing else: unlock,
+    /// resume, the suspend query and other session changes do not lock.
+    #[test]
+    fn only_a_session_lock_or_a_suspend_is_a_system_lock_event() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            PBT_APMQUERYSUSPEND, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, WM_POWERBROADCAST,
+            WM_WTSSESSION_CHANGE, WTS_CONSOLE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_LOGOFF, WTS_SESSION_UNLOCK,
+        };
+        assert_eq!(system_lock_event(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK as usize), Some(SystemLockEvent::SessionLocked));
+        assert_eq!(system_lock_event(WM_POWERBROADCAST, PBT_APMSUSPEND as usize), Some(SystemLockEvent::Suspending));
+        for w in [WTS_SESSION_UNLOCK, WTS_SESSION_LOGOFF, WTS_CONSOLE_DISCONNECT] {
+            assert_eq!(system_lock_event(WM_WTSSESSION_CHANGE, w as usize), None, "session change {}", w);
+        }
+        for w in [PBT_APMQUERYSUSPEND, PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC] {
+            assert_eq!(system_lock_event(WM_POWERBROADCAST, w as usize), None, "power event {}", w);
+        }
+        // The same wParam on another message is not one.
+        assert_eq!(system_lock_event(0x0100, WTS_SESSION_LOCK as usize), None);
+        assert_eq!(system_lock_event(0x0111, PBT_APMSUSPEND as usize), None);
+    }
+
+    /// Windows locks with nothing open: exactly the sequence of Ctrl+L
+    /// (curtain, save, wipe), for both events.
+    #[test]
+    fn a_system_lock_runs_the_sequence_of_ctrl_l() {
+        let mut ctrl_l = Fake::new();
+        request(&mut ctrl_l);
+        for event in [SystemLockEvent::SessionLocked, SystemLockEvent::Suspending] {
+            let mut f = Fake::new();
+            assert!(on_system_lock(&mut f, true, event), "{:?}", event);
+            assert_eq!(f.log, ctrl_l.log, "{:?}", event);
+            assert!(f.locked && !f.curtain && f.epoch == 1, "{:?}", event);
+        }
+    }
+
+    /// Option off: Windows locks, LockNote does nothing (the auto-lock delay
+    /// and Ctrl+L still apply).
+    #[test]
+    fn a_system_lock_with_the_option_off_does_nothing() {
+        for event in [SystemLockEvent::SessionLocked, SystemLockEvent::Suspending] {
+            let mut f = Fake::new();
+            f.dialogs.push(("edit secret", false));
+            assert!(!on_system_lock(&mut f, false, event));
+            assert!(f.log.is_empty() && !f.curtain && !f.locked && f.epoch == 0 && f.dialogs.len() == 1, "{:?}: {:?}", event, f.log);
+        }
+    }
+
+    /// Already locked: nothing (no curtain, no save, no epoch move).
+    #[test]
+    fn a_system_lock_when_already_locked_does_nothing() {
+        let mut f = Fake::new();
+        request(&mut f);
+        assert!(f.locked);
+        let (log, epoch) = (f.log.clone(), f.epoch);
+        assert!(!on_system_lock(&mut f, true, SystemLockEvent::SessionLocked));
+        assert!(!on_system_lock(&mut f, true, SystemLockEvent::Suspending));
+        assert_eq!((f.log.clone(), f.epoch), (log, epoch));
+    }
+
+    /// The session ending (logoff, shutdown): the end-of-session rule (#29)
+    /// owns the note, a system lock does nothing.
+    #[test]
+    fn a_system_lock_while_the_session_ends_does_nothing() {
+        let mut f = Fake::new();
+        f.exiting = true;
+        assert!(!on_system_lock(&mut f, true, SystemLockEvent::Suspending));
+        assert!(f.log.is_empty() && !f.curtain && !f.locked, "{:?}", f.log);
+    }
+
+    /// Windows locks with a dialog open: curtain at once, harmless answers,
+    /// the answer returning later does not act, the wipe only once the
+    /// dialog is gone and the note saved.
+    #[test]
+    fn a_system_lock_under_a_dialog_follows_the_single_rule() {
+        let mut f = Fake::new();
+        f.dialogs.push(("temporary files (busy)", true));
+        let opened_at = f.epoch;
+        assert!(on_system_lock(&mut f, true, SystemLockEvent::SessionLocked));
+        assert!(f.curtain && f.pending && !f.locked && f.has("cancel"), "{:?}", f.log);
+        assert!(!f.answer_returns(opened_at), "an answer acted after the system lock");
+        f.dialogs.clear();
+        tick(&mut f, RECANCEL_EVERY, None);
+        assert!(f.locked && !f.modified, "{:?}", f.log);
+        assert_eq!(f.saves(), 1);
+    }
+
+    /// A failed save: the curtain stays with the changes; a second event
+    /// (lock then sleep) does not save again, the retry keeps its pace.
+    #[test]
+    fn a_system_lock_with_a_failed_save_keeps_the_curtain_and_saves_once() {
+        let mut f = Fake::new();
+        f.save_ok = false;
+        assert!(on_system_lock(&mut f, true, SystemLockEvent::SessionLocked));
+        assert!(on_system_lock(&mut f, true, SystemLockEvent::Suspending), "requested again, not dropped");
+        assert!(f.curtain && f.modified && !f.locked && f.pending, "{:?}", f.log);
+        assert_eq!(f.saves(), 1, "{:?}", f.log);
+        assert_eq!(f.log.iter().filter(|l| *l == "curtain").count(), 1);
+        f.save_ok = true;
+        assert!(tick(&mut f, S2, Some(SAVE_RETRY)).tried);
+        assert!(f.locked, "{:?}", f.log);
     }
 
     #[test]

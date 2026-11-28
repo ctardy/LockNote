@@ -32,6 +32,7 @@ impl EditorForm {
             settings.save_on_close = changes.save_on_close;
             settings.theme = changes.theme;
             settings.minimize_to_tray = changes.minimize_to_tray;
+            settings.lock_on_system_lock = changes.lock_on_system_lock;
             settings.font_family = changes.font_family.clone();
             settings.font_size = changes.font_size;
             settings.save_key = changes.save_key;
@@ -63,6 +64,10 @@ impl EditorForm {
             // Every window follows at once; a failure is told last.
             let capture = self.apply_capture_exclusion();
 
+            // Lock when Windows locks: registered now if the option is on
+            // and it is not yet (a refusal is told at the end).
+            let session_notify = self.ensure_session_notify();
+
             // A new font applies at once and ends the zoom (A2). A refusal
             // is told at the end, once every change is applied: no state
             // change may follow a message, whose loop can run a lock.
@@ -90,6 +95,9 @@ impl EditorForm {
                 self.inform("LockNote", &t("settings.font.failed").replace("{detail}", &e));
             }
             self.tell_capture_exclusion(&capture);
+            if let Some(reason) = session_notify {
+                self.inform("LockNote", &session_notify_failed_text(&reason));
+            }
         }
     }
 

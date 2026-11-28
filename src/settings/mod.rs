@@ -138,6 +138,9 @@ pub struct Settings {
     pub language: Language,
     pub active_tab: u32,
     pub auto_lock: u32,
+    /// Lock when Windows locks the session or goes to sleep (key
+    /// `lock_on_system_lock`, on by default; written only when off).
+    pub lock_on_system_lock: bool,
     pub clipboard_clear: u32,
     pub auto_save: u32,
     pub show_line_numbers: bool,
@@ -191,6 +194,7 @@ impl std::fmt::Debug for Settings {
             ds.field("language", &self.language)
                 .field("active_tab", &self.active_tab)
                 .field("auto_lock", &self.auto_lock)
+                .field("lock_on_system_lock", &self.lock_on_system_lock)
                 .field("clipboard_clear", &self.clipboard_clear)
                 .field("auto_save", &self.auto_save)
                 .field("show_line_numbers", &self.show_line_numbers)
@@ -273,6 +277,7 @@ impl Default for Settings {
             language: Language::En,
             active_tab: 0,
             auto_lock: 15,
+            lock_on_system_lock: true,
             clipboard_clear: 30,
             auto_save: 30,
             show_line_numbers: true,
@@ -461,6 +466,11 @@ impl Settings {
                     self.auto_lock = v;
                 }
             }
+            "lock_on_system_lock" => {
+                if let Some(v) = parse_bool(value) {
+                    self.lock_on_system_lock = v;
+                }
+            }
             "clipboard_clear" => {
                 if let Ok(v) = value.parse::<u32>() {
                     self.clipboard_clear = v;
@@ -643,6 +653,11 @@ impl Settings {
             write!(w, "language={}\n", self.language.as_str())?;
             write!(w, "active_tab={}\n", self.active_tab)?;
             write!(w, "auto_lock={}\n", self.auto_lock)?;
+            // Only when off (the default is on): a note that keeps the
+            // default keeps the header of earlier versions.
+            if !self.lock_on_system_lock {
+                w.write_str("lock_on_system_lock=off\n")?;
+            }
             write!(w, "clipboard_clear={}\n", self.clipboard_clear)?;
             write!(w, "auto_save={}\n", self.auto_save)?;
             write!(w, "show_line_numbers={}\n", bool_str(self.show_line_numbers))?;
@@ -753,6 +768,7 @@ mod tests {
             language: Language::En,
             active_tab: 0,
             auto_lock: 15,
+            lock_on_system_lock: true,
             clipboard_clear: 30,
             auto_save: 30,
             show_line_numbers: true,
@@ -778,6 +794,32 @@ mod tests {
             attach_panel_width: 280,
             prompts_panel_width: 320,
             exclude_from_capture: false,
+        }
+    }
+
+    /// The option "Lock when Windows locks or sleeps": on by default and for
+    /// every note written before it (no key = on), written only when off so
+    /// the header of a note that keeps the default stays the one of earlier
+    /// versions; an unreadable value keeps the default.
+    #[test]
+    fn lock_on_system_lock_is_on_unless_the_note_says_off() {
+        assert!(Settings::default().lock_on_system_lock);
+        let (old, _) = Settings::parse("[LOCKNOTE_SETTINGS]\nauto_lock=7\n[/LOCKNOTE_SETTINGS]\nnote");
+        assert!(old.lock_on_system_lock, "a note written before the option");
+        let (none, _) = Settings::parse("plain note without settings");
+        assert!(none.lock_on_system_lock);
+        assert!(!Settings::default().serialize("n").contains("lock_on_system_lock"), "default not written");
+        let mut off = Settings::default();
+        off.lock_on_system_lock = false;
+        let text = off.serialize("note");
+        assert!(text.contains("\nlock_on_system_lock=off\n"), "{}", text);
+        let (back, note) = Settings::parse(&text);
+        assert!(!back.lock_on_system_lock);
+        assert_eq!(note, "note");
+        assert_eq!(back, off);
+        for (value, expected) in [("on", true), ("off", false), ("0", false), ("yes", true), ("maybe", true), ("", true)] {
+            let (s, _) = Settings::parse(&format!("[LOCKNOTE_SETTINGS]\nlock_on_system_lock={}\n[/LOCKNOTE_SETTINGS]\n", value));
+            assert_eq!(s.lock_on_system_lock, expected, "value {:?}", value);
         }
     }
 
@@ -1223,6 +1265,10 @@ mod tests {
             language: Language::De,
             active_tab: 3,
             auto_lock: 7,
+            // Kept at its default: the bytes below were pinned before the
+            // option existed (its "off" line is pinned by
+            // `lock_on_system_lock_is_on_unless_the_note_says_off`).
+            lock_on_system_lock: true,
             clipboard_clear: 45,
             auto_save: 120,
             show_line_numbers: false,

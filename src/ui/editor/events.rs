@@ -420,6 +420,14 @@ impl EditorForm {
                     return Some(0);
                 }
 
+                // WM_WTSSESSION_CHANGE (WTS_SESSION_LOCK) / WM_POWERBROADCAST
+                // (PBT_APMSUSPEND): Windows locks or goes to sleep; the lock
+                // rule of Ctrl+L when the option is on (system_lock.rs). Not
+                // consumed: the default processing stays.
+                if let Some(event) = super::lock_flow::system_lock_event(msg, w_param as usize) {
+                    f2.on_system_lock_event(event);
+                }
+
                 // WM_HOTKEY = 0x0312 (global hotkey)
                 if msg == crate::features::hotkey::WM_HOTKEY {
                     f2.on_global_hotkey();

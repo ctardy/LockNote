@@ -417,6 +417,8 @@ fn build_en() -> Dict {
     m.insert("lock.curtain.show", "Show notes");
     m.insert("lock.curtain.quit_refused", "LockNote cannot close now: your unsaved changes are behind this screen. Enter your password to show them, then save or close.");
     m.insert("lock.save_failed", "LockNote could not save before locking:\n{error}\n\nYour notes were not locked and your unsaved changes are kept. They are still not saved: try again (Ctrl+S) or copy your text.");
+    m.insert("settings.lock_on_system_lock", "Lock LockNote when Windows locks or goes to sleep");
+    m.insert("systemlock.register_failed", "LockNote could not ask Windows to tell it when the session locks. The option \"Lock LockNote when Windows locks or goes to sleep\" stays on, but locking Windows (Win+L) may not lock LockNote: lock it yourself with Ctrl+L before you leave.\n\nDetails: {detail}");
     m.insert("lock.overlay.click", "Click to unlock");
     m.insert("unlock.show", "Show password");
     m.insert("unlock.hide", "Hide password");
@@ -1202,6 +1204,8 @@ fn build_fr() -> Dict {
     m.insert("lock.curtain.show", "Afficher les notes");
     m.insert("lock.curtain.quit_refused", "LockNote ne peut pas se fermer maintenant : vos modifications non enregistr\u{00e9}es sont derri\u{00e8}re cet \u{00e9}cran. Saisissez votre mot de passe pour les afficher, puis enregistrez ou fermez.");
     m.insert("lock.save_failed", "LockNote n'a pas pu enregistrer avant de se verrouiller :\n{error}\n\nVos notes n'ont pas \u{00e9}t\u{00e9} verrouill\u{00e9}es et vos modifications non enregistr\u{00e9}es sont conserv\u{00e9}es. Elles ne sont toujours pas enregistr\u{00e9}es : r\u{00e9}essayez (Ctrl+S) ou copiez votre texte.");
+    m.insert("settings.lock_on_system_lock", "Verrouiller LockNote quand Windows se verrouille ou se met en veille");
+    m.insert("systemlock.register_failed", "LockNote n'a pas pu demander \u{00e0} Windows d'\u{00ea}tre pr\u{00e9}venu du verrouillage de la session. L'option \u{00ab} Verrouiller LockNote quand Windows se verrouille ou se met en veille \u{00bb} reste activ\u{00e9}e, mais verrouiller Windows (Win+L) peut ne pas verrouiller LockNote : verrouillez-le vous-m\u{00ea}me avec Ctrl+L avant de vous absenter.\n\nD\u{00e9}tails : {detail}");
     m.insert("lock.overlay.click", "Cliquez pour d\u{00e9}verrouiller");
     m.insert("unlock.show", "Afficher le mot de passe");
     m.insert("unlock.hide", "Masquer le mot de passe");
@@ -1970,6 +1974,8 @@ fn build_es() -> Dict {
     m.insert("lock.curtain.show", "Mostrar notas");
     m.insert("lock.curtain.quit_refused", "LockNote no puede cerrarse ahora: sus cambios sin guardar est\u{00e1}n detr\u{00e1}s de esta pantalla. Introduzca su contrase\u{00f1}a para mostrarlos y luego guarde o cierre.");
     m.insert("lock.save_failed", "LockNote no pudo guardar antes de bloquearse:\n{error}\n\nSus notas no se bloquearon y sus cambios sin guardar se conservan. Siguen sin guardarse: vuelva a intentarlo (Ctrl+S) o copie su texto.");
+    m.insert("settings.lock_on_system_lock", "Bloquear LockNote cuando Windows se bloquee o entre en suspensi\u{00f3}n");
+    m.insert("systemlock.register_failed", "LockNote no pudo pedir a Windows que le avise cuando se bloquea la sesi\u{00f3}n. La opci\u{00f3}n \u{00ab}Bloquear LockNote cuando Windows se bloquee o entre en suspensi\u{00f3}n\u{00bb} sigue activada, pero bloquear Windows (Win+L) puede no bloquear LockNote: bloqu\u{00e9}elo usted mismo con Ctrl+L antes de ausentarse.\n\nDetalles: {detail}");
     m.insert("lock.overlay.click", "Haga clic para desbloquear");
     m.insert("unlock.show", "Mostrar contrase\u{00f1}a");
     m.insert("unlock.hide", "Ocultar contrase\u{00f1}a");
@@ -2739,6 +2745,8 @@ fn build_de() -> Dict {
     m.insert("lock.curtain.show", "Notizen anzeigen");
     m.insert("lock.curtain.quit_refused", "LockNote kann jetzt nicht geschlossen werden: Ihre ungespeicherten \u{00c4}nderungen liegen hinter diesem Bildschirm. Geben Sie Ihr Passwort ein, um sie anzuzeigen, und speichern oder schlie\u{00df}en Sie dann.");
     m.insert("lock.save_failed", "LockNote konnte vor dem Sperren nicht speichern:\n{error}\n\nIhre Notizen wurden nicht gesperrt, Ihre ungespeicherten \u{00c4}nderungen bleiben erhalten. Sie sind weiterhin nicht gespeichert: versuchen Sie es erneut (Strg+S) oder kopieren Sie Ihren Text.");
+    m.insert("settings.lock_on_system_lock", "LockNote sperren, wenn Windows gesperrt wird oder in den Energiesparmodus wechselt");
+    m.insert("systemlock.register_failed", "LockNote konnte sich bei Windows nicht f\u{00fc}r die Meldung der Sitzungssperre anmelden. Die Option \u{201e}LockNote sperren, wenn Windows gesperrt wird oder in den Energiesparmodus wechselt\u{201c} bleibt aktiviert, aber das Sperren von Windows (Win+L) sperrt LockNote m\u{00f6}glicherweise nicht: Sperren Sie es vor dem Verlassen selbst mit Strg+L.\n\nDetails: {detail}");
     m.insert("lock.overlay.click", "Klicken zum Entsperren");
     m.insert("unlock.show", "Passwort anzeigen");
     m.insert("unlock.hide", "Passwort verbergen");
@@ -3374,6 +3382,19 @@ mod tests {
         // All keys exist in all languages, so test with a hypothetical missing key
         // by verifying the fallback mechanism works via the placeholder path
         assert_eq!(get("app.title"), "LockNote");
+    }
+
+    /// Lock when Windows locks or sleeps: both keys in every language, the
+    /// refusal names the option as the Preferences show it and its detail.
+    #[test]
+    fn system_lock_keys_exist_in_every_language() {
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            let d = dict_for(lang);
+            let label = d.get("settings.lock_on_system_lock").unwrap_or_else(|| panic!("label missing for {lang:?}"));
+            let failed = d.get("systemlock.register_failed").unwrap_or_else(|| panic!("refusal missing for {lang:?}"));
+            assert!(failed.contains(label), "{lang:?}: the refusal does not name the option");
+            assert!(failed.contains("{detail}") && failed.contains("Win+L"), "{lang:?}");
+        }
     }
 
     #[test]

@@ -73,6 +73,15 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   is not hidden (the setting is inside the encrypted note). Needs Windows 10
   version 2004 or later: a refusal is logged and told once per session.
   Going back to 2.2.0 opens the note but drops the option at its next save.
+- **Lock when Windows locks or goes to sleep** (File > Settings >
+  Preferences, on by default): locking Windows (Win+L, screen lock) or
+  putting the PC to sleep locks LockNote exactly as Ctrl+L does: the notes
+  are hidden at once, open LockNote windows get their harmless answer, the
+  notes are saved, then locked. Already locked: nothing happens. Saved with
+  the note (setting `lock_on_system_lock`, written only when off) and in full
+  backups; notes and backups made before read it as on. If Windows refuses
+  to send the session lock notification, LockNote says so and the option
+  stays on (lock with Ctrl+L before leaving).
 
 ## [2.2.0] - 2026-11-28
 

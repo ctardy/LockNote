@@ -175,6 +175,13 @@ passe.
 - **Ctrl+L**.
 - Automatiquement après une période d'inactivité (verrouillage auto,
   [section 17](#17-verrouillage-auto-sauvegarde-auto-et-effacement-du-presse-papiers)).
+- Automatiquement quand Windows se verrouille (Win+L, verrouillage de
+  l'écran) ou que le PC se met en veille, sauf si Fichier > Paramètres... >
+  Préférences > **Verrouiller LockNote quand Windows se verrouille ou se met
+  en veille** est décoché (coché par défaut). Cela fonctionne exactement
+  comme Ctrl+L. Si Windows refuse de prévenir LockNote du verrouillage de la
+  session, un message le dit au démarrage : l'option reste cochée, mais
+  verrouillez avec Ctrl+L avant de vous absenter.
 
 **Ce qui se passe au verrouillage.**
 
@@ -1189,7 +1196,7 @@ les notes sont masquées (voir plus bas) : seules les tentatives
 d'enregistrement de LockNote ont lieu alors.
 
 **Quand LockNote se verrouille** (délai du verrouillage auto atteint, bouton
-Verrouiller, Ctrl+L), vos notes sont masquées tout de suite (« Notes
+Verrouiller, Ctrl+L, Windows verrouillé ou mis en veille), vos notes sont masquées tout de suite (« Notes
 masquées ») ; seul votre mot de passe les réaffiche (**Afficher les notes** ;
 les mots de passe erronés sont ralentis comme sur l'écran de verrouillage).
 À ce moment, chaque fenêtre ou question ouverte de LockNote reçoit sa
@@ -1525,6 +1532,7 @@ sur OK pour les appliquer, puis enregistrez la note.
 | Comportement | Sauvegarde auto : | Désactivé, 10, 30, 60, 120, 300 s | 30 s | au démarrage suivant |
 | Comportement | Réduire dans la zone de notification | oui / non | non | tout de suite |
 | Comportement | Masquer LockNote dans les captures et le partage d'écran | oui / non | non | tout de suite |
+| Comportement | Verrouiller LockNote quand Windows se verrouille ou se met en veille | oui / non | oui | tout de suite |
 | Comportement | Raccourci global : | affiché seulement | Ctrl+Shift+L | - |
 
 ### Fichier > Paramètres... > Sécurité...

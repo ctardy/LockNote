@@ -26,9 +26,11 @@
 //   * `fixtures/v1_basic.lnbak` is a frozen format-1 file. It must keep
 //     decoding forever; never regenerate it. Same for `v1_all_settings.lnbak`
 //     and `v1_prompts.lnbak` ("prompts", added inside format 1 by issue 058:
-//     absent from older files, read as no prompt) and `v1_vault_history.lnbak`
+//     absent from older files, read as no prompt), `v1_vault_history.lnbak`
 //     (vault "modified_unix" / "previous", added inside format 1 in 2.3:
-//     absent from older files, read as no history).
+//     absent from older files, read as no history) and
+//     `v1_system_lock_off.lnbak` (setting `lock_on_system_lock=off`, added
+//     inside format 1: absent from older files, read as on).
 //
 // Not exported on purpose: session state (active tab, caret line, keys loaded
 // in ssh-agent) and window geometry. They belong to this machine and session.
@@ -716,6 +718,21 @@ mod tests {
         assert!(decode_exe_payload(&exe_payload(&b, Some("hint"), false), PW).unwrap().settings.exclude_from_capture);
     }
 
+    /// The option "lock when Windows locks or sleeps" travels from another
+    /// exe (File > Import from another LockNote) and through a backup, off
+    /// as well as on (off is the only value written).
+    #[test]
+    fn the_system_lock_option_travels_from_an_exe_and_a_backup() {
+        for on in [false, true] {
+            let mut b = sample();
+            b.settings.lock_on_system_lock = on;
+            let from_exe = decode_exe_payload(&exe_payload(&b, None, true), PW).unwrap();
+            assert_eq!(from_exe.settings.lock_on_system_lock, on, "exe import, option {}", on);
+            let from_backup = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+            assert_eq!(from_backup.settings.lock_on_system_lock, on, "backup, option {}", on);
+        }
+    }
+
     #[test]
     fn exe_payload_drops_machine_and_session_state() {
         let mut b = sample();
@@ -827,6 +844,7 @@ mod tests {
             save_modifiers: _,
             language: _,
             auto_lock: _,
+            lock_on_system_lock: _,
             clipboard_clear: _,
             auto_save: _,
             show_line_numbers: _,
@@ -870,6 +888,7 @@ mod tests {
         s.save_modifiers = 0x06;
         s.language = Language::De;
         s.auto_lock = 3;
+        s.lock_on_system_lock = !s.lock_on_system_lock;
         s.clipboard_clear = 12;
         s.auto_save = 45;
         s.show_line_numbers = !s.show_line_numbers;
@@ -1491,6 +1510,8 @@ mod tests {
         assert_eq!(s.hotkey_key, 77);
         assert_eq!(s.max_attachment_size_mb, 7);
         assert_eq!(s.max_total_attachments_mb, 33);
+        // Written before the option existed: on, its default.
+        assert!(s.lock_on_system_lock);
         // Written before the password generator existed: its defaults apply.
         assert_eq!(s.passgen, crate::features::passgen::Options::default());
         // Machine state was reset at export; the side panel widths did not
@@ -1571,6 +1592,24 @@ mod tests {
         assert_eq!(vault_like_2_2_0(&json), expected);
     }
 
+    /// Frozen format-1 file with the option "lock when Windows locks or
+    /// sleeps" turned off (its only written value, `lock_on_system_lock=off`),
+    /// written once by the 2.2.0-dev code and never regenerated. Same rule as
+    /// the other fixtures: fix the reader, do NOT touch the fixture.
+    #[test]
+    fn frozen_v1_system_lock_off_fixture_still_decodes() {
+        let bytes = include_bytes!("fixtures/v1_system_lock_off.lnbak");
+        assert_eq!(peek_format(bytes), Ok(1));
+        let b = decode(bytes, "fixture-v1-system-lock").unwrap();
+        assert!(!b.settings.lock_on_system_lock);
+        assert_eq!(b.settings.auto_lock, 9);
+        assert_eq!(tab_view(&b.tabs), vec![("Note 1".to_string(), "system lock fixture".to_string(), None)]);
+        assert_eq!(b.secrets, vec![SecretEntry::in_category("k", "v", "General")]);
+        assert!(b.snapshots.is_empty() && b.attachments.is_empty() && b.prompts.is_empty());
+        assert_eq!(b.created_unix, 1_764_300_000);
+        assert_eq!(b.app_version, "2.2.0-dev");
+    }
+
     /// A scratch directory holding a staging directory and the path of an
     /// exe, for the frozen exe images below. Removed on drop.
     struct ExeDir {
@@ -1638,6 +1677,8 @@ mod tests {
         );
         assert_eq!((s.hotkey_modifiers, s.hotkey_key), (3, 77));
         assert_eq!((s.max_attachment_size_mb, s.max_total_attachments_mb), (7, 33));
+        // Written before the option "lock when Windows locks": on.
+        assert!(s.lock_on_system_lock);
         let mut passgen = crate::features::passgen::Options::default();
         passgen.length = 24;
         passgen.symbols = false;
@@ -1780,6 +1821,7 @@ mod tests {
         assert_eq!((s.language, s.auto_lock, s.clipboard_clear, s.auto_save), (fallback.language, 15, 30, 30));
         assert_eq!(s.totp_entries, fallback.totp_entries);
         assert_eq!(s.vault_categories, fallback.vault_categories);
+        assert!(s.lock_on_system_lock && fallback.lock_on_system_lock, "no key: the option is on");
         let parsed = crate::features::payload::parse_payload(
             &note_text,
             &crate::features::vault::categories::effective(&s.vault_categories),

@@ -3,7 +3,8 @@
 // Layout (top to bottom):
 //   1. Appearance section: Theme, Language, Font family, Font size
 //   2. Behavior section: On close, Save shortcut, Auto-save, Minimize to tray,
-//      Hide from screenshots and screen sharing, Global hotkey
+//      Lock when Windows locks or sleeps, Hide from screenshots and screen
+//      sharing, Global hotkey
 //   3. OK / Cancel buttons
 //
 // Returns Option<PreferencesChanges>: None if cancelled
@@ -27,6 +28,8 @@ pub struct PreferencesChanges {
     pub save_on_close: CloseAction,
     pub theme: ThemeChoice,
     pub minimize_to_tray: bool,
+    /// Lock LockNote when Windows locks or goes to sleep.
+    pub lock_on_system_lock: bool,
     pub font_family: String,
     pub font_size: f64,
     pub save_key: u32,
@@ -208,9 +211,9 @@ impl PreferencesDialog {
         // Window height from the rows:
         // Appearance: theme, font family, font size, language
         // Behavior: on close, save key, auto-save, global hotkey; checkboxes:
-        // minimize to tray, hide from screen capture
+        // minimize to tray, lock when Windows locks, hide from screen capture
         let row_count: i32 = 8;
-        let checkbox_count: i32 = 2; // minimize_to_tray, exclude_from_capture
+        let checkbox_count: i32 = 3; // minimize_to_tray, lock_on_system_lock, exclude_from_capture
         let section_count: i32 = 2; // Appearance, Behavior
         let win_height = 15 + section_count * SECTION_H + row_count * ROW_H + checkbox_count * 35 + 15 + 40 + 10;
 
@@ -435,6 +438,24 @@ impl PreferencesDialog {
         super::disable_control_theme(chk_tray.handle);
         y += 35;
 
+        // --- Lock when Windows locks or sleeps ---
+        let mut chk_syslock = Default::default();
+        nwg::CheckBox::builder()
+            .text(&t("settings.lock_on_system_lock"))
+            .parent(&window)
+            .position((LABEL_X, y))
+            .size((370, 25))
+            .font(Some(&font))
+            .check_state(if current.lock_on_system_lock {
+                nwg::CheckBoxState::Checked
+            } else {
+                nwg::CheckBoxState::Unchecked
+            })
+            .build(&mut chk_syslock)
+            .expect("system lock checkbox");
+        super::disable_control_theme(chk_syslock.handle);
+        y += 35;
+
         // --- Hide from screenshots and screen sharing ---
         let mut chk_capture = Default::default();
         nwg::CheckBox::builder()
@@ -546,6 +567,7 @@ impl PreferencesDialog {
                         let close_idx = cmb_close.selection().unwrap_or(0);
                         let theme_idx = cmb_theme.selection().unwrap_or(0);
                         let tray = chk_tray.check_state() == nwg::CheckBoxState::Checked;
+                        let syslock = chk_syslock.check_state() == nwg::CheckBoxState::Checked;
                         let capture = chk_capture.check_state() == nwg::CheckBoxState::Checked;
                         let font_idx = cmb_font.selection().unwrap_or(0);
                         let size_idx = cmb_size.selection().unwrap_or(4);
@@ -561,6 +583,7 @@ impl PreferencesDialog {
                             save_on_close: index_to_close_action(close_idx),
                             theme: index_to_theme(theme_idx),
                             minimize_to_tray: tray,
+                            lock_on_system_lock: syslock,
                             font_family,
                             font_size,
                             save_key: *captured_save_key.borrow(),

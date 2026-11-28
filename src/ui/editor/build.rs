@@ -1647,6 +1647,7 @@ impl EditorForm {
             clipboard_guard: RefCell::new(crate::features::clipboard_guard::ClipboardGuard::new(settings.clipboard_clear)),
             clipboard_timer,
             global_hotkey: RefCell::new(None), // registered after window is shown
+            session_notify: Cell::new(system_lock::SessionNotify::NotRegistered), // registered by `run`
             detected_encoding: RefCell::new("UTF-8".to_string()),
             tab_bar: RefCell::new(crate::ui::tab_bar::TabBar::new()),
             closed_tabs: RefCell::new(crate::features::tabs::closed::ClosedTabs::new()),

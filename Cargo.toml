@@ -90,6 +90,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     # Logoff / shutdown: ShutdownBlockReasonCreate (issue #29)
     "Win32_System_Shutdown",
+    # Lock when Windows locks: WTSRegisterSessionNotification (system_lock.rs)
+    "Win32_System_RemoteDesktop",
     "Win32_Security",
     "Win32_Security_Cryptography",
     # Owner-only DACL on an exported SSH private key (issue 054)

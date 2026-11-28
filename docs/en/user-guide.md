@@ -161,6 +161,12 @@ decrypted contents from memory until you type the password again.
 - **Ctrl+L**.
 - Automatically after a period of inactivity (auto-lock,
   [section 17](#17-auto-lock-auto-save-and-clipboard-auto-clear)).
+- Automatically when Windows locks (Win+L, screen lock) or the PC goes to
+  sleep, unless File > Settings > Preferences > **Lock LockNote when Windows
+  locks or goes to sleep** is unticked (it is ticked by default). It works
+  exactly like Ctrl+L. If Windows refuses to tell LockNote that the session
+  locks, a message says so at start: the option stays ticked, but lock with
+  Ctrl+L before you leave.
 
 **What happens when LockNote locks.**
 
@@ -1077,7 +1083,8 @@ the close question...), auto-save waits and its delay starts again when it
 closes. It also waits while the notes are hidden (see below): LockNote's own
 save attempts are the only ones then.
 
-**When LockNote locks** (auto-lock delay reached, Lock button, Ctrl+L), your
+**When LockNote locks** (auto-lock delay reached, Lock button, Ctrl+L,
+Windows locked or going to sleep), your
 notes are hidden at once ("Notes hidden"); only your password shows them
 again (**Show notes**; wrong passwords are slowed down as on the lock
 screen). At that moment every open LockNote window or question gets its
@@ -1374,6 +1381,7 @@ The settings are stored inside the encrypted note and travel in a full backup
 | Behavior | Auto-save: | Off, 10, 30, 60, 120, 300 sec | 30 sec | next start |
 | Behavior | Minimize to tray | on / off | off | at once |
 | Behavior | Hide LockNote from screenshots and screen sharing | on / off | off | at once |
+| Behavior | Lock LockNote when Windows locks or goes to sleep | on / off | on | at once |
 | Behavior | Global hotkey: | shown only | Ctrl+Shift+L | - |
 
 ### File > Settings > Security...

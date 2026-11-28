@@ -291,6 +291,8 @@ pub struct EditorForm {
     clipboard_guard: RefCell<crate::features::clipboard_guard::ClipboardGuard>,
     clipboard_timer: nwg::AnimationTimer,
     global_hotkey: RefCell<Option<crate::features::hotkey::GlobalHotkey>>,
+    /// Session lock notifications of the main window (system_lock.rs).
+    session_notify: Cell<system_lock::SessionNotify>,
     detected_encoding: RefCell<String>,
     tab_bar: RefCell<super::tab_bar::TabBar>,
     /// Tabs closed in this session, for Tab > Reopen Closed Tab (memory
@@ -463,9 +465,16 @@ impl EditorForm {
 
         // A capture exclusion that failed: told now the window is shown.
         form.tell_capture_exclusion(&capture);
+        // Lock when Windows locks or sleeps (option on by default): a
+        // refusal is told now, the option stays on (system_lock.rs).
+        if let Some(reason) = form.ensure_session_notify() {
+            form.inform("LockNote", &session_notify_failed_text(&reason));
+        }
 
         // NWG dispatch thread
         nwg::dispatch_thread_events();
+
+        form.unregister_session_notify();
 
         // Unregister global hotkey on exit
         {
@@ -513,6 +522,7 @@ mod panel_grip;
 mod modal_guard;
 mod end_session;
 mod lock_flow;
+mod system_lock;
 mod indent;
 mod lists;
 mod palette_ops;
@@ -536,6 +546,8 @@ pub(in crate::ui) use self::helpers::case_insensitive_matches;
 // The input hook of the dialogs (ui/dialogs/activity.rs) uses the same rule
 // for a mouse move as the main window (issue #32).
 pub(in crate::ui) use self::helpers::mouse_really_moved;
+// The refusal of the session notifications, told by `run` and the preferences.
+use self::system_lock::session_notify_failed_text;
 #[allow(unused_imports)]
 use self::content::*;
 #[allow(unused_imports)]
