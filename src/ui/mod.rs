@@ -139,6 +139,19 @@ fn open_failed_message(detail: &str) -> String {
         .replace("{msg}", detail)
 }
 
+/// Text naming why a decrypted note cannot be opened (startup, unlock,
+/// import). The caller says that nothing was changed.
+pub(crate) fn decompress_error_message(err: &crate::features::compression::DecompressError) -> String {
+    use crate::features::compression::DecompressError;
+    match err {
+        DecompressError::TooLarge { limit } => {
+            t("decompress.error.too_large").replace("{limit}", &(limit / (1024 * 1024)).to_string())
+        }
+        DecompressError::Corrupt(stage) => t("decompress.error.corrupt").replace("{stage}", stage),
+        DecompressError::OutOfMemory => t("decompress.error.out_of_memory"),
+    }
+}
+
 /// Show an error box before the editor exists.
 fn startup_error(title: &str, content: &str) {
     let params = nwg::MessageParams {
@@ -302,14 +315,31 @@ fn run_session(exe_path: PathBuf) {
                     // The decrypted text (wrapped by `crypto::decrypt`, issue
                     // #42), its decompressed form and the note read from it
                     // are in wrappers, wiped on drop on every way out (#41).
-                    // Decompress after decryption
-                    let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));
-                    drop(opened.text);
+                    // Decompress after decryption, then read the settings
+                    // and the note (duress: the claim on a second slot holds
+                    // only in a file that has one, `parse_opened` reconciles
+                    // it). A note that cannot be decompressed is not opened
+                    // (never an empty note with default settings, nor the
+                    // raw compressed text, that a save would write over the
+                    // real one): shown, logged, then the same way out as a
+                    // cancel, nothing written.
                     let slots = opened.slots;
-                    let (mut settings, note_text) = crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());
-                    let mut note_text = zeroize::Zeroizing::new(note_text);
-                    // Duress password: the claim on a second slot holds only
-                    // in a file that has one (`parse_opened` reconciles it).
+                    let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());
+                    drop(opened.text);
+                    let (mut settings, mut note_text) = match decoded {
+                        Ok(read) => read,
+                        Err(e) => {
+                            eprintln!("ERROR startup: refused stage=decompress reason={} err={}", e.reason(), e);
+                            crate::storage::log_swap_event(&format!(
+                                "startup stopped (decompress): exe={} reason={} err={}",
+                                exe_path.display(),
+                                e.reason(),
+                                e
+                            ));
+                            startup_error("LockNote", &open_failed_message(&crate::ui::decompress_error_message(&e)));
+                            return;
+                        }
+                    };
 
                     // Initialize i18n language from saved settings (before any further dialogs)
                     {

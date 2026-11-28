@@ -21,6 +21,29 @@ impl SaveFailure {
     }
 }
 
+/// The compression step of `save_note`: the compressed text, wiped on drop,
+/// or the failure shown to the user. A plaintext over the cap that
+/// `decompress` reads back is refused here, before anything is encrypted
+/// or written (up to 2.2.0 it was written, then opened empty).
+pub(super) fn compress_for_save(combined: &str) -> Result<Zeroizing<String>, SaveFailure> {
+    match crate::features::compression::compress(combined) {
+        Ok(compressed) => Ok(Zeroizing::new(compressed)),
+        Err(e) => Err(save_refused_too_large(e)),
+    }
+}
+
+/// Log a save refused by the compression cap and build its message.
+pub(super) fn save_refused_too_large(err: crate::features::compression::CompressError) -> SaveFailure {
+    let crate::features::compression::CompressError::TooLarge { size, limit } = err;
+    eprintln!("WARN save: refused stage=compress reason=too_large size={} limit={}", size, limit);
+    const MIB: usize = 1024 * 1024;
+    SaveFailure::Failed(
+        t("save.error.too_large")
+            .replace("{size}", &size.div_ceil(MIB).to_string())
+            .replace("{limit}", &(limit / MIB).to_string()),
+    )
+}
+
 impl EditorForm {
     // =====================================================================
     // File operations
@@ -127,9 +150,9 @@ impl EditorForm {
         // Zeroizing guarantees the buffer is wiped when this scope exits,
         // instead of staying in the allocator's free list after save.
         let combined: Zeroizing<String> = Zeroizing::new(settings.serialize(&note_text));
-        // Compress before encryption
-        let combined: Zeroizing<String> =
-            Zeroizing::new(crate::features::compression::compress(&combined));
+        // Compress before encryption. Over the cap nothing is written (it
+        // could not be read back): the note stays modified.
+        let combined = compress_for_save(&combined)?;
         let password = self.password.borrow();
 
         // A single blob as in every version (`crypto::encrypt`), or, once a

@@ -1000,6 +1000,12 @@ fn build_en() -> Dict {
     m.insert("conflict.exe_empty", "Note: the program file holds no notes at all.");
     m.insert("conflict.failed", "Your choice could not be applied. Nothing was deleted.\n\n{msg}\n\nLockNote will close.");
     m.insert("pending.failed", "LockNote cannot open your notes safely. Nothing was changed.\n\n{msg}\n\nLockNote will close.");
+    // A note that cannot be decompressed, a note too large to save
+    m.insert("decompress.error.too_large", "Your notes are larger than this version of LockNote can open ({limit} MiB).");
+    m.insert("decompress.error.corrupt", "The saved data of your notes is damaged and cannot be read ({stage}).");
+    m.insert("decompress.error.out_of_memory", "There is not enough memory to read your notes. Close other programs and try again.");
+    m.insert("decompress.error.session", "LockNote cannot open your notes. Nothing was changed.\n\n{msg}");
+    m.insert("save.error.too_large", "The note is too large to be saved: {size} MiB, the limit is {limit} MiB. Nothing was written. Remove attachments or text, then save again.");
     m.insert("import_exe.no_data", "No LockNote data found in this file.");
     m.insert("import_exe.pw_title", "Password of the imported file");
     m.insert("import_exe.pw_label", "Password of the LockNote file you are importing:");
@@ -1876,6 +1882,12 @@ fn build_fr() -> Dict {
     m.insert("conflict.exe_empty", "Remarque : le fichier programme ne contient aucune note.");
     m.insert("conflict.failed", "Votre choix n'a pas pu \u{00ea}tre appliqu\u{00e9}. Rien n'a \u{00e9}t\u{00e9} supprim\u{00e9}.\n\n{msg}\n\nLockNote va se fermer.");
     m.insert("pending.failed", "LockNote ne peut pas ouvrir vos notes en s\u{00e9}curit\u{00e9}. Rien n'a \u{00e9}t\u{00e9} modifi\u{00e9}.\n\n{msg}\n\nLockNote va se fermer.");
+    // A note that cannot be decompressed, a note too large to save
+    m.insert("decompress.error.too_large", "Vos notes d\u{00e9}passent ce que cette version de LockNote peut ouvrir ({limit} Mio).");
+    m.insert("decompress.error.corrupt", "Les donn\u{00e9}es enregistr\u{00e9}es de vos notes sont endommag\u{00e9}es et illisibles ({stage}).");
+    m.insert("decompress.error.out_of_memory", "La m\u{00e9}moire disponible ne suffit pas pour lire vos notes. Fermez d'autres programmes et r\u{00e9}essayez.");
+    m.insert("decompress.error.session", "LockNote ne peut pas ouvrir vos notes. Rien n'a \u{00e9}t\u{00e9} modifi\u{00e9}.\n\n{msg}");
+    m.insert("save.error.too_large", "La note est trop volumineuse pour \u{00ea}tre enregistr\u{00e9}e : {size} Mio, la limite est de {limit} Mio. Rien n'a \u{00e9}t\u{00e9} \u{00e9}crit. Retirez des pi\u{00e8}ces jointes ou du texte, puis enregistrez \u{00e0} nouveau.");
     m.insert("import_exe.no_data", "Aucune donn\u{00e9}e LockNote dans ce fichier.");
     m.insert("import_exe.pw_title", "Mot de passe du fichier import\u{00e9}");
     m.insert("import_exe.pw_label", "Mot de passe du fichier LockNote que vous importez :");
@@ -2748,6 +2760,12 @@ fn build_es() -> Dict {
     m.insert("conflict.exe_empty", "Nota: el archivo del programa no contiene ninguna nota.");
     m.insert("conflict.failed", "No se pudo aplicar su elecci\u{00f3}n. No se ha eliminado nada.\n\n{msg}\n\nLockNote se cerrar\u{00e1}.");
     m.insert("pending.failed", "LockNote no puede abrir sus notas de forma segura. No se ha modificado nada.\n\n{msg}\n\nLockNote se cerrar\u{00e1}.");
+    // A note that cannot be decompressed, a note too large to save
+    m.insert("decompress.error.too_large", "Sus notas superan lo que esta versi\u{00f3}n de LockNote puede abrir ({limit} MiB).");
+    m.insert("decompress.error.corrupt", "Los datos guardados de sus notas est\u{00e1}n da\u{00f1}ados y no se pueden leer ({stage}).");
+    m.insert("decompress.error.out_of_memory", "No hay memoria suficiente para leer sus notas. Cierre otros programas e int\u{00e9}ntelo de nuevo.");
+    m.insert("decompress.error.session", "LockNote no puede abrir sus notas. No se ha modificado nada.\n\n{msg}");
+    m.insert("save.error.too_large", "La nota es demasiado grande para guardarse: {size} MiB, el l\u{00ed}mite es {limit} MiB. No se ha escrito nada. Elimine adjuntos o texto y vuelva a guardar.");
     m.insert("import_exe.no_data", "No hay datos de LockNote en este archivo.");
     m.insert("import_exe.pw_title", "Contrase\u{00f1}a del archivo importado");
     m.insert("import_exe.pw_label", "Contrase\u{00f1}a del archivo LockNote que importa:");
@@ -3620,6 +3638,12 @@ fn build_de() -> Dict {
     m.insert("conflict.exe_empty", "Hinweis: Die Programmdatei enth\u{00e4}lt keine Notizen.");
     m.insert("conflict.failed", "Ihre Auswahl konnte nicht angewendet werden. Es wurde nichts gel\u{00f6}scht.\n\n{msg}\n\nLockNote wird beendet.");
     m.insert("pending.failed", "LockNote kann Ihre Notizen nicht sicher \u{00f6}ffnen. Es wurde nichts ge\u{00e4}ndert.\n\n{msg}\n\nLockNote wird beendet.");
+    // A note that cannot be decompressed, a note too large to save
+    m.insert("decompress.error.too_large", "Ihre Notizen sind gr\u{00f6}\u{00df}er, als diese LockNote-Version \u{00f6}ffnen kann ({limit} MiB).");
+    m.insert("decompress.error.corrupt", "Die gespeicherten Daten Ihrer Notizen sind besch\u{00e4}digt und k\u{00f6}nnen nicht gelesen werden ({stage}).");
+    m.insert("decompress.error.out_of_memory", "Nicht gen\u{00fc}gend Arbeitsspeicher, um Ihre Notizen zu lesen. Schlie\u{00df}en Sie andere Programme und versuchen Sie es erneut.");
+    m.insert("decompress.error.session", "LockNote kann Ihre Notizen nicht \u{00f6}ffnen. Es wurde nichts ge\u{00e4}ndert.\n\n{msg}");
+    m.insert("save.error.too_large", "Die Notiz ist zu gro\u{00df} zum Speichern: {size} MiB, die Grenze liegt bei {limit} MiB. Es wurde nichts geschrieben. Entfernen Sie Anh\u{00e4}nge oder Text und speichern Sie erneut.");
     m.insert("import_exe.no_data", "Keine LockNote-Daten in dieser Datei gefunden.");
     m.insert("import_exe.pw_title", "Passwort der importierten Datei");
     m.insert("import_exe.pw_label", "Passwort der LockNote-Datei, die Sie importieren:");

@@ -326,6 +326,21 @@ enregistrer** ferme et les modifications non enregistrées sont perdues. Les
 clés SSH chargées dans ssh-agent par ce fichier ont déjà été retirées à ce
 moment : rechargez-les si vous gardez LockNote ouvert.
 
+**Note très volumineuse.** L'ensemble enregistré (paramètres, onglets,
+coffre, prompts et pièces jointes, ces dernières grossissant d'environ un
+tiers une fois encodées) est limité à 512 Mio. Au-delà, l'enregistrement est
+refusé : « La note est trop volumineuse pour être enregistrée : … Retirez des
+pièces jointes ou du texte, puis enregistrez à nouveau. » Rien n'est écrit et
+vos modifications restent dans la fenêtre. Si LockNote ne peut pas lire des
+notes enregistrées (plus grosses que ce qu'il sait ouvrir, données
+endommagées ou mémoire insuffisante), il le dit (« LockNote ne peut pas
+ouvrir vos notes. Rien n'a été modifié. », ou au démarrage « LockNote ne peut
+pas ouvrir vos notes en sécurité ») et n'ouvre rien : une note vide n'est
+jamais affichée à leur place, rien ne peut donc être enregistré par-dessus.
+Il en va de même pour Importer depuis un autre LockNote et pour un fichier de
+sauvegarde. LockNote 2.2.0 et les versions antérieures ouvrent au plus
+256 Mio : ils ne peuvent pas ouvrir une note plus grosse.
+
 **Caractère invalide.** Un autre programme peut taper ou coller la moitié
 d'un emoji ou d'un symbole dans l'éditeur. LockNote ne peut pas enregistrer
 un tel caractère. Un enregistrement, un changement d'onglet, un export, une

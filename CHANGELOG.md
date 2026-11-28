@@ -187,6 +187,20 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   chosen, nothing is read and no password is asked: "All 20 tabs are open.
   Close a tab, then extract again." The tab count is checked again after the
   password dialog, before decrypting.
+- **A note too large or damaged to decompress is no longer opened empty.**
+  Up to 2.2.0 the decompression read at most 256 MiB while nothing capped
+  the save: a note with large attachments (the settings allow 200 MB, about
+  270 MiB once encoded) was saved, then opened as an empty note with default
+  settings (without the two-factor check), and the next save wrote over the
+  real one; a damaged compressed text was shown as the note itself. The save
+  and the decompression now share one cap of 512 MiB: a save over it is
+  refused with a message ("The note is too large to be saved", nothing
+  written, the changes stay in the window), and a note that cannot be read
+  (over the cap, damaged, or not enough memory) is refused at startup, at
+  unlock, at Import from another LockNote and in a backup file, with a
+  message and an ERROR log, nothing opened and nothing written. Data saved
+  without compression (up to 1.2.1) still opens. The file format is
+  unchanged; LockNote 2.2.0 and older still cannot open a note over 256 MiB.
 
 ## [2.2.0] - 2026-11-28
 

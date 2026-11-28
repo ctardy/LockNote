@@ -2045,3 +2045,34 @@
         in_order(&import, APPLY, "self.inform(", "import: applied before any message");
         assert!(import.trim_end().ends_with(TELL), "import: told last\n{import}");
     }
+
+    // ── Compression cap of the save (every note written reads back) ──
+
+    #[test]
+    fn the_save_compresses_or_refuses_over_the_cap() {
+        let ok = file_ops::compress_for_save("settings and note").expect("a small note compresses");
+        assert_eq!(crate::features::compression::decompress(&ok).unwrap(), "settings and note");
+        const MIB: usize = 1024 * 1024;
+        let refused = file_ops::save_refused_too_large(crate::features::compression::CompressError::TooLarge {
+            size: 600 * MIB + 1,
+            limit: 512 * MIB,
+        });
+        // Failed: shown by on_save, retried by the lock (never Refused, silent).
+        let file_ops::SaveFailure::Failed(msg) = refused else { panic!("{:?}", refused) };
+        assert!(msg.contains("601") && msg.contains("512"), "{msg}");
+        assert!(!msg.contains("{size}") && !msg.contains("{limit}"), "{msg}");
+    }
+
+    /// Nothing is written, nothing is marked clean when the compression
+    /// refuses: the `?` sits before the encryption and the write.
+    #[test]
+    fn the_save_refuses_over_the_cap_before_encrypting_or_writing() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let src = crate::read_source(dir.join("file_ops.rs"));
+        let start = src.find("pub(super) fn save_note(&self)").expect("save_note");
+        let body = &src[start..start + src[start..].find("\n    }\n").expect("end of save_note")];
+        let cap = body.find("let combined = compress_for_save(&combined)?;").expect("compression cap");
+        for later in ["crypto::encrypt(", "write_data(", "self.mark_clean()"] {
+            assert!(body.find(later).unwrap() > cap, "{later} runs before the compression cap");
+        }
+    }

@@ -546,5 +546,21 @@ pub fn parse_opened(plaintext: &str, slots: Option<&SlotContext>) -> (crate::set
     (settings, note)
 }
 
+/// Decode the decrypted text of an unlock (startup, unlock window after a
+/// lock, lock screen): decompress it strictly, then read it with
+/// `parse_opened`. A text that cannot be decompressed is an error, never an
+/// empty note with default settings (which a save would write over the
+/// real one, and which would skip the 2FA check) nor the raw compressed
+/// text; the caller refuses to open it. The decompressed text is wiped on
+/// drop; the note is handed back wrapped.
+pub fn decode_opened(
+    decrypted: &str,
+    slots: Option<&SlotContext>,
+) -> Result<(crate::settings::Settings, Zeroizing<String>), crate::features::compression::DecompressError> {
+    let text = Zeroizing::new(crate::features::compression::decompress(decrypted)?);
+    let (settings, note) = parse_opened(&text, slots);
+    Ok((settings, Zeroizing::new(note)))
+}
+
 #[cfg(test)]
 mod tests;

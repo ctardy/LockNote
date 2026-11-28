@@ -840,6 +840,22 @@ impl std::fmt::Write for ByteCount {
     }
 }
 
+/// Read the decrypted text of a note (a save, a pending save or another
+/// LockNote file): decompress it, then split the settings from the note.
+/// The one way from a decrypted note to what is opened: a text that cannot
+/// be decompressed is an error, never an empty note with default settings
+/// (which also dropped the 2FA check) nor the raw compressed text. Data
+/// without the "LNGZ:" prefix (uncompressed, up to 1.2.1) is read as is.
+///
+/// The decompressed text is wiped on drop; the note is handed back wrapped.
+pub fn parse_decrypted(
+    decrypted: &str,
+) -> Result<(Settings, zeroize::Zeroizing<String>), crate::features::compression::DecompressError> {
+    let text = zeroize::Zeroizing::new(crate::features::compression::decompress(decrypted)?);
+    let (settings, note_text) = Settings::parse(&text);
+    Ok((settings, zeroize::Zeroizing::new(note_text)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1777,10 +1793,7 @@ exclude_from_capture={v}
         assert!(in_order(
             &body,
             "Some((password, opened)) => {",
-            "let decrypted_text = zeroize::Zeroizing::new(crate::features::compression::decompress(&opened.text));"
-        ));
-        assert!(body.contains(
-            "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());\n                    let mut note_text = zeroize::Zeroizing::new(note_text);"
+            "let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());\n                    drop(opened.text);\n                    let (mut settings, mut note_text) = match decoded {"
         ));
         assert!(body.contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);"));
         assert!(in_order(&body, "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);", "return; // TOTP verification failed"));
@@ -1795,18 +1808,84 @@ exclude_from_capture={v}
         assert!(in_order(
             &disk,
             "Some((password, opened)) => {",
-            "let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));"
+            "let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());\n                drop(opened.text);\n                let (settings, note_text) = match decoded {"
         ));
-        assert!(disk.contains("crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());\n                let note_text = Zeroizing::new(note_text);"));
+        // The decrypted text stays in the wrapper of `crypto::decrypt`; the
+        // decompressed text and the note are wrapped by `parse_decrypted`.
         let restore = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn restore_after_unlock(", "\n    }\n");
         assert!(restore.starts_with(
-            "    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, opened: crate::features::duress::Opened) {"
+            "    pub(super) fn restore_after_unlock(\n        &self,\n        password: Zeroizing<String>,\n        settings: crate::settings::Settings,\n        note_text: Zeroizing<String>,\n        slots: Option<crate::features::duress::SlotContext>,\n    ) {"
         ));
-        assert!(restore.contains("let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));"));
-        assert!(restore.contains("crate::features::duress::parse_opened(&plaintext, slots.as_ref());\n        let note_text = Zeroizing::new(note_text);"));
-        for body in [&disk, &restore] {
+        let read = source_region("src/features/duress/mod.rs", "pub fn decode_opened(", "\n}\n");
+        assert!(read.contains("let text = Zeroizing::new(crate::features::compression::decompress(decrypted)?);"));
+        assert!(read.contains("let (settings, note) = parse_opened(&text, slots);"));
+        assert!(read.contains("Ok((settings, Zeroizing::new(note)))"));
+        for body in [&disk, &restore, &read] {
             assert!(!body.contains(".clone())"), "a copy before a wrap");
         }
+    }
+
+    /// `parse_decrypted`: a compressed note reads back with its settings
+    /// (2FA included); legacy uncompressed data reads as is; a compressed
+    /// text that cannot be read is an error, never an empty note with
+    /// default settings (the 2FA check dropped) nor the raw text.
+    #[test]
+    fn r2_parse_decrypted_reads_or_refuses() {
+        use crate::features::compression::DecompressError;
+        let mut s = Settings::default();
+        s.totp_2fa = true;
+        s.totp_2fa_secret = "JBSWY3DPEHPK3PXP".into();
+        let serialized = s.serialize("the note");
+        let compressed = crate::features::compression::compress(&serialized).unwrap();
+        let (read, note) = parse_decrypted(&compressed).unwrap();
+        assert!(read.totp_2fa);
+        assert_eq!(read.totp_2fa_secret, "JBSWY3DPEHPK3PXP");
+        assert_eq!(note.as_str(), "the note");
+
+        let (read, note) = parse_decrypted(&serialized).unwrap();
+        assert!(read.totp_2fa, "legacy uncompressed data");
+        assert_eq!(note.as_str(), "the note");
+
+        for (bad, err) in [
+            ("LNGZ:H4sIAAAAAAAA/!!!!", DecompressError::Corrupt("base64")),
+            ("LNGZ:", DecompressError::Corrupt("gzip")),
+        ] {
+            assert_eq!(parse_decrypted(bad).map(|(_, n)| n.to_string()), Err(err), "{bad}");
+        }
+    }
+
+    /// Wiring of the read and write caps (what `parse_decrypted` and
+    /// `compress_for_save` do once called is tested on them): a note that
+    /// cannot be decompressed is never opened, and the password of the
+    /// session is not restored (it doubles as the "locked" flag of the tray
+    /// restore); a note over the cap is never written.
+    #[test]
+    fn r2_no_note_is_opened_or_saved_over_a_compression_failure() {
+        let startup = source_region("src/ui/mod.rs", "fn run_session(", "\n}\n");
+        assert!(in_order(&startup, "let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());", "Err(e) => {"));
+        assert!(in_order(&startup, "startup_error(\"LockNote\", &open_failed_message(&crate::ui::decompress_error_message(&e)));", "return;"));
+        assert!(!startup.contains("compression::decompress("), "a decompression outside decode_opened");
+
+        let disk = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn unlock_from_disk(", "\n    }\n");
+        let decode = disk.find("let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());").expect("unlock_from_disk decodes");
+        let restore_pw = disk.find("*self.password.borrow_mut() = password;").expect("password restored");
+        assert!(decode < restore_pw, "the password is restored before the note is decoded");
+        let refused = &disk[decode..restore_pw];
+        assert!(refused.contains("self.inform(") && refused.contains("return false;"), "{}", refused);
+        assert!(!refused.contains("set_text(") && !refused.contains("mark_clean()"));
+
+        let lock = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/lock_ops.rs"));
+        let ok_arm = lock.find("            Ok(opened) => {\n                let slots = opened.slots;\n                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());").expect("inline unlock decodes first");
+        let err_arm = lock[ok_arm..].find("Err(err) => {").expect("wrong password arm") + ok_arm;
+        let inline = &lock[ok_arm..err_arm];
+        assert!(inline.contains("Ok((settings, note_text)) => self.restore_after_unlock(pw, settings, note_text, slots),"), "{}", inline);
+        assert!(!inline.contains("lock_attempts") && !inline.contains("wipe_pending"), "a decode failure is not a wrong password");
+        let restore = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn restore_after_unlock(", "\n    }\n");
+        assert!(!restore.contains("compression::") && !restore.contains("decode_opened("), "restore_after_unlock gets the decoded note");
+
+        let save = source_region("src/ui/editor/file_ops.rs", "    pub(super) fn save_note(", "\n    }\n");
+        assert!(in_order(&save, "let combined = compress_for_save(&combined)?;", "crate::storage::write_data("));
+        assert!(!save.contains("compression::compress("), "a compression outside compress_for_save");
     }
 
     /// Issue #41: the save wipes the editor text, the composed payload and

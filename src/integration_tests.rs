@@ -65,11 +65,11 @@ fn full_chain_encrypt_settings_decrypt() {
     // Create settings + note, serialize, compress, encrypt, decrypt, parse back
     let settings = Settings::default();
     let note = "My secret note with special chars: <>&\"' and unicode: café 🔒";
-    let combined = crate::features::compression::compress(&settings.serialize(note));
+    let combined = crate::features::compression::compress(&settings.serialize(note)).unwrap();
 
     let password = "test_password_123";
     let encrypted = encrypt(&combined, password);
-    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&encrypted, password).unwrap());
+    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&encrypted, password).unwrap()).unwrap();
 
     let (parsed_settings, parsed_note) = Settings::parse(&decrypted);
     assert_eq!(parsed_settings.theme, settings.theme);
@@ -107,7 +107,7 @@ fn full_chain_storage_write_read_decrypt() {
         crate::features::tabs::NoteTab::with_content("Second", "second tab", Some("blue")),
     ];
     let note = crate::features::payload::compose(&tabs, &[], &[], &[], &Default::default());
-    let combined = crate::features::compression::compress(&Settings::default().serialize(&note));
+    let combined = crate::features::compression::compress(&Settings::default().serialize(&note)).unwrap();
     let encrypted = encrypt(&combined, password);
     s.save(&encrypted);
 
@@ -115,7 +115,7 @@ fn full_chain_storage_write_read_decrypt() {
     let read_back = s.read().expect("notes in the .tmp");
     assert_eq!(read_back, encrypted);
 
-    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&read_back, password).unwrap());
+    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&read_back, password).unwrap()).unwrap();
     let (_, parsed_note) = Settings::parse(&decrypted);
     let parsed = crate::features::payload::parse_payload(&parsed_note, &crate::features::vault::categories::effective(&[]));
     let got: Vec<(String, String)> = parsed.tabs.iter().map(|t| (t.name.clone(), t.content.clone())).collect();
@@ -160,9 +160,9 @@ fn full_chain_empty_note() {
 fn full_chain_large_note() {
     let large_note = "x".repeat(500_000);
     let settings = Settings::default();
-    let combined = crate::features::compression::compress(&settings.serialize(&large_note));
+    let combined = crate::features::compression::compress(&settings.serialize(&large_note)).unwrap();
     let encrypted = encrypt(&combined, "pw");
-    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&encrypted, "pw").unwrap());
+    let decrypted = crate::features::compression::decompress(&crypto::decrypt(&encrypted, "pw").unwrap()).unwrap();
     let (_, note) = Settings::parse(&decrypted);
     assert_eq!(note, large_note);
 }
@@ -226,7 +226,7 @@ fn issue42_full_exe_payload_with_every_block_round_trips() {
 
     let note = crate::features::payload::compose(&tabs, &prompts, &secrets, &atts, &state);
     let combined = settings.serialize(&note);
-    let compressed = crate::features::compression::compress(&combined);
+    let compressed = crate::features::compression::compress(&combined).unwrap();
     let hex = |b: &[u8]| -> String { sha2::Sha256::digest(b).iter().map(|x| format!("{:02x}", x)).collect() };
     assert_eq!((combined.len(), hex(combined.as_bytes())), (2525, "fbc3375914265ad0b31647419b930028696c7aec196ec0a15bd5069019cd277d".to_string()));
     assert_eq!((compressed.len(), hex(compressed.as_bytes())), (4096, "aeb0ada2b376a51bd48b455b9c738f79962208c8a1bc86941746ce5a0acba30a".to_string()));
@@ -239,7 +239,7 @@ fn issue42_full_exe_payload_with_every_block_round_trips() {
 
     let decrypted = crypto::decrypt(&read_back, password).unwrap();
     assert_eq!(decrypted.as_str(), compressed);
-    let text = crate::features::compression::decompress(&decrypted);
+    let text = crate::features::compression::decompress(&decrypted).unwrap();
     assert_eq!(text, combined);
     let (back_settings, back_note) = Settings::parse(&text);
     assert!(back_settings == settings, "settings read back");

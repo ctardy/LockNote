@@ -57,8 +57,10 @@ pub const FORMAT: u16 = 1;
 pub const FILE_EXTENSION: &str = "lnbak";
 /// Upper bound accepted by the import dialog before reading the file.
 pub const MAX_FILE_SIZE: u64 = 512 * 1024 * 1024;
-/// Largest JSON body written. `compression::decompress` stops at 256 MiB, so a
-/// bigger body could be written but never read back: refuse it at export.
+/// Largest JSON body written. Below `compression::MAX_PLAINTEXT_BYTES` (the
+/// cap shared by `compress` and `decompress`), so every backup written reads
+/// back; up to 2.2.0 the read cap was 256 MiB, and older builds still read
+/// these files.
 pub const MAX_JSON_BYTES: usize = 200 * 1024 * 1024;
 /// Ceilings on the Argon2id cost read from the (unauthenticated) header of a
 /// file picked by the user, checked before any key derivation. About 8x the
@@ -137,6 +139,37 @@ pub enum BackupError {
     Crypto(String),
     /// The note is too big for a backup that can be read back.
     TooLarge,
+    /// The content read is over the decompression cap (`limit` bytes).
+    ContentTooLarge { limit: u64 },
+    /// Memory ran out while decompressing the content read.
+    OutOfMemory,
+}
+
+impl BackupError {
+    /// Short name for the logs (`reason=`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::NotABackup => "not_a_backup",
+            Self::NewerFormat { .. } => "newer_format",
+            Self::FormatMismatch => "format_mismatch",
+            Self::WrongPasswordOrCorrupt => "wrong_password",
+            Self::Corrupt(_) => "corrupt",
+            Self::Crypto(_) => "crypto",
+            Self::TooLarge => "too_large",
+            Self::ContentTooLarge { .. } => "content_too_large",
+            Self::OutOfMemory => "out_of_memory",
+        }
+    }
+
+    /// The error of a content read that could not be decompressed.
+    fn from_decompress(err: crate::features::compression::DecompressError) -> Self {
+        use crate::features::compression::DecompressError;
+        match err {
+            DecompressError::TooLarge { limit } => Self::ContentTooLarge { limit },
+            DecompressError::OutOfMemory => Self::OutOfMemory,
+            DecompressError::Corrupt(stage) => Self::Corrupt(format!("compressed content: {}", stage)),
+        }
+    }
 }
 
 impl std::fmt::Display for BackupError {
@@ -157,6 +190,12 @@ impl std::fmt::Display for BackupError {
                 "the note is too large for a full backup (limit {} MiB of data)",
                 MAX_JSON_BYTES / (1024 * 1024)
             ),
+            Self::ContentTooLarge { limit } => write!(
+                f,
+                "the content is larger than this LockNote can open (limit {} MiB)",
+                limit / (1024 * 1024)
+            ),
+            Self::OutOfMemory => write!(f, "out of memory while reading the content"),
         }
     }
 }
@@ -360,7 +399,9 @@ fn to_json(backup: &Backup, format: u16) -> Zeroizing<String> {
 
 /// Wrap `json` in the container with `format` in the clear header.
 fn seal(json: &str, format: u16, password: &str, kdf: Kdf) -> Result<Vec<u8>, BackupError> {
-    let compressed: Zeroizing<String> = Zeroizing::new(crate::features::compression::compress(json));
+    // The JSON is capped at MAX_JSON_BYTES, below the compression cap.
+    let compressed: Zeroizing<String> =
+        Zeroizing::new(crate::features::compression::compress(json).map_err(|_| BackupError::TooLarge)?);
     let encrypted = crate::crypto::encrypt(&compressed, password, kdf.0, kdf.1, kdf.2)
         .map_err(|e| BackupError::Crypto(e.to_string()))?;
     let mut out = Vec::with_capacity(HEADER_LEN + encrypted.len());
@@ -414,7 +455,8 @@ pub fn decode(bytes: &[u8], password: &str) -> Result<Backup, BackupError> {
             crate::crypto::CryptoError::HmacMismatch => BackupError::WrongPasswordOrCorrupt,
             other => BackupError::Corrupt(other.to_string()),
         })?;
-    let json: Zeroizing<String> = Zeroizing::new(crate::features::compression::decompress(&compressed));
+    let json: Zeroizing<String> =
+        Zeroizing::new(crate::features::compression::decompress(&compressed).map_err(BackupError::from_decompress)?);
     let mut tree = WipedJson(
         serde_json::from_str(&json).map_err(|_| BackupError::Corrupt("content is not valid JSON".into()))?,
     );
@@ -459,11 +501,10 @@ pub fn decode_exe_payload(raw_payload: &[u8], password: &str) -> Result<Backup, 
             crate::crypto::CryptoError::HmacMismatch => BackupError::WrongPasswordOrCorrupt,
             other => BackupError::Corrupt(other.to_string()),
         })?;
-    let text: Zeroizing<String> = Zeroizing::new(crate::features::compression::decompress(&plain));
+    // Never a backup of an empty or a raw compressed note, applied over the
+    // current one: a note that cannot be decompressed is refused.
+    let (mut settings, note_text) = crate::settings::parse_decrypted(&plain).map_err(BackupError::from_decompress)?;
     drop(plain);
-    let (mut settings, note_text) = Settings::parse(&text);
-    let note_text: Zeroizing<String> = Zeroizing::new(note_text);
-    drop(text);
 
     let categories = crate::features::vault::categories::effective(&settings.vault_categories);
     let parsed = crate::features::payload::parse_payload(&note_text, &categories);
@@ -711,7 +752,7 @@ mod tests {
         text = crate::features::session_state::combine(&text, &session);
         let mut plain = b.settings.serialize(&text);
         if compress {
-            plain = crate::features::compression::compress(&plain);
+            plain = crate::features::compression::compress(&plain).unwrap();
         }
         let enc = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
         let mut out = Vec::new();
@@ -809,6 +850,46 @@ mod tests {
         assert_eq!(decode_exe_payload(&flipped, PW).unwrap_err(), BackupError::WrongPasswordOrCorrupt);
         assert!(decode_exe_payload(&[7u8; 10], PW).is_err());
         assert!(decode_exe_payload(&[], PW).is_err());
+    }
+
+    /// A payload whose compressed text is damaged is refused: never a backup
+    /// whose tab holds the raw "LNGZ:..." text, applied over the note.
+    #[test]
+    fn r2_exe_payload_with_corrupt_compression_is_refused() {
+        let enc = crate::crypto::encrypt("LNGZ:H4sIAAAAAAAA/!!!!", PW, FAST.0, FAST.1, FAST.2).unwrap();
+        let got = decode_exe_payload(&enc, PW);
+        assert!(matches!(got, Err(BackupError::Corrupt(_))), "{:?}", got.map(|b| tab_view(&b.tabs)));
+    }
+
+    /// Each decompression failure keeps its own error: over the cap and out
+    /// of memory are not "damaged" (the data may be sound).
+    #[test]
+    fn r2_decompress_errors_map_to_their_own_backup_errors() {
+        use crate::features::compression::DecompressError;
+        assert_eq!(BackupError::from_decompress(DecompressError::TooLarge { limit: 5 }), BackupError::ContentTooLarge { limit: 5 });
+        assert_eq!(BackupError::from_decompress(DecompressError::OutOfMemory), BackupError::OutOfMemory);
+        assert_eq!(
+            BackupError::from_decompress(DecompressError::Corrupt("gzip")),
+            BackupError::Corrupt("compressed content: gzip".into())
+        );
+        assert_eq!(BackupError::ContentTooLarge { limit: 512 * 1024 * 1024 }.reason(), "content_too_large");
+        assert!(BackupError::ContentTooLarge { limit: 512 * 1024 * 1024 }.to_string().contains("512 MiB"));
+        // Both readers go through it (decode_exe_payload via parse_decrypted).
+        let src = crate::read_source("src/features/backup/mod.rs");
+        assert!(src.contains("crate::features::compression::decompress(&compressed).map_err(BackupError::from_decompress)?"));
+        assert!(src.contains("crate::settings::parse_decrypted(&plain).map_err(BackupError::from_decompress)?"));
+    }
+
+    /// A `.lnbak` whose compressed text is damaged names the cause.
+    #[test]
+    fn r2_lnbak_corrupt_compression_names_the_cause() {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&FORMAT.to_le_bytes());
+        bytes.extend_from_slice(&crate::crypto::encrypt("LNGZ:!!!", PW, FAST.0, FAST.1, FAST.2).unwrap());
+        match decode(&bytes, PW) {
+            Err(BackupError::Corrupt(m)) => assert!(m.contains("compressed"), "{}", m),
+            other => panic!("{:?}", other.map(|b| b.tabs.len())),
+        }
     }
 
     #[test]
@@ -1152,7 +1233,7 @@ mod tests {
         ] {
             let state = crate::features::session_state::SessionState { active_tab: 0, cursor_line: 3, ..Default::default() };
             let note = crate::features::payload::compose(&tabs, &prompts, &secrets, &attachments, &state);
-            let plain = crate::features::compression::compress(&settings.serialize(&note));
+            let plain = crate::features::compression::compress(&settings.serialize(&note)).unwrap();
             let payload = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
 
             let got = decode_exe_payload(&payload, PW).unwrap();
@@ -2129,7 +2210,7 @@ mod tests {
         // Startup after the update.
         let (hint, encrypted) = crate::storage::split_hint_and_encrypted(&payload);
         assert_eq!(hint, "");
-        let text = crate::features::compression::decompress(&crate::crypto::decrypt(&encrypted, FROZEN_1_2_1_PW).unwrap());
+        let text = crate::features::compression::decompress(&crate::crypto::decrypt(&encrypted, FROZEN_1_2_1_PW).unwrap()).unwrap();
         let (s, note_text) = Settings::parse(&text);
         assert_eq!(s.save_on_close, CloseAction::Always);
         assert_eq!(s.theme, ThemeChoice::Light);

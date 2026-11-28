@@ -299,7 +299,7 @@ Steps 1 to 4b are `features::payload::compose(tabs, prompts, secrets, attachment
 
 1. `Storage.ReadData(filePath)` → encrypted bytes (from .tmp or .exe)
 2. `Crypto.Decrypt(data, password)` → compressed string (or null if wrong password)
-3. `Compression.Decompress(text)` → plaintext (passes through if no `"LNGZ:"` prefix)
+3. `Compression.Decompress(text)` → plaintext (passes through if no `"LNGZ:"` prefix; an `"LNGZ:"` text that cannot be read is an error and nothing is opened, see §10). Steps 3 and 4 are `settings::parse_decrypted`, the one path of the startup, both unlocks and Import from another LockNote
 4. `Settings.ParseFrom(text, out noteText)` → settings + remaining text
 5. `features::payload::parse_payload(noteText)` — the single pipeline used at startup and by both unlock paths:
    1. `session_state::parse` → `[LOCKNOTE_STATE]` (outermost block, parsed first)
@@ -907,10 +907,13 @@ Issue 031, v1 scope. There is no LockNote on mobile, so the encrypted `locknote:
 
 - **Compress**: UTF-8 encode → GZip → Base64 → prepend `"LNGZ:"`
 - **Decompress**: if starts with `"LNGZ:"` → strip prefix → Base64 decode → GZip inflate → UTF-8 string
-- **No prefix**: pass through unchanged (backward compatibility with uncompressed data)
+- **No prefix**: pass through unchanged (backward compatibility with uncompressed data, written up to 1.2.1; every version writes the settings header first, so such data never starts with the prefix)
 - **Null input**: returns null
 - **Empty input**: returns empty string
 - Byte buffers cleared after compression
+- **One cap for both directions**: `compression::MAX_PLAINTEXT_BYTES` = 512 MiB. `compress` refuses a larger plaintext (`CompressError::TooLarge`) before allocating anything; `decompress` stops inflating at the cap (decompression bomb guard). So every note LockNote writes, LockNote reads back. 512 MiB covers the largest attachments the settings allow (50 MiB per file, 200 MiB in all, about 270 MiB in base64) with room for the rest. Up to 2.2.0 the read cap was 256 MiB and the write had none: LockNote ≤ 2.2.0 cannot open a note over 256 MiB.
+- **Errors, never a substitute text**: `decompress` returns `Result<String, DecompressError>`: `TooLarge { limit }` (checked before UTF-8, since the cap may cut a character), `OutOfMemory` (a failed allocation, the data may be sound), `Corrupt(stage)` with stage `base64`, `gzip` or `utf8`. Up to 2.2.0 it returned an empty text over the cap and the raw `"LNGZ:..."` text on any other failure, which opened as an empty note with default settings (no 2FA check) or as the raw text, then got saved over the real note. Kept as before for compatibility: bytes after a valid gzip member are ignored, and only the first of several members is read.
+- **Callers**: startup → `pending.failed` message with the reason, `log_swap_event`, then the same exit as a cancel (nothing written); unlock after auto-lock → message, stays locked, password not restored; lock-screen unlock → error line on the lock card, attempt counter, password and curtain unchanged; Import from another LockNote / `.lnbak` → `BackupError::Corrupt("compressed content: <stage>")`, `ContentTooLarge` or `OutOfMemory`, nothing applied; save → `save.error.too_large` (size and cap in MiB), nothing encrypted or written, the note stays modified. Each logs `ERROR`/`WARN` with `reason=too_large|corrupt|out_of_memory`.
 
 ### Typical Ratio
 

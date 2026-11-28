@@ -348,6 +348,16 @@ impl EditorForm {
             | BackupError::TooLarge => {
                 t("backup.import.corrupt").replace("{msg}", &err.to_string())
             }
+            // Nothing is applied: the same "nothing was changed" text as an
+            // unlock that cannot decompress the note.
+            BackupError::ContentTooLarge { limit } => t("decompress.error.session").replace(
+                "{msg}",
+                &crate::ui::decompress_error_message(&crate::features::compression::DecompressError::TooLarge { limit: *limit }),
+            ),
+            BackupError::OutOfMemory => t("decompress.error.session").replace(
+                "{msg}",
+                &crate::ui::decompress_error_message(&crate::features::compression::DecompressError::OutOfMemory),
+            ),
         };
         self.inform("LockNote", &text);
     }
@@ -430,7 +440,7 @@ impl EditorForm {
                     self.show_backup_error(&BackupError::WrongPasswordOrCorrupt);
                 }
                 Err(e) => {
-                    eprintln!("backup: import refused reason=invalid");
+                    eprintln!("ERROR backup: import refused reason={} err={}", e.reason(), e);
                     self.show_backup_error(&e);
                     return;
                 }
@@ -640,7 +650,7 @@ impl EditorForm {
                     self.show_backup_error(&BackupError::WrongPasswordOrCorrupt);
                 }
                 Err(e) => {
-                    crate::features::import_log::note("import_exe: refused reason=invalid");
+                    crate::features::import_log::note(&format!("import_exe: refused reason={} err={}", e.reason(), e));
                     self.show_backup_error(&e);
                     return;
                 }

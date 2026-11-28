@@ -293,6 +293,19 @@ text in the window; **Close without saving** closes and the unsaved changes
 are lost. The SSH keys loaded into ssh-agent by this file were already
 removed at that point; load them again if you keep LockNote open.
 
+**Very large note.** Everything saved together (settings, tabs, vault,
+prompts and attachments, the attachments growing by about a third once
+encoded) is limited to 512 MiB. Over that, the save is refused: "The note is
+too large to be saved: ... Remove attachments or text, then save again."
+Nothing is written and your changes stay in the window. If LockNote cannot
+read saved notes (larger than it can open, damaged data, or not enough
+memory), it says so ("LockNote cannot open your notes. Nothing was
+changed.", or at startup "LockNote cannot open your notes safely") and opens
+nothing: an empty note is never shown in their place, so nothing can be
+saved over them. The same applies to Import from another LockNote and to a
+backup file. LockNote 2.2.0 and older open at most 256 MiB: they cannot open
+a note larger than that.
+
 **Invalid character.** Another program can type or paste half of an emoji
 or symbol into the editor. LockNote cannot store such a character. A save,
 a tab switch, an export, a backup and the commands that rewrite text then

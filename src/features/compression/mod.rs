@@ -20,11 +20,18 @@ use zeroize::{Zeroize, Zeroizing};
 
 const PREFIX: &str = "LNGZ:";
 
-/// Cap on the decompressed output. GZip can be crafted so 1 MB expands to
-/// tens of GB ("zip bomb"). HMAC-authenticated data can't be tampered by
-/// an external attacker, but a malicious author sharing a vault/note can
-/// plant a bomb, so we bound the expansion defensively.
-const MAX_DECOMPRESSED_SIZE: u64 = 256 * 1024 * 1024; // 256 MiB
+/// Largest plaintext (settings + every block of the note, attachments in
+/// base64) LockNote writes, and the largest it inflates: one cap for both,
+/// so every note LockNote can write, LockNote can read back. 512 MiB covers
+/// the largest attachments the settings allow (50 MiB per file, 200 MiB in
+/// all: about 270 MiB once in base64) with room for the text, the vault and
+/// the prompts. Up to 2.2.0 the read cap was 256 MiB and nothing capped the
+/// write: a note between the two was written, then opened empty.
+///
+/// It also bounds a decompression bomb: GZip can be crafted so 1 MB expands
+/// to tens of GB. HMAC-authenticated data can't be tampered by an external
+/// attacker, but a malicious author sharing a vault/note can plant one.
+pub const MAX_PLAINTEXT_BYTES: usize = 512 * 1024 * 1024; // 512 MiB
 
 /// Granularity of the length-leak padding added after the base64 payload.
 /// The ciphertext length ends up quantised to this multiple, so the file
@@ -37,10 +44,69 @@ const PAD_BLOCK: usize = 4096;
 /// byte before calling the base64 decoder.
 const PAD_BYTE: u8 = b'.';
 
-/// Compress input: UTF-8 -> GZip -> Base64 -> "LNGZ:" prefix
-pub fn compress(input: &str) -> String {
+/// Why `compress` wrote nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CompressError {
+    /// The plaintext is over the cap: written, it could not be read back.
+    TooLarge { size: usize, limit: usize },
+}
+
+impl std::fmt::Display for CompressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge { size, limit } => write!(f, "plaintext of {} bytes is over the {} byte cap", size, limit),
+        }
+    }
+}
+
+/// Why `decompress` returned no text. Never a substitute text: the caller
+/// refuses to open what it could not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecompressError {
+    /// The inflated text is over the cap (`limit` bytes).
+    TooLarge { limit: u64 },
+    /// Memory ran out while inflating: the data itself may be sound.
+    OutOfMemory,
+    /// The compressed text is damaged; the stage that failed: "base64",
+    /// "gzip" or "utf8".
+    Corrupt(&'static str),
+}
+
+impl DecompressError {
+    /// Short name for the logs (`reason=`).
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::TooLarge { .. } => "too_large",
+            Self::OutOfMemory => "out_of_memory",
+            Self::Corrupt(_) => "corrupt",
+        }
+    }
+}
+
+impl std::fmt::Display for DecompressError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge { limit } => write!(f, "decompressed text is over the {} byte cap", limit),
+            Self::OutOfMemory => write!(f, "out of memory while decompressing"),
+            Self::Corrupt(stage) => write!(f, "compressed text is damaged (stage {})", stage),
+        }
+    }
+}
+
+/// Compress input: UTF-8 -> GZip -> Base64 -> "LNGZ:" prefix. Refused,
+/// before anything is allocated, over `MAX_PLAINTEXT_BYTES`.
+pub fn compress(input: &str) -> Result<String, CompressError> {
+    compress_bounded(input, MAX_PLAINTEXT_BYTES)
+}
+
+/// `compress` with the cap as a parameter (tests use a small one).
+fn compress_bounded(input: &str, limit: usize) -> Result<String, CompressError> {
+    if input.len() > limit {
+        eprintln!("WARN compression: refused op=compress reason=too_large size={} limit={}", input.len(), limit);
+        return Err(CompressError::TooLarge { size: input.len(), limit });
+    }
     if input.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
 
     // The gzip output grows in a WipingBuf, wiped on drop.
@@ -72,16 +138,19 @@ pub fn compress(input: &str) -> String {
         out.push(PAD_BYTE as char);
     }
     debug_assert_eq!(out.len(), out.capacity(), "the compressed text outgrew its buffer");
-    out.into_string()
+    Ok(out.into_string())
 }
 
 /// Decompress input: if "LNGZ:" prefix, strip -> Base64 decode -> GZip inflate -> UTF-8.
-/// Otherwise, pass through unchanged (legacy uncompressed data).
+/// Otherwise, pass through unchanged (legacy uncompressed data: every
+/// version writes the settings header first, so a legacy text never starts
+/// with the prefix). A compressed text that cannot be read is an error,
+/// never an empty or a raw text the caller would take for the note.
 ///
 /// Every text returned holds the plaintext: the caller wraps it. A
 /// pass-through is a copy of `input` made at its exact size.
-pub fn decompress(input: &str) -> String {
-    inflate_bounded(input, MAX_DECOMPRESSED_SIZE)
+pub fn decompress(input: &str) -> Result<String, DecompressError> {
+    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)
 }
 
 /// First size of the inflated text: the ISIZE of the gzip trailer (the
@@ -102,16 +171,36 @@ fn inflated_size_hint(gzip: &[u8], max_size: u64) -> usize {
     usize::try_from(hint).unwrap_or(0)
 }
 
+/// Log a refused decompression at the boundary, then hand the error back.
+fn refuse(err: DecompressError, input_len: usize) -> Result<String, DecompressError> {
+    let stage = match &err {
+        DecompressError::Corrupt(stage) => stage,
+        _ => "-",
+    };
+    let limit = match &err {
+        DecompressError::TooLarge { limit } => limit.to_string(),
+        _ => "-".to_string(),
+    };
+    eprintln!(
+        "ERROR compression: refused op=decompress reason={} stage={} bytes={} limit={}",
+        err.reason(),
+        stage,
+        input_len,
+        limit
+    );
+    Err(err)
+}
+
 /// `decompress` with the cap on the inflated size as a parameter (tests use
 /// a small one).
-fn inflate_bounded(input: &str, max_size: u64) -> String {
+fn inflate_bounded(input: &str, max_size: u64) -> Result<String, DecompressError> {
     if input.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
 
     if !input.starts_with(PREFIX) {
         // Legacy pass-through
-        return input.to_string();
+        return Ok(input.to_string());
     }
 
     // Strip any trailing PAD_BYTE (length-leak padding added by compress).
@@ -120,7 +209,7 @@ fn inflate_bounded(input: &str, max_size: u64) -> String {
     let b64_data = input[PREFIX.len()..].trim_end_matches(PAD_BYTE as char);
     let compressed: Zeroizing<Vec<u8>> = match base64::engine::general_purpose::STANDARD.decode(b64_data) {
         Ok(data) => Zeroizing::new(data),
-        Err(_) => return input.to_string(), // Invalid base64, pass through
+        Err(_) => return refuse(DecompressError::Corrupt("base64"), input.len()),
     };
 
     // Wrap the decoder in a Take so we stop at max_size no matter how long
@@ -150,34 +239,46 @@ fn inflate_bounded(input: &str, max_size: u64) -> String {
             Err(e) => break Err(e),
         }
     };
-    if result.is_err() {
-        return input.to_string(); // Decompression failed, pass through
+    // `inflated` wipes itself on drop on every way out below.
+    match result {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => {
+            return refuse(DecompressError::OutOfMemory, input.len());
+        }
+        Err(_) => return refuse(DecompressError::Corrupt("gzip"), input.len()),
     }
 
-    // Same order as `read_to_string`: a text that is not UTF-8 passes
-    // through, then the cap.
-    let mut text = match String::from_utf8(inflated.into_vec()) {
-        Ok(text) => text,
+    // The cap first: the Take cuts the stream at max_size + 1 bytes, maybe
+    // inside a multi-byte character, so a text over the cap would else be
+    // reported as not UTF-8. Refused rather than a silently-truncated note.
+    if (inflated.len() as u64) > max_size {
+        drop(inflated);
+        return refuse(DecompressError::TooLarge { limit: max_size }, input.len());
+    }
+    match String::from_utf8(inflated.into_vec()) {
+        Ok(text) => Ok(text),
         Err(e) => {
             e.into_bytes().zeroize();
-            return input.to_string();
+            refuse(DecompressError::Corrupt("utf8"), input.len())
         }
-    };
-    if (text.len() as u64) > max_size {
-        // Hit the cap — decoder would have produced more. Refuse
-        // rather than return a silently-truncated note. Passing the
-        // input through would surface raw compressed garbage to the
-        // UI, so we hand back an empty string and let the caller
-        // treat it as "no content".
-        text.zeroize();
-        return String::new();
     }
-    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The compressions and decompressions below succeed: unwrapped here.
+    /// The refusals are tested on `super::compress` / `super::decompress`.
+    fn compress(input: &str) -> String {
+        super::compress(input).unwrap()
+    }
+
+    fn decompress(input: &str) -> String {
+        super::decompress(input).unwrap()
+    }
+
+    const MAX_DECOMPRESSED_SIZE: u64 = MAX_PLAINTEXT_BYTES as u64;
 
     /// Known answer (computed with flate2 on miniz_oxide, its default
     /// backend, before the dependency update of 2026-11-26): the bytes
@@ -303,18 +404,15 @@ mod tests {
     #[test]
     fn test_invalid_base64() {
         let invalid = "LNGZ:!!!not-valid-base64!!!";
-        let result = decompress(invalid);
-        // Should pass through on error
-        assert_eq!(result, invalid);
+        // An error, never the raw text handed back as the note.
+        assert_eq!(super::decompress(invalid), Err(DecompressError::Corrupt("base64")));
     }
 
     #[test]
     fn test_invalid_gzip() {
         // Valid base64 but not valid gzip
         let invalid = format!("LNGZ:{}", base64::engine::general_purpose::STANDARD.encode(b"not gzip data"));
-        let result = decompress(&invalid);
-        // Should pass through on error
-        assert_eq!(result, invalid);
+        assert_eq!(super::decompress(&invalid), Err(DecompressError::Corrupt("gzip")));
     }
 
     #[test]
@@ -428,7 +526,9 @@ mod tests {
     /// What `decompress` hands back for every kind of input: the legacy
     /// pass-through, invalid base64, invalid gzip, a truncated stream, gzip
     /// of bytes that are not UTF-8, a stream followed by garbage, the bare
-    /// prefix and the prefix with only padding.
+    /// prefix and the prefix with only padding. A compressed text that
+    /// cannot be read is an error (it was handed back as the note up to
+    /// 2.2.0); what is read is unchanged.
     #[test]
     fn issue42_decompress_edge_cases_are_pinned() {
         let gz = |b: &[u8]| {
@@ -443,17 +543,17 @@ mod tests {
             assert_eq!(decompress(legacy), legacy);
         }
         let not_utf8 = lngz(&gz(&[0x66, 0xff, 0xfe, 0x67]));
-        assert_eq!(decompress(&not_utf8), not_utf8, "gzip of non-UTF-8 bytes passes through");
+        assert_eq!(super::decompress(&not_utf8), Err(DecompressError::Corrupt("utf8")), "gzip of non-UTF-8 bytes");
         let full = gz("truncated stream text".as_bytes());
         let truncated = lngz(&full[..full.len() - 6]);
-        assert_eq!(decompress(&truncated), truncated, "a truncated stream passes through");
+        assert_eq!(super::decompress(&truncated), Err(DecompressError::Corrupt("gzip")), "a truncated stream");
         let mut trailing = gz(b"with trailing bytes");
         trailing.extend_from_slice(b"garbage");
         assert_eq!(decompress(&lngz(&trailing)), "with trailing bytes");
-        assert_eq!(decompress("LNGZ:"), "LNGZ:");
-        assert_eq!(decompress("LNGZ:...."), "LNGZ:....");
+        assert_eq!(super::decompress("LNGZ:"), Err(DecompressError::Corrupt("gzip")));
+        assert_eq!(super::decompress("LNGZ:...."), Err(DecompressError::Corrupt("gzip")));
         let padded_in_middle = format!("{}..{}", PREFIX, base64::engine::general_purpose::STANDARD.encode(gz(b"m")));
-        assert_eq!(decompress(&padded_in_middle), padded_in_middle);
+        assert_eq!(super::decompress(&padded_in_middle), Err(DecompressError::Corrupt("base64")));
         // Two gzip members back to back: only the first is read.
         let mut two = gz(b"one");
         two.extend_from_slice(&gz(b"two"));
@@ -473,8 +573,8 @@ mod tests {
     }
 
     /// The cap on the inflated size, with a small one: at the cap the text
-    /// is kept, over it nothing is, and a text that is not UTF-8 passes
-    /// through first (the order of `read_to_string`).
+    /// is kept, over it is an error, and a text that is not UTF-8 is an
+    /// error of its own.
     #[test]
     fn issue42_inflate_cap_and_order() {
         let gz = |b: &[u8]| {
@@ -483,13 +583,14 @@ mod tests {
             e.finish().unwrap()
         };
         let lngz = |b: &[u8]| format!("{}{}", PREFIX, base64::engine::general_purpose::STANDARD.encode(gz(b)));
-        assert_eq!(inflate_bounded(&lngz(b"abcdef"), 6), "abcdef");
-        assert_eq!(inflate_bounded(&lngz(b"abcdef"), 5), "");
+        assert_eq!(inflate_bounded(&lngz(b"abcdef"), 6).unwrap(), "abcdef");
+        assert_eq!(inflate_bounded(&lngz(b"abcdef"), 5), Err(DecompressError::TooLarge { limit: 5 }));
         let not_utf8 = lngz(&[0xffu8; 10]);
-        assert_eq!(inflate_bounded(&not_utf8, 5), not_utf8);
+        assert_eq!(inflate_bounded(&not_utf8, 5), Err(DecompressError::TooLarge { limit: 5 }), "the cap is checked first");
+        assert_eq!(inflate_bounded(&not_utf8, 10), Err(DecompressError::Corrupt("utf8")));
         // Larger than a read chunk and than the first capacity guess.
         let big = "z\u{e9}".repeat(100_000);
-        assert_eq!(inflate_bounded(&compress(&big), MAX_DECOMPRESSED_SIZE), big);
+        assert_eq!(inflate_bounded(&compress(&big), MAX_DECOMPRESSED_SIZE).unwrap(), big);
     }
 
     fn issue42_fn_body(src: &str, start: &str) -> String {
@@ -502,7 +603,7 @@ mod tests {
     #[test]
     fn issue42_compression_buffers_wipe_themselves() {
         let src = crate::read_source("src/features/compression/mod.rs");
-        let compress = issue42_fn_body(&src, "pub fn compress(");
+        let compress = issue42_fn_body(&src, "fn compress_bounded(");
         assert!(compress.contains("let mut encoder = GzEncoder::new(WipingBuf::with_capacity(input.len() / 2 + 64), Compression::default());"));
         assert!(compress.contains("let mut out = WipingString::with_capacity(header_len + pad);"));
         assert!(compress.contains("out.push_base64(compressed.as_bytes());"));
@@ -514,12 +615,15 @@ mod tests {
         assert!(inflate.contains("if let Err(e) = inflated.try_extend_from_slice(&chunk[..n]) {"));
         assert!(inflate.contains("break Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, e));"));
         assert!(!inflate.contains("inflated.extend_from_slice(") && !inflate.contains("inflated.reserve("), "an allocation that aborts");
-        assert!(inflate.contains("let mut text = match String::from_utf8(inflated.into_vec()) {"));
+        assert!(inflate.contains("match String::from_utf8(inflated.into_vec()) {"));
         assert!(inflate.contains("e.into_bytes().zeroize();"));
-        assert!(inflate.contains("text.zeroize();\n        return String::new();"));
+        assert!(inflate.contains("drop(inflated);\n        return refuse(DecompressError::TooLarge { limit: max_size }, input.len());"));
         let code: String = inflate.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+        assert!(!code.contains("input.to_string()") || code.matches("input.to_string()").count() == 1, "a raw text handed back on an error");
+        assert!(!code.contains("String::new()") || code.matches("String::new()").count() == 1, "an empty text handed back on an error");
         assert!(!code.contains("read_to_string") && !code.contains("io::copy"), "a growing String or a stack buffer");
-        assert!(src.contains("pub fn decompress(input: &str) -> String {\n    inflate_bounded(input, MAX_DECOMPRESSED_SIZE)\n}"));
+        assert!(src.contains("pub fn decompress(input: &str) -> Result<String, DecompressError> {\n    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)\n}"));
+        assert!(src.contains("pub fn compress(input: &str) -> Result<String, CompressError> {\n    compress_bounded(input, MAX_PLAINTEXT_BYTES)\n}"));
     }
 
     /// The ISIZE hint sizes a normal text exactly (one allocation, no growth),
@@ -534,7 +638,7 @@ mod tests {
         };
         let lngz = |g: &[u8]| format!("{}{}", PREFIX, base64::engine::general_purpose::STANDARD.encode(g));
         let big = issue42_large_input();
-        let text = inflate_bounded(&compress(&big), MAX_DECOMPRESSED_SIZE);
+        let text = inflate_bounded(&compress(&big), MAX_DECOMPRESSED_SIZE).unwrap();
         assert_eq!((text.len(), text.capacity()), (big.len(), big.len()), "inflated without growth");
 
         let g = gz(b"hello hint");
@@ -545,9 +649,108 @@ mod tests {
         let t = forged.len() - 4;
         forged[t..].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(inflated_size_hint(&forged, MAX_DECOMPRESSED_SIZE), forged.len() * 1032, "bounded by deflate's expansion");
-        // A forged trailer fails the gzip check: passed through, as before.
-        assert_eq!(inflate_bounded(&lngz(&forged), MAX_DECOMPRESSED_SIZE), lngz(&forged));
+        // A forged trailer fails the gzip check: an error.
+        assert_eq!(inflate_bounded(&lngz(&forged), MAX_DECOMPRESSED_SIZE), Err(DecompressError::Corrupt("gzip")));
         let small = "x".repeat(3000);
-        assert_eq!(inflate_bounded(&lngz(&gz(small.as_bytes())), MAX_DECOMPRESSED_SIZE), small);
+        assert_eq!(inflate_bounded(&lngz(&gz(small.as_bytes())), MAX_DECOMPRESSED_SIZE).unwrap(), small);
+    }
+
+    // ---- Every note LockNote writes, LockNote reads; no silent failure ----
+
+    /// The largest attachments the settings allow (4 x 50 MiB under the
+    /// 200 MiB total), serialized as the save does, fit the read cap.
+    #[test]
+    fn r2_max_settings_attachments_fit_the_read_cap() {
+        let mut settings = crate::settings::Settings::default();
+        settings.max_attachment_size_mb = 50;
+        settings.max_total_attachments_mb = 200;
+        let file = u64::from(settings.max_attachment_size_mb) * 1024 * 1024;
+        let total = u64::from(settings.max_total_attachments_mb) * 1024 * 1024;
+        let mut atts: Vec<crate::features::attachments::Attachment> = Vec::new();
+        for i in 0..4 {
+            crate::features::attachments::check_limits(&atts, file, file, total).expect("accepted by the settings");
+            atts.push(crate::features::attachments::Attachment::new(&format!("f{i}.bin"), vec![0x5a; file as usize]));
+        }
+        let tabs = vec![crate::features::tabs::NoteTab::with_content(crate::features::payload::DEFAULT_TAB_NAME, "note", None)];
+        let text = crate::features::payload::compose(&tabs, &[], &[], &atts, &Default::default());
+        drop(atts);
+        let serialized = settings.serialize(&text);
+        drop(text);
+        assert!(
+            serialized.len() as u64 <= MAX_DECOMPRESSED_SIZE,
+            "a note the settings allow ({} bytes) is over the read cap ({})",
+            serialized.len(),
+            MAX_DECOMPRESSED_SIZE
+        );
+    }
+
+    #[test]
+    fn r2_over_cap_is_an_error_not_an_empty_note() {
+        assert_eq!(inflate_bounded(&compress("abcdef"), 5), Err(DecompressError::TooLarge { limit: 5 }));
+        assert_eq!(super::decompress(&compress("abcdef")).unwrap(), "abcdef");
+    }
+
+    #[test]
+    fn r2_corrupt_compressed_text_is_an_error_not_the_note() {
+        let invalid = "LNGZ:!!!not-valid-base64!!!";
+        assert_eq!(super::decompress(invalid), Err(DecompressError::Corrupt("base64")));
+        assert_eq!(super::decompress("LNGZ:H4sIAAAAAAAA/!!!!"), Err(DecompressError::Corrupt("base64")));
+    }
+
+    /// The cap cuts the stream inside a multi-byte character: still "too
+    /// large", never "corrupt" nor the raw compressed text.
+    #[test]
+    fn r2_cap_inside_a_character_is_too_large() {
+        let c = compress("a\u{e9}");
+        assert_eq!(inflate_bounded(&c, 1), Err(DecompressError::TooLarge { limit: 1 }));
+        assert_eq!(inflate_bounded(&c, 2), Err(DecompressError::TooLarge { limit: 2 }));
+        assert_eq!(inflate_bounded(&c, 3).unwrap(), "a\u{e9}");
+    }
+
+    /// The legacy pass-through (data without the prefix) and the gzip
+    /// behaviours kept for compatibility read as before.
+    #[test]
+    fn r2_legacy_and_valid_inputs_still_decode() {
+        for legacy in ["", "plain note", "lngz:lower", " LNGZ:space first"] {
+            assert_eq!(super::decompress(legacy).as_deref(), Ok(legacy));
+        }
+        let gz = |b: &[u8]| {
+            let mut e = GzEncoder::new(Vec::new(), Compression::default());
+            e.write_all(b).unwrap();
+            e.finish().unwrap()
+        };
+        let lngz = |b: &[u8]| format!("{}{}", PREFIX, base64::engine::general_purpose::STANDARD.encode(b));
+        let mut trailing = gz(b"with trailing bytes");
+        trailing.extend_from_slice(b"garbage");
+        assert_eq!(super::decompress(&lngz(&trailing)).as_deref(), Ok("with trailing bytes"));
+        let mut two = gz(b"one");
+        two.extend_from_slice(&gz(b"two"));
+        assert_eq!(super::decompress(&lngz(&two)).as_deref(), Ok("one"));
+    }
+
+    /// The write cap is the read cap: over it nothing is compressed (so
+    /// nothing is written), at it the text compresses and reads back.
+    #[test]
+    fn r2_write_cap_equals_read_cap() {
+        let text = "0123456789\u{e9}";
+        let n = text.len();
+        assert_eq!(compress_bounded(text, n - 1), Err(CompressError::TooLarge { size: n, limit: n - 1 }));
+        let at_cap = compress_bounded(text, n).unwrap();
+        assert_eq!(inflate_bounded(&at_cap, n as u64).unwrap(), text);
+        // The production pair shares one constant.
+        let src = crate::read_source("src/features/compression/mod.rs");
+        assert!(src.contains("    compress_bounded(input, MAX_PLAINTEXT_BYTES)\n"));
+        assert!(src.contains("    inflate_bounded(input, MAX_PLAINTEXT_BYTES as u64)\n"));
+        let code = src.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(code.matches("1024 * 1024").count(), 1, "a second cap");
+    }
+
+    #[test]
+    fn r2_errors_name_their_reason() {
+        assert_eq!(DecompressError::TooLarge { limit: 1 }.reason(), "too_large");
+        assert_eq!(DecompressError::OutOfMemory.reason(), "out_of_memory");
+        assert_eq!(DecompressError::Corrupt("gzip").reason(), "corrupt");
+        assert!(DecompressError::Corrupt("gzip").to_string().contains("gzip"));
+        assert!(CompressError::TooLarge { size: 9, limit: 8 }.to_string().contains("9"));
     }
 }

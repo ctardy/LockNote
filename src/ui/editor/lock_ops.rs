@@ -42,11 +42,27 @@ impl EditorForm {
                 // The decrypted text (wrapped by `crypto::decrypt`, issue
                 // #42), its decompressed form and the payload read from it
                 // are in wrappers, wiped on drop (issue #41).
-                let decrypted_text = Zeroizing::new(crate::features::compression::decompress(&opened.text));
-                drop(opened.text);
+                // Decoded before anything is restored: a note that cannot be
+                // decompressed leaves the editor locked, its password empty
+                // (the "locked" flag of the tray restore), nothing loaded.
                 let slots = opened.slots;
-                let (settings, note_text) = crate::features::duress::parse_opened(&decrypted_text, slots.as_ref());
-                let note_text = Zeroizing::new(note_text);
+                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());
+                drop(opened.text);
+                let (settings, note_text) = match decoded {
+                    Ok(read) => read,
+                    Err(e) => {
+                        eprintln!(
+                            "ERROR unlock: refused stage=decompress reason={} err={} exe={}",
+                            e.reason(),
+                            e,
+                            self.exe_path.display()
+                        );
+                        let msg = t("decompress.error.session")
+                            .replace("{msg}", &crate::ui::decompress_error_message(&e));
+                        self.inform("LockNote", &msg);
+                        return false;
+                    }
+                };
 
                 // Restore password
                 *self.password.borrow_mut() = password;
@@ -637,8 +653,31 @@ impl EditorForm {
         // Duress password: only this session's slot lifts the lock.
         let own = crate::features::duress::session_slot(self.slots.borrow().as_ref());
         match crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own))) {
+            // Decoded before anything is restored. A note that cannot be
+            // decompressed is not a wrong password: the attempts, the
+            // password, the pending wipe and the curtain stay as they are,
+            // nothing is loaded.
             Ok(opened) => {
-                self.restore_after_unlock(pw, opened);
+                let slots = opened.slots;
+                let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());
+                drop(opened.text);
+                match decoded {
+                    Ok((settings, note_text)) => self.restore_after_unlock(pw, settings, note_text, slots),
+                    Err(e) => {
+                        eprintln!(
+                            "ERROR unlock: refused stage=decompress reason={} err={} exe={}",
+                            e.reason(),
+                            e,
+                            self.exe_path.display()
+                        );
+                        self.lock_input.set_text("");
+                        self.lock_status_msg.set(
+                            Tone::Error,
+                            &t("decompress.error.session").replace("{msg}", &crate::ui::decompress_error_message(&e)),
+                        );
+                        self.focus_lock_input();
+                    }
+                }
             }
             Err(err) => {
                 // Same anti-oracle classification as UnlockDialog: only
@@ -738,9 +777,18 @@ impl EditorForm {
         }
     }
 
-    /// Parse the decrypted payload and restore editor state in place.
-    /// Shared between the inline unlock flow and (future) alternative paths.
-    pub(super) fn restore_after_unlock(&self, password: Zeroizing<String>, opened: crate::features::duress::Opened) {
+    /// Restore editor state in place from the decoded note (settings and
+    /// note text read by `duress::decode_opened`, so a note that could
+    /// not be decompressed never gets here) and the slots of the content
+    /// that opened (duress password). Shared between the inline unlock flow
+    /// and (future) alternative paths.
+    pub(super) fn restore_after_unlock(
+        &self,
+        password: Zeroizing<String>,
+        settings: crate::settings::Settings,
+        note_text: Zeroizing<String>,
+        slots: Option<crate::features::duress::SlotContext>,
+    ) {
         // A wipe still pending from the lock must not hit the restored notes.
         self.wipe_pending.set(false);
         *self.password.borrow_mut() = password;
@@ -748,11 +796,7 @@ impl EditorForm {
         // The decrypted text (wrapped by `crypto::decrypt`, issue #42), its
         // decompressed form and the payload read from it are in wrappers,
         // wiped on drop (issue #41).
-        let plaintext = Zeroizing::new(crate::features::compression::decompress(&opened.text));
-        drop(opened.text);
-        let slots = opened.slots;
-        let (mut settings, note_text) = crate::features::duress::parse_opened(&plaintext, slots.as_ref());
-        let note_text = Zeroizing::new(note_text);
+        let mut settings = settings;
         // The side panel widths of this session stay, saved or not.
         crate::ui::side_panel::keep_machine_panel_widths(&self.settings.borrow(), &mut settings);
         // Settings first: the payload parse needs them (vault categories).
