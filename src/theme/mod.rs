@@ -269,6 +269,10 @@ pub struct SystemColors {
 const HC_TEXT_MIN: f64 = 4.5;
 const HC_GLYPH_MIN: f64 = 3.0;
 
+/// Alpha (out of 255) of the current-line band of the editor, which tints
+/// with the editor text colour (`ui::editor::surface`): 15/255 = 5.9 %.
+pub const CURRENT_LINE_ALPHA: u8 = 15;
+
 /// The palette used under Windows high contrast: only the system colours.
 /// Each colour that is not one of the core pairs (window text on window,
 /// highlight text on highlight) is used only where it keeps its contrast
@@ -288,11 +292,15 @@ pub fn high_contrast_palette(sys: &SystemColors) -> ThemePalette {
     let accent_hover = on_both(sys.hot_light, HC_GLYPH_MIN, accent);
     let (status_background, status_text) = selection_pair(sys);
     // Occurrence highlight: a tint of the highlight under the window text,
-    // the strongest that keeps the text at 4.5:1; none when no tint does.
+    // the strongest that keeps the text at 4.5:1, also on the caret line
+    // (under the current-line band); none when no tint does.
     let match_highlight = [40u32, 25, 15]
         .iter()
         .map(|p| w.mix(&sys.highlight, *p))
-        .find(|c| t.contrast_ratio(c) >= HC_TEXT_MIN)
+        .find(|c| {
+            t.contrast_ratio(c) >= HC_TEXT_MIN
+                && t.contrast_ratio(&c.blend_alpha(&t, CURRENT_LINE_ALPHA)) >= HC_TEXT_MIN
+        })
         .unwrap_or(w);
     ThemePalette {
         background: w,
@@ -365,24 +373,20 @@ struct HighContrastState {
 /// and on WM_SETTINGCHANGE / WM_THEMECHANGED / WM_SYSCOLORCHANGE.
 static HIGH_CONTRAST: std::sync::RwLock<Option<HighContrastState>> = std::sync::RwLock::new(None);
 
-/// Turn high contrast on with `sys`, or off with `None`. Returns whether the
-/// state changed. `current()` hands out `&'static` palettes, so each new set
-/// of system colours leaks one palette (a few hundred bytes per change of
-/// the Windows contrast theme, never per paint).
-pub fn set_high_contrast(sys: Option<SystemColors>) -> bool {
+/// Turn high contrast on with `sys`, or off with `None`. `current()` hands
+/// out `&'static` palettes, so each new set of system colours leaks one
+/// palette (a few hundred bytes per change of the Windows contrast theme,
+/// never per paint; the same colours again leak nothing).
+pub fn set_high_contrast(sys: Option<SystemColors>) {
     let mut state = HIGH_CONTRAST.write().expect("high contrast state lock poisoned");
     match (state.as_ref(), sys) {
-        (None, None) => false,
-        (Some(cur), Some(new)) if cur.sys == new => false,
+        (None, None) => {}
+        (Some(cur), Some(new)) if cur.sys == new => {}
         (_, Some(new)) => {
             let palette: &'static ThemePalette = Box::leak(Box::new(high_contrast_palette(&new)));
             *state = Some(HighContrastState { sys: new, palette });
-            true
         }
-        (Some(_), None) => {
-            *state = None;
-            true
-        }
+        (Some(_), None) => *state = None,
     }
 }
 
@@ -432,16 +436,25 @@ pub fn get_palette(mode: ThemeMode) -> &'static ThemePalette {
     }
 }
 
+/// The palette to paint with: the high contrast palette `high_contrast`
+/// when it is in force, whatever `mode`, else the static palette of `mode`.
+pub fn palette_in_force(high_contrast: Option<&'static ThemePalette>, mode: ThemeMode) -> &'static ThemePalette {
+    match high_contrast {
+        Some(p) => p,
+        None => get_palette(mode),
+    }
+}
+
 /// Return a reference to the palette for the current global mode (the high
 /// contrast palette while Windows high contrast is on).
 pub fn current() -> &'static ThemePalette {
-    high_contrast_palette_in_force().unwrap_or_else(|| get_palette(current_mode()))
+    palette_in_force(high_contrast_palette_in_force(), current_mode())
 }
 
 /// The palette to paint `mode` with: the high contrast palette while it is
 /// on, else the static palette of `mode`.
 pub fn palette_for(mode: ThemeMode) -> &'static ThemePalette {
-    high_contrast_palette_in_force().unwrap_or_else(|| get_palette(mode))
+    palette_in_force(high_contrast_palette_in_force(), mode)
 }
 
 /// Windows contrast themes as test fixtures: the four Windows 11 themes and
@@ -783,6 +796,46 @@ mod tests {
             assert_eq!(effective_mode(chosen, None), chosen);
             assert_eq!(effective_mode(chosen, Some(fixture("hc_white"))), ThemeMode::Light);
             assert_eq!(effective_mode(chosen, Some(fixture("hc_black"))), ThemeMode::Dark);
+        }
+    }
+
+    #[test]
+    fn the_high_contrast_palette_in_force_wins_over_the_mode() {
+        let hc: &'static ThemePalette = Box::leak(Box::new(high_contrast_palette(&fixture("aquatic"))));
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            assert!(std::ptr::eq(palette_in_force(None, mode), get_palette(mode)), "{mode:?}");
+            assert!(std::ptr::eq(palette_in_force(Some(hc), mode), hc), "{mode:?}");
+        }
+    }
+
+    /// The global state goes through the pure choices above: the palette
+    /// of every surface (`current`), of the lock card and dialog bands
+    /// (`palette_for`) and the mode of the title bar, scrollbars and popup
+    /// menus (`current_mode`). Read as code: changing the global state in a
+    /// test would repaint the other tests running in parallel.
+    #[test]
+    fn the_global_palette_and_mode_follow_high_contrast() {
+        let src = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/theme/mod.rs")).replace("\r\n", "\n");
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap_or_else(|| panic!("{sig}"));
+            let rest = &src[at..];
+            rest[..rest.find("\n}\n").expect("end of fn")].to_string()
+        };
+        assert!(body("pub fn current() -> &'static ThemePalette {")
+            .contains("palette_in_force(high_contrast_palette_in_force(), current_mode())"));
+        assert!(body("pub fn palette_for(mode: ThemeMode) -> &'static ThemePalette {")
+            .contains("palette_in_force(high_contrast_palette_in_force(), mode)"));
+        assert!(body("pub fn current_mode() -> ThemeMode {").contains("effective_mode(chosen_mode(), high_contrast())"));
+        assert!(body("fn high_contrast_palette_in_force() -> Option<&'static ThemePalette> {").contains(".map(|s| s.palette)"));
+    }
+
+    #[test]
+    fn the_occurrence_highlight_reads_on_the_caret_line_in_every_contrast_theme() {
+        for (name, sys) in contrast_theme_fixtures() {
+            let p = high_contrast_palette(&sys);
+            let under_band = p.match_highlight.blend_alpha(&p.editor_text, CURRENT_LINE_ALPHA);
+            let ratio = p.editor_text.contrast_ratio(&under_band);
+            assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
         }
     }
 

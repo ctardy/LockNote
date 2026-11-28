@@ -36,6 +36,7 @@ const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_CAPTURECHANGED: u32 = 0x0215;
 const WM_GETOBJECT: u32 = 0x003D;
+const WM_NCDESTROY: u32 = 0x0082;
 /// Id of the mouse subclass on the grip window.
 const GRIP_HANDLER_ID: usize = 0x40060;
 
@@ -66,6 +67,11 @@ unsafe extern "system" fn grip_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
                 Some(r) => r,
                 None => DefWindowProcW(hwnd, msg, wparam, lparam),
             }
+        }
+        // Drop the Narrator snapshot (the handle may be reused).
+        WM_NCDESTROY => {
+            crate::ui::accessibility::forget(hwnd.0 as isize);
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_PAINT => {
             let mut ps = std::mem::zeroed::<PAINTSTRUCT>();

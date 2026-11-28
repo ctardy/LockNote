@@ -14,6 +14,12 @@ pub(crate) fn is_on(flags: u32) -> bool {
     flags & windows::Win32::UI::Accessibility::HCF_HIGHCONTRASTON.0 != 0
 }
 
+/// The answer to SPI_GETHIGHCONTRAST: the system colours (read only then)
+/// when `flags` says high contrast is on, `None` when it is off.
+pub(crate) fn from_query(flags: u32, colours: impl FnOnce() -> SystemColors) -> Option<SystemColors> {
+    is_on(flags).then(colours)
+}
+
 /// A COLORREF (0x00BBGGRR) as a colour.
 pub(crate) fn color_from_colorref(v: u32) -> Color {
     Color::new(v as u8, (v >> 8) as u8, (v >> 16) as u8)
@@ -36,10 +42,7 @@ pub fn read_system() -> Result<Option<SystemColors>, String> {
         )
     }
     .map_err(|e| format!("SystemParametersInfoW(SPI_GETHIGHCONTRAST) failed: {e}"))?;
-    if !is_on(hc.dwFlags.0) {
-        return Ok(None);
-    }
-    Ok(Some(system_colors()))
+    Ok(from_query(hc.dwFlags.0, system_colors))
 }
 
 /// The system colours the high contrast palette is derived from.
@@ -82,6 +85,24 @@ mod tests {
         assert!(is_on(1 | 2 | 4));
         assert!(!is_on(0));
         assert!(!is_on(2 | 4 | 0x100));
+    }
+
+    #[test]
+    fn the_system_colours_are_used_only_when_high_contrast_is_on() {
+        let sys = crate::theme::contrast_theme_fixtures()[0].1;
+        let on = windows::Win32::UI::Accessibility::HCF_HIGHCONTRASTON.0;
+        assert_eq!(from_query(on, || sys), Some(sys));
+        assert_eq!(from_query(on | 2 | 4, || sys), Some(sys));
+        // Off: the colours are not even read.
+        assert_eq!(from_query(0, || panic!("colours read while off")), None);
+        assert_eq!(from_query(2 | 4 | 0x100, || panic!("colours read while off")), None);
+        // read_system answers through it, with the flags Windows returned.
+        let src = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/high_contrast.rs"));
+        let body = &src[src.find("pub fn read_system()").expect("read_system")..];
+        let body = &body[..body.find("
+}
+").expect("end")];
+        assert!(body.contains("Ok(from_query(hc.dwFlags.0, system_colors))"), "{body}");
     }
 
     #[test]

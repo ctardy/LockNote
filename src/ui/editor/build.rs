@@ -781,6 +781,12 @@ impl EditorForm {
                                 None => DefWindowProcW(hwnd, msg, wparam, lparam),
                             }
                         }
+                        0x0082 => {
+                            // WM_NCDESTROY — drop the Narrator snapshot (the
+                            // handle may be reused by another window).
+                            crate::ui::accessibility::forget(hwnd.0 as isize);
+                            DefWindowProcW(hwnd, msg, wparam, lparam)
+                        }
                         0x000F => {
                             // WM_PAINT — validate region, then ask parent to
                             // run paint_tab_bar() so any system-triggered

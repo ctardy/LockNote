@@ -64,7 +64,8 @@ pub(super) fn appearance_refresh_plan(old: Appearance, new: Appearance) -> Vec<T
 }
 
 /// The steps of a Windows colour change (WM_SETTINGCHANGE, WM_THEMECHANGED,
-/// WM_SYSCOLORCHANGE), behind a trait so the sequence is tested with a fake.
+/// WM_SYSCOLORCHANGE) and of a Dark / Light choice, behind a trait so both
+/// sequences are tested with a fake.
 pub(super) trait SystemColourSteps {
     /// High contrast as Windows reports it now: `Some(colours)` when on.
     fn read_high_contrast(&mut self) -> Result<Option<SystemColors>, String>;
@@ -72,6 +73,8 @@ pub(super) trait SystemColourSteps {
     fn appearance(&self) -> Appearance;
     /// Record the new high contrast state (`theme::set_high_contrast`).
     fn set_high_contrast(&mut self, sys: Option<SystemColors>);
+    /// Record the user's Dark / Light choice (`theme::set_mode`).
+    fn set_mode(&mut self, mode: ThemeMode);
     /// Repaint what `plan` lists.
     fn refresh(&mut self, plan: Vec<ThemeRefresh>);
 }
@@ -105,6 +108,23 @@ pub(super) fn on_system_colours(steps: &mut dyn SystemColourSteps) -> SystemColo
     SystemColourOutcome::Repainted(n)
 }
 
+/// The user chose Dark or Light (Preferences, settings import): record the
+/// choice, then repaint only when the appearance changed. Under Windows high
+/// contrast nothing changes on screen, and the choice recorded here is the
+/// one shown when high contrast is turned off. Returns the number of steps
+/// repainted (`None`: nothing visible changed).
+pub(super) fn on_theme_choice(steps: &mut dyn SystemColourSteps, new: ThemeMode) -> Option<usize> {
+    let before = steps.appearance();
+    steps.set_mode(new);
+    let plan = appearance_refresh_plan(before, steps.appearance());
+    if plan.is_empty() {
+        return None;
+    }
+    let n = plan.len();
+    steps.refresh(plan);
+    Some(n)
+}
+
 /// The real steps: the Windows settings and the editor window.
 struct WindowColourSteps<'a> {
     form: &'a EditorForm,
@@ -119,6 +139,9 @@ impl SystemColourSteps for WindowColourSteps<'_> {
     }
     fn set_high_contrast(&mut self, sys: Option<SystemColors>) {
         crate::theme::set_high_contrast(sys);
+    }
+    fn set_mode(&mut self, mode: ThemeMode) {
+        crate::theme::set_mode(mode);
     }
     fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
         self.form.run_refresh_plan(plan);
@@ -156,14 +179,15 @@ impl EditorForm {
     /// choice is still recorded for when it is turned off).
     pub(super) fn apply_theme_live(&self, new: ThemeMode) {
         let before = crate::theme::appearance();
-        crate::theme::set_mode(new);
-        let after = crate::theme::appearance();
-        let plan = appearance_refresh_plan(before, after);
-        if plan.is_empty() {
-            return;
+        match on_theme_choice(&mut WindowColourSteps { form: self }, new) {
+            Some(steps) => {
+                eprintln!("INFO theme: live switch {:?} -> {:?} steps={steps}", before.mode, crate::theme::current_mode());
+            }
+            None if before.high_contrast.is_some() => {
+                eprintln!("INFO theme: choice {new:?} recorded; Windows high contrast stays on screen");
+            }
+            None => {}
         }
-        eprintln!("INFO theme: live switch {:?} -> {:?} steps={}", before.mode, after.mode, plan.len());
-        self.run_refresh_plan(plan);
     }
 
     /// Perform each step of a refresh plan (exhaustive `match`).
@@ -298,6 +322,10 @@ mod tests {
             self.log.push(format!("set {}", sys.is_some()));
             self.hc = sys;
         }
+        fn set_mode(&mut self, mode: ThemeMode) {
+            self.log.push(format!("mode {mode:?}"));
+            self.chosen = mode;
+        }
         fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
             self.log.push(format!("refresh {}", plan.len()));
         }
@@ -346,6 +374,47 @@ mod tests {
         assert_eq!(on_system_colours(&mut f), SystemColourOutcome::Unread("SystemParametersInfoW failed".into()));
         assert_eq!(f.log, ["read"]);
         assert_eq!(f.hc, Some(sys));
+    }
+
+    #[test]
+    fn a_choice_without_high_contrast_is_recorded_then_repainted() {
+        let mut f = fake(Ok(None), None);
+        let n = refresh_plan(ThemeMode::Dark, ThemeMode::Light).len();
+        assert_eq!(on_theme_choice(&mut f, ThemeMode::Dark), Some(n));
+        let refresh = format!("refresh {n}");
+        assert_eq!(f.log, ["mode Dark", refresh.as_str()]);
+        // The same choice again: nothing to repaint.
+        assert_eq!(on_theme_choice(&mut f, ThemeMode::Dark), None);
+    }
+
+    /// Preferences under high contrast: the choice is kept, nothing is
+    /// repainted; high contrast off then shows that choice.
+    #[test]
+    fn a_choice_made_under_high_contrast_is_kept_for_when_it_is_turned_off() {
+        let sys = crate::theme::contrast_theme_fixtures()[0].1;
+        let mut f = fake(Ok(Some(sys)), Some(sys));
+        assert_eq!(f.chosen, ThemeMode::Light);
+        assert_eq!(on_theme_choice(&mut f, ThemeMode::Dark), None);
+        assert_eq!(f.log, ["mode Dark"]);
+        assert_eq!(f.chosen, ThemeMode::Dark);
+        assert_eq!(f.appearance().high_contrast, Some(sys), "high contrast stays on screen");
+        // Windows turns high contrast off.
+        f.reported = Ok(None);
+        assert!(matches!(on_system_colours(&mut f), SystemColourOutcome::Repainted(_)));
+        assert_eq!(f.appearance(), Appearance::plain(ThemeMode::Dark));
+    }
+
+    #[test]
+    fn the_live_switch_goes_through_the_tested_sequence() {
+        let src = crate::read_source(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui/editor/theme_switch.rs"));
+        let body = &src[src.find("pub(super) fn apply_theme_live(").expect("apply_theme_live")..];
+        let body = &body[..body.find("\n    }\n").expect("end")];
+        assert!(body.contains("on_theme_choice(&mut WindowColourSteps { form: self }, new)"), "{body}");
+        assert!(!body.contains("set_mode"), "the choice is recorded by the sequence only: {body}");
+        let steps = &src[src.find("impl SystemColourSteps for WindowColourSteps").expect("real steps")..];
+        let steps = &steps[..steps.find("\n}\n").expect("end")];
+        assert!(steps.contains("fn set_mode(&mut self, mode: ThemeMode) {\n        crate::theme::set_mode(mode);"));
+        assert!(steps.contains("self.form.run_refresh_plan(plan);"));
     }
 
     #[test]

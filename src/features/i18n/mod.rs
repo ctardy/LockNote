@@ -3655,8 +3655,7 @@ mod tests {
         }
     }
 
-    // Issue 058: the prompts panel is translated everywhere the vault is,
-    // and both import confirmations show the prompt count.
+    // Narrator: the names of the drawn controls, read aloud.
     #[test]
     fn accessibility_names_exist_in_every_language() {
         let keys = [
@@ -3676,6 +3675,8 @@ mod tests {
         }
     }
 
+    // Issue 058: the prompts panel is translated everywhere the vault is,
+    // and both import confirmations show the prompt count.
     #[test]
     fn prompts_keys_exist_in_every_language() {
         for lang in [Language::English, Language::French, Language::Spanish, Language::German] {

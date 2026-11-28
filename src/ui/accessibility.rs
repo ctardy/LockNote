@@ -305,6 +305,80 @@ use windows::Win32::System::Com::{IDispatch, IDispatch_Impl, ITypeInfo, DISPATCH
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{IAccessible, IAccessible_Impl};
 
+use windows::Win32::Foundation::POINT;
+
+/// The window calls of the MSAA object, behind a trait so that its guards
+/// (hidden strip, disabled main window, point outside) are tested with a
+/// fake; `LiveHost` makes the real calls.
+pub trait WindowHost {
+    /// IsWindowVisible: false on the lock screen (the strip is hidden).
+    fn visible(&self) -> bool;
+    /// IsWindowEnabled of the parent (the main window): false while a modal
+    /// dialog is open.
+    fn parent_enabled(&self) -> windows::core::Result<bool>;
+    fn client_to_screen(&self, pt: POINT) -> windows::core::Result<POINT>;
+    fn screen_to_client(&self, pt: POINT) -> windows::core::Result<POINT>;
+    /// Whether a client point lies inside the window.
+    fn client_contains(&self, pt: POINT) -> bool;
+    /// PostMessageW to the parent.
+    fn post_to_parent(&self, msg: u32, w: usize, l: isize) -> windows::core::Result<()>;
+}
+
+/// The real window calls of window `hwnd`.
+pub struct LiveHost(pub isize);
+
+impl LiveHost {
+    fn hwnd(&self) -> HWND {
+        HWND(self.0 as *mut _)
+    }
+    fn parent(&self) -> windows::core::Result<HWND> {
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetParent(self.hwnd()) }
+    }
+}
+
+impl WindowHost for LiveHost {
+    fn visible(&self) -> bool {
+        unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd()) }.as_bool()
+    }
+    fn parent_enabled(&self) -> windows::core::Result<bool> {
+        let parent = self.parent()?;
+        Ok(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(parent) }.as_bool())
+    }
+    fn client_to_screen(&self, mut pt: POINT) -> windows::core::Result<POINT> {
+        if !unsafe { windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd(), &mut pt) }.as_bool() {
+            return Err(windows::core::Error::from_thread());
+        }
+        Ok(pt)
+    }
+    fn screen_to_client(&self, mut pt: POINT) -> windows::core::Result<POINT> {
+        if !unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(self.hwnd(), &mut pt) }.as_bool() {
+            return Err(windows::core::Error::from_thread());
+        }
+        Ok(pt)
+    }
+    fn client_contains(&self, pt: POINT) -> bool {
+        let mut r = windows::Win32::Foundation::RECT::default();
+        if unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(self.hwnd(), &mut r) }.is_err() {
+            eprintln!("WARN accessibility: GetClientRect failed hwnd={:#x}; point taken as outside", self.0);
+            return false;
+        }
+        pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+    }
+    fn post_to_parent(&self, msg: u32, w: usize, l: isize) -> windows::core::Result<()> {
+        let parent = self.parent()?;
+        unsafe { windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(parent), msg, WPARAM(w), LPARAM(l)) }
+    }
+}
+
+/// What the window exposes now: the snapshot, without any child while the
+/// window is hidden (the lock screen hides the strip: no tab name then).
+pub fn exposed(mut tree: Tree, visible: bool) -> Tree {
+    if !visible {
+        tree.children.clear();
+    }
+    tree
+}
+
 /// The `IAccessible` of one window, answering from its published snapshot.
 #[implement(IAccessible)]
 pub struct WindowAccessible {
@@ -312,27 +386,19 @@ pub struct WindowAccessible {
     /// The system's own client object of the window: parent, own location
     /// and state (visible, focusable...) come from it.
     standard: Option<IAccessible>,
-    /// A real window (false in the unit tests: no window calls).
-    live: bool,
+    /// The window calls (`LiveHost`, a fake in the unit tests).
+    host: Box<dyn WindowHost>,
 }
 
 impl WindowAccessible {
-    pub fn new(hwnd: isize, standard: Option<IAccessible>, live: bool) -> Self {
-        Self { hwnd, standard, live }
+    pub fn new(hwnd: isize, standard: Option<IAccessible>, host: Box<dyn WindowHost>) -> Self {
+        Self { hwnd, standard, host }
     }
 
-    fn hwnd(&self) -> HWND {
-        HWND(self.hwnd as *mut _)
-    }
-
-    /// The snapshot, without children while the window is hidden (the lock
-    /// screen hides the strip: nothing of it is exposed then).
+    /// The snapshot as exposed now (see `exposed`).
     fn tree(&self) -> windows::core::Result<Tree> {
-        let mut tree = tree_of(self.hwnd).ok_or_else(|| windows::core::Error::from_hresult(E_INVALIDARG))?;
-        if self.live && !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd()) }.as_bool() {
-            tree.children.clear();
-        }
-        Ok(tree)
+        let tree = tree_of(self.hwnd).ok_or_else(|| windows::core::Error::from_hresult(E_INVALIDARG))?;
+        Ok(exposed(tree, self.host.visible()))
     }
 
     fn standard(&self) -> windows::core::Result<&IAccessible> {
@@ -496,10 +562,7 @@ impl IAccessible_Impl for WindowAccessible_Impl {
         let tree = self.tree()?;
         let node = tree.child(id).ok_or_else(|| windows::core::Error::from_hresult(E_INVALIDARG))?;
         let Some(r) = node.rect else { return none() };
-        let mut pt = windows::Win32::Foundation::POINT { x: r.left, y: r.top };
-        if self.live && !unsafe { windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd(), &mut pt) }.as_bool() {
-            return Err(windows::core::Error::from_thread());
-        }
+        let pt = self.host.client_to_screen(POINT { x: r.left, y: r.top })?;
         if pxleft.is_null() || pytop.is_null() || pcxwidth.is_null() || pcyheight.is_null() {
             return Err(windows::core::Error::from_hresult(E_INVALIDARG));
         }
@@ -535,9 +598,11 @@ impl IAccessible_Impl for WindowAccessible_Impl {
 
     fn accHitTest(&self, xleft: i32, ytop: i32) -> windows::core::Result<VARIANT> {
         let tree = self.tree()?;
-        let mut pt = windows::Win32::Foundation::POINT { x: xleft, y: ytop };
-        if self.live && !unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(self.hwnd(), &mut pt) }.as_bool() {
-            return Err(windows::core::Error::from_thread());
+        let pt = self.host.screen_to_client(POINT { x: xleft, y: ytop })?;
+        // MSAA: VT_EMPTY for a point outside the object, the object itself
+        // (CHILDID_SELF) for a point inside it but on no child.
+        if !self.host.client_contains(pt) {
+            return Ok(VARIANT::default());
         }
         Ok(VARIANT::from(tree.child_at(pt.x, pt.y).unwrap_or(0)))
     }
@@ -547,25 +612,15 @@ impl IAccessible_Impl for WindowAccessible_Impl {
         let tree = self.tree()?;
         let node = tree.child(id).ok_or_else(|| windows::core::Error::from_hresult(E_INVALIDARG))?;
         let Some((x, y)) = node.click else { return not_found() };
-        eprintln!("INFO accessibility: default action role={:?} child={id}", node.role);
-        if !self.live {
-            return Ok(());
-        }
-        // The same messages as a click (tab_bar_wnd_proc): WM_APP+1 press,
-        // then for a tab WM_APP+6 release at the same place (no drag).
-        let parent = unsafe { windows::Win32::UI::WindowsAndMessaging::GetParent(self.hwnd()) }?;
         // A disabled main window (a modal dialog is open) takes no click;
         // neither does it take this one: posted messages would bypass it.
-        if !unsafe { windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(parent) }.as_bool() {
-            eprintln!("WARN accessibility: default action refused child={id}: the main window is disabled (dialog open)");
-            return Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_ACCESSDENIED));
-        }
-        let post = |msg: u32, w: usize, l: isize| unsafe {
-            windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(parent), msg, WPARAM(w), LPARAM(l))
-        };
-        post(0x8001, x as usize, y as isize)?;
+        may_act(self.host.parent_enabled()?, id)?;
+        eprintln!("INFO accessibility: default action role={:?} child={id}", node.role);
+        // The same messages as a click (tab_bar_wnd_proc): WM_APP+1 press,
+        // then for a tab WM_APP+6 release at the same place (no drag).
+        self.host.post_to_parent(WM_APP_TAB_PRESS, x as usize, y as isize)?;
         if node.role == Role::Tab {
-            post(0x8006, x as usize, 0)?;
+            self.host.post_to_parent(WM_APP_TAB_RELEASE, x as usize, 0)?;
         }
         Ok(())
     }
@@ -579,14 +634,41 @@ impl IAccessible_Impl for WindowAccessible_Impl {
     }
 }
 
+/// The press and release a tab strip click posts to the main window
+/// (tab_bar_wnd_proc: WM_APP+1, WM_APP+6).
+const WM_APP_TAB_PRESS: u32 = 0x8001;
+const WM_APP_TAB_RELEASE: u32 = 0x8006;
+
+/// Whether the default action may run: never while the main window is
+/// disabled (a modal dialog is open), refused with E_ACCESSDENIED (logged).
+pub fn may_act(parent_enabled: bool, child: i32) -> windows::core::Result<()> {
+    if parent_enabled {
+        return Ok(());
+    }
+    eprintln!("WARN accessibility: default action refused child={child}: the main window is disabled (dialog open)");
+    Err(windows::core::Error::from_hresult(windows::Win32::Foundation::E_ACCESSDENIED))
+}
+
+/// Whether WM_GETOBJECT asks for the client object (the object id is a
+/// DWORD in lParam). Every other id (window, caret, scroll bars...) is left
+/// to the system.
+pub fn asks_for_client(lparam: LPARAM) -> bool {
+    lparam.0 as i32 == windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT.0
+}
+
+/// WM_NCDESTROY of an accessible window: drop its snapshot (its handle may
+/// be reused by another window).
+pub fn forget(hwnd: isize) {
+    trees().retain(|(h, _)| *h != hwnd);
+}
+
 /// WM_GETOBJECT of a window with a published snapshot: the client object.
 /// `None` (the caller runs DefWindowProc) for other object ids, for a window
 /// without a snapshot, or when the object cannot be handed out (logged).
 pub fn on_get_object(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     use windows::Win32::UI::Accessibility::{CreateStdAccessibleObject, LresultFromObject};
     use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
-    // The object id is a DWORD in lParam.
-    if lparam.0 as i32 != OBJID_CLIENT.0 {
+    if !asks_for_client(lparam) {
         return None;
     }
     tree_of(hwnd.0 as isize)?;
@@ -599,7 +681,7 @@ pub fn on_get_object(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESU
             None
         }
     };
-    let acc: IAccessible = WindowAccessible::new(hwnd.0 as isize, standard, true).into();
+    let acc: IAccessible = WindowAccessible::new(hwnd.0 as isize, standard, Box::new(LiveHost(hwnd.0 as isize))).into();
     let r = unsafe { LresultFromObject(&IAccessible::IID, wparam, &acc) };
     if r.0 < 0 {
         eprintln!("WARN accessibility: LresultFromObject failed hwnd={:#x} hr={:#x}; default object used", hwnd.0 as isize, r.0);
@@ -792,7 +874,7 @@ mod tests {
         let (tabs, layout) = three();
         let hwnd = 0x7A11_0003;
         publish(hwnd, tab_strip_tree(&tabs, 1, &layout, 36, &labels(), &color_label));
-        let acc: IAccessible = WindowAccessible::new(hwnd, None, false).into();
+        let acc: IAccessible = WindowAccessible::new(hwnd, None, Box::new(FakeHost::default())).into();
         unsafe {
             assert_eq!(acc.accChildCount().expect("count"), 5);
             assert_eq!(acc.get_accName(&VARIANT::from(0i32)).expect("strip name").to_string(), "Tabs");
@@ -831,6 +913,164 @@ mod tests {
         }
     }
 
+    /// Fake window calls: client = screen coordinates, a 1000x36 client
+    /// area, and the posted messages recorded.
+    #[derive(Clone)]
+    struct FakeHost {
+        visible: bool,
+        parent_enabled: bool,
+        posted: std::sync::Arc<Mutex<Vec<(u32, usize, isize)>>>,
+    }
+
+    impl Default for FakeHost {
+        fn default() -> Self {
+            Self { visible: true, parent_enabled: true, posted: Default::default() }
+        }
+    }
+
+    impl WindowHost for FakeHost {
+        fn visible(&self) -> bool {
+            self.visible
+        }
+        fn parent_enabled(&self) -> windows::core::Result<bool> {
+            Ok(self.parent_enabled)
+        }
+        fn client_to_screen(&self, pt: POINT) -> windows::core::Result<POINT> {
+            Ok(pt)
+        }
+        fn screen_to_client(&self, pt: POINT) -> windows::core::Result<POINT> {
+            Ok(pt)
+        }
+        fn client_contains(&self, pt: POINT) -> bool {
+            (0..1000).contains(&pt.x) && (0..36).contains(&pt.y)
+        }
+        fn post_to_parent(&self, msg: u32, w: usize, l: isize) -> windows::core::Result<()> {
+            self.posted.lock().expect("posted").push((msg, w, l));
+            Ok(())
+        }
+    }
+
+    fn object(hwnd: isize, host: &FakeHost) -> IAccessible {
+        let (tabs, layout) = three();
+        publish(hwnd, tab_strip_tree(&tabs, 1, &layout, 36, &labels(), &color_label));
+        WindowAccessible::new(hwnd, None, Box::new(host.clone())).into()
+    }
+
+    /// The default action is a click on the main window: press then
+    /// release for a tab, press only for a button.
+    #[test]
+    fn the_default_action_posts_the_click_of_the_node() {
+        let host = FakeHost::default();
+        let acc = object(0x7A11_0010, &host);
+        let (x, y) = tree_of(0x7A11_0010).expect("snapshot").children[1].click.expect("click of the tab");
+        unsafe { acc.accDoDefaultAction(&VARIANT::from(2i32)) }.expect("tab action");
+        assert_eq!(*host.posted.lock().unwrap(), [(0x8001, x as usize, y as isize), (0x8006, x as usize, 0)]);
+        host.posted.lock().unwrap().clear();
+        unsafe { acc.accSelect(0, &VARIANT::from(2i32)) }.expect("select = switch");
+        assert_eq!(host.posted.lock().unwrap().len(), 2);
+        host.posted.lock().unwrap().clear();
+        unsafe { acc.accDoDefaultAction(&VARIANT::from(4i32)) }.expect("+ pressed");
+        assert_eq!(host.posted.lock().unwrap().len(), 1, "a button takes the press only");
+    }
+
+    /// While a modal dialog is open (main window disabled), neither the
+    /// default action nor a selection posts anything.
+    #[test]
+    fn no_click_is_posted_while_a_dialog_is_open() {
+        let host = FakeHost { parent_enabled: false, ..FakeHost::default() };
+        let acc = object(0x7A11_0011, &host);
+        for id in [1i32, 2, 4] {
+            let e = unsafe { acc.accDoDefaultAction(&VARIANT::from(id)) }.expect_err("refused");
+            assert_eq!(e.code(), windows::Win32::Foundation::E_ACCESSDENIED, "child {id}");
+        }
+        let e = unsafe { acc.accSelect(0, &VARIANT::from(2i32)) }.expect_err("refused");
+        assert_eq!(e.code(), windows::Win32::Foundation::E_ACCESSDENIED);
+        assert!(host.posted.lock().unwrap().is_empty());
+        assert!(may_act(true, 1).is_ok());
+        assert_eq!(may_act(false, 1).expect_err("refused").code(), windows::Win32::Foundation::E_ACCESSDENIED);
+    }
+
+    /// The lock screen hides the strip: no tab, no name, no action.
+    #[test]
+    fn a_hidden_strip_exposes_no_child() {
+        let host = FakeHost { visible: false, ..FakeHost::default() };
+        let acc = object(0x7A11_0012, &host);
+        unsafe {
+            assert_eq!(acc.accChildCount().expect("count"), 0);
+            assert!(acc.get_accName(&VARIANT::from(2i32)).is_err());
+            assert!(acc.accSelection().expect("selection").is_empty());
+            assert!(acc.accDoDefaultAction(&VARIANT::from(2i32)).is_err());
+            let r = tl::tab_rect(tl::Slot { x: 100, w: 120 }, 36);
+            let hit = acc.accHitTest(r.left + 3, r.top + 3).expect("hit");
+            assert_eq!(i32::try_from(&hit).expect("i4"), 0, "the strip itself, no tab");
+        }
+        assert!(host.posted.lock().unwrap().is_empty());
+        let (tabs, layout) = three();
+        let tree = tab_strip_tree(&tabs, 1, &layout, 36, &labels(), &color_label);
+        assert!(exposed(tree.clone(), false).children.is_empty());
+        assert_eq!(exposed(tree.clone(), true), tree);
+    }
+
+    /// MSAA: a point outside the window is VT_EMPTY, not the strip.
+    #[test]
+    fn a_point_outside_the_strip_hits_nothing() {
+        let acc = object(0x7A11_0013, &FakeHost::default());
+        unsafe {
+            assert!(acc.accHitTest(5, 500).expect("outside").is_empty());
+            assert!(acc.accHitTest(-1, 5).expect("outside").is_empty());
+            // Inside, on no child: the strip itself.
+            let hit = acc.accHitTest(999, 1).expect("inside");
+            assert_eq!(i32::try_from(&hit).expect("i4"), 0);
+        }
+    }
+
+    #[test]
+    fn only_the_client_object_is_answered() {
+        use windows::Win32::UI::WindowsAndMessaging::{OBJID_CARET, OBJID_CLIENT, OBJID_VSCROLL, OBJID_WINDOW};
+        assert!(asks_for_client(LPARAM(OBJID_CLIENT.0 as isize)));
+        // The DWORD in lParam, sign-extended or not.
+        assert!(asks_for_client(LPARAM(OBJID_CLIENT.0 as u32 as isize)));
+        for id in [OBJID_WINDOW.0, OBJID_CARET.0, OBJID_VSCROLL.0, 1] {
+            assert!(!asks_for_client(LPARAM(id as isize)), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_destroyed_window_forgets_its_snapshot() {
+        publish(0x7A11_0014, grip_tree("Resize"));
+        forget(0x7A11_0014);
+        assert_eq!(tree_of(0x7A11_0014), None);
+        let grip = src("src/ui/editor/panel_grip.rs");
+        let grip = grip.replace("\r\n", "\n");
+        assert!(grip.contains("WM_NCDESTROY => {\n            crate::ui::accessibility::forget(hwnd.0 as isize);"));
+        let tab_proc = tab_bar_proc();
+        let at = tab_proc.find("0x0082 => {").expect("WM_NCDESTROY handled by the tab strip");
+        assert!(tab_proc[at..].contains("crate::ui::accessibility::forget(hwnd.0 as isize);"));
+    }
+
+    fn tab_bar_proc() -> String {
+        let build = src("src/ui/editor/build.rs").replace("\r\n", "\n");
+        let proc_body = &build[build.find("unsafe extern \"system\" fn tab_bar_wnd_proc(").expect("tab bar proc")..];
+        proc_body[..proc_body.find("let class_name").expect("end of proc")].to_string()
+    }
+
+    /// The real window answers through `LiveHost` and keeps the guards in
+    /// `on_get_object`, `tree` and the default action.
+    #[test]
+    fn the_real_object_is_built_on_the_window_calls() {
+        let s = src("src/ui/accessibility.rs").replace("\r\n", "\n");
+        let body = &s[s.find("pub fn on_get_object(").expect("on_get_object")..];
+        let body = &body[..body.find("\n}\n").expect("end")];
+        assert!(body.contains("if !asks_for_client(lparam) {\n        return None;\n    }"), "{body}");
+        assert!(body.contains("Box::new(LiveHost(hwnd.0 as isize))"));
+        let tree = &s[s.find("    fn tree(&self)").expect("tree")..];
+        assert!(tree[..tree.find("\n    }\n").expect("end")].contains("exposed(tree, self.host.visible())"));
+        let act = &s[s.find("    fn accDoDefaultAction(").expect("action")..];
+        let act = &act[..act.find("\n    }\n").expect("end")];
+        let guard = act.find("may_act(self.host.parent_enabled()?, id)?;").expect("guard");
+        assert!(guard < act.find("post_to_parent").expect("post"), "guard before any post");
+    }
+
     #[test]
     fn a_window_without_snapshot_gets_the_default_object() {
         use windows::Win32::UI::WindowsAndMessaging::OBJID_CLIENT;
@@ -839,6 +1079,85 @@ mod tests {
         // Other object ids (window, caret, ...) are never answered here.
         publish(0x7A11_000A, grip_tree("Resize"));
         assert!(on_get_object(HWND(0x7A11_000A as *mut _), WPARAM(0), LPARAM(-1)).is_none());
+    }
+
+    /// A real window of the test process (never the application): two
+    /// STATIC windows, a 1000x36 child strip in a tool popup placed off
+    /// screen, answered through `on_get_object` and `LiveHost`.
+    mod live {
+        use super::*;
+        use windows::core::w;
+        use windows::Win32::Foundation::E_ACCESSDENIED;
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+        use windows::Win32::UI::Accessibility::ObjectFromLresult;
+        use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, PeekMessageW, ShowWindow, MSG, OBJID_CARET, OBJID_CLIENT, OBJID_WINDOW,
+            PM_REMOVE, SW_SHOWNOACTIVATE, WINDOW_EX_STYLE, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        };
+
+        fn posted_clicks(parent: HWND) -> Vec<u32> {
+            let mut out = Vec::new();
+            let mut msg = MSG::default();
+            while unsafe { PeekMessageW(&mut msg, Some(parent), 0x8001, 0x8006, PM_REMOVE) }.as_bool() {
+                out.push(msg.message);
+            }
+            out
+        }
+
+        #[test]
+        fn live_the_strip_answers_only_its_client_object_and_keeps_its_guards() {
+            let _live = crate::ui::editor::live_rich_edit::guard();
+            let co = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            assert!(co.is_ok(), "CoInitializeEx: {co:?}");
+            let parent = unsafe {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""), WS_POPUP,
+                    -20000, -20000, 1000, 36, None, None, None, None,
+                )
+            }
+            .expect("parent window");
+            let strip = unsafe {
+                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WS_CHILD, 0, 0, 1000, 36, Some(parent), None, None, None)
+            }
+            .expect("strip window");
+            let h = strip.0 as isize;
+            let (tabs, layout) = three();
+            publish(h, tab_strip_tree(&tabs, 1, &layout, 36, &labels(), &color_label));
+            // Window, caret...: the system's objects (DefWindowProc).
+            for id in [OBJID_WINDOW.0, OBJID_CARET.0] {
+                assert!(on_get_object(strip, WPARAM(0), LPARAM(id as isize)).is_none(), "object id {id}");
+            }
+            let r = on_get_object(strip, WPARAM(0), LPARAM(OBJID_CLIENT.0 as isize)).expect("client object");
+            let mut raw: *mut core::ffi::c_void = std::ptr::null_mut();
+            unsafe { ObjectFromLresult(r, &IAccessible::IID, WPARAM(0), &mut raw) }.expect("object from lresult");
+            let acc = unsafe { IAccessible::from_raw(raw) };
+            unsafe {
+                // Hidden (the lock screen): no child.
+                assert_eq!(acc.accChildCount().expect("count"), 0);
+                let _ = ShowWindow(parent, SW_SHOWNOACTIVATE);
+                let _ = ShowWindow(strip, SW_SHOWNOACTIVATE);
+                assert_eq!(acc.accChildCount().expect("count"), 5);
+                assert_eq!(acc.get_accName(&VARIANT::from(2i32)).expect("name").to_string(), "Work");
+                // A dialog is open: the main window is disabled, nothing posted.
+                let _ = EnableWindow(parent, false);
+                let e = acc.accDoDefaultAction(&VARIANT::from(2i32)).expect_err("refused");
+                assert_eq!(e.code(), E_ACCESSDENIED);
+                assert!(posted_clicks(parent).is_empty());
+                let _ = EnableWindow(parent, true);
+                acc.accDoDefaultAction(&VARIANT::from(2i32)).expect("switch");
+                assert_eq!(posted_clicks(parent), [0x8001, 0x8006]);
+                // A point of the screen outside the strip.
+                assert!(acc.accHitTest(0, 0).expect("outside").is_empty());
+            }
+            drop(acc);
+            forget(h);
+            unsafe {
+                let _ = DestroyWindow(strip);
+                let _ = DestroyWindow(parent);
+                CoUninitialize();
+            }
+        }
     }
 
     // ── Wiring of the real windows ──

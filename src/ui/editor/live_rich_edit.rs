@@ -37,12 +37,12 @@ thread_local! {
 /// While alive, no other thread drives a live RichEdit. Declare it before the
 /// controls (or as the last field of the struct that owns them) so that it is
 /// dropped after them.
-pub(in crate::ui::editor) struct LiveRichEdit {
+pub(in crate::ui) struct LiveRichEdit {
     // Released on the thread that took it: the lock guard lives there.
     _not_send: PhantomData<*const ()>,
 }
 
-pub(in crate::ui::editor) fn guard() -> LiveRichEdit {
+pub(in crate::ui) fn guard() -> LiveRichEdit {
     let first = HELD.with(|h| h.borrow().0 == 0);
     // Waited for outside the RefCell borrow.
     let lock = first.then(|| LIVE_RICH_EDIT.lock().unwrap_or_else(|e| e.into_inner()));

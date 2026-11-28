@@ -74,8 +74,10 @@ const PF_OFFSET_MASK: usize = 4;
 const PF_OFFSET_LINE_SPACING: usize = 164;
 const PF_OFFSET_LINE_SPACING_RULE: usize = 170;
 
-/// Alpha (out of 255) of the current-line band: 15/255 = 5.9 %.
-pub(super) const CURRENT_LINE_ALPHA: u8 = 15;
+/// Alpha (out of 255) of the current-line band: 15/255 = 5.9 % (shared with
+/// the high contrast palette, which keeps its occurrence highlight readable
+/// under the band).
+pub(super) const CURRENT_LINE_ALPHA: u8 = crate::theme::CURRENT_LINE_ALPHA;
 
 /// Distance in pixels between the tops of two consecutive lines once the
 /// spacing is applied, for a font whose single line is `natural` pixels
@@ -954,6 +956,23 @@ mod tests {
             let under_band = pal.match_highlight.blend_alpha(&current_line_overlay(pal), CURRENT_LINE_ALPHA);
             let ratio = pal.editor_text.contrast_ratio(&under_band);
             assert!(ratio >= 4.5, "{mode:?}: text on a highlighted match under the band {ratio:.2}:1");
+        }
+    }
+
+    /// The same guarantees with the palette of every Windows contrast theme.
+    #[test]
+    fn band_and_occurrence_highlight_keep_the_text_readable_in_high_contrast() {
+        for (name, sys) in theme::contrast_theme_fixtures() {
+            let pal = &theme::high_contrast_palette(&sys);
+            let band = current_line_background(pal.editor_background, pal);
+            assert_ne!(band, pal.editor_background, "{name}: the band must be visible");
+            let ratio = pal.editor_text.contrast_ratio(&band);
+            assert!(ratio >= 4.5, "{name}: editor text on the band {ratio:.2}:1");
+            let ratio = pal.editor_text.contrast_ratio(&pal.match_highlight);
+            assert!(ratio >= 4.5, "{name}: text on a highlighted match {ratio:.2}:1");
+            let under_band = pal.match_highlight.blend_alpha(&current_line_overlay(pal), CURRENT_LINE_ALPHA);
+            let ratio = pal.editor_text.contrast_ratio(&under_band);
+            assert!(ratio >= 4.5, "{name}: text on a highlighted match under the band {ratio:.2}:1");
         }
     }
 

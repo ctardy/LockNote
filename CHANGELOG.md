@@ -94,7 +94,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   colours instead of its Dark / Light palette while high contrast is on,
   from startup and at once when it is turned on, off or changed (no
   restart). The menu bar and the title bar are left to Windows; selected
-  or pressed buttons use the system highlight colours. Nothing is saved in
+  or pressed buttons use the system highlight colours; highlighted
+  occurrences stay readable on the caret line. Nothing is saved in
   the note: the Dark / Light choice comes back when high contrast is
   turned off.
 
