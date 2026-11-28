@@ -373,6 +373,13 @@ impl EditorForm {
             .build(&mut menu_view_line_numbers)
             .expect("Failed to build Line Numbers menu item");
 
+        let mut menu_view_markdown_preview = nwg::MenuItem::default();
+        nwg::MenuItem::builder()
+            .text(&t("menu.view.markdown_preview"))
+            .parent(&menu_view)
+            .build(&mut menu_view_markdown_preview)
+            .expect("Failed to build Markdown Preview menu item");
+
         // ── Menu: Tab ──
         let mut menu_tab = nwg::Menu::default();
         nwg::Menu::builder()
@@ -670,6 +677,17 @@ impl EditorForm {
         // The colours suspend the undo history: a resume that failed is
         // told at the first highlight tick (undo_watch).
         let install_undo = surface::install(&editor);
+
+        // ── Markdown preview (markdown_preview.rs) ──
+        // Read-only, built hidden; no horizontal scrollbar, so it wraps.
+        let mut markdown_preview = nwg::RichTextBox::default();
+        nwg::RichTextBox::builder()
+            .parent(&window)
+            .flags(nwg::RichTextBoxFlags::VSCROLL | nwg::RichTextBoxFlags::AUTOVSCROLL | nwg::RichTextBoxFlags::TAB_STOP)
+            .readonly(true)
+            .build(&mut markdown_preview)
+            .expect("Failed to build Markdown preview RichTextBox");
+        markdown_preview::install(&markdown_preview);
 
         // ── Line number gutter (raw Win32 child window) ──
         // Register a custom window class that does nothing in WM_PAINT/WM_ERASEBKGND
@@ -1513,6 +1531,7 @@ impl EditorForm {
             menu_view_always_on_top,
             menu_view_word_wrap,
             menu_view_line_numbers,
+            menu_view_markdown_preview,
             // Tab menu
             menu_tab,
             menu_tab_new,
@@ -1560,6 +1579,10 @@ impl EditorForm {
             dblclick_armed: RefCell::new(false),
             // Editor
             editor,
+            markdown_preview,
+            markdown_preview_open: Cell::new(false),
+            markdown_preview_hid_gutter: Cell::new(false),
+            markdown_preview_links: Cell::new(Vec::new()),
             editor_font: RefCell::new(editor_font),
             editor_font_state: RefCell::new(editor_font_state),
             zoom_wheel_rest: Cell::new(0),

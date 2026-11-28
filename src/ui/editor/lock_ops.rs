@@ -255,6 +255,10 @@ impl EditorForm {
     /// password unlocks the editor in place — no modal popup.
     /// `curtain_was_up`: the curtain becomes the real lock screen.
     pub(super) fn show_lock_overlay(&self, curtain_was_up: bool) {
+        // Never hidden under the lock screen with the note in it: the
+        // editor is shown again before the siblings are hidden (and listed
+        // for the unlock).
+        self.close_markdown_preview("lock");
         // A new lock starts fresh (empty field, no backoff, counter reset);
         // the curtain turning into the lock screen keeps them
         // (`lock_screen_field`, pass 9).

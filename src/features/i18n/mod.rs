@@ -194,6 +194,10 @@ fn build_en() -> Dict {
     m.insert("menu.view.ontop", "Always on &Top");
     m.insert("menu.view.wordwrap", "&Word Wrap");
     m.insert("menu.view.linenumbers", "&Line Numbers");
+    m.insert("menu.view.markdown_preview", "&Markdown Preview\tCtrl+Shift+M");
+    m.insert("markdown.title", "Markdown Preview");
+    m.insert("markdown.too_large", "This tab is too large for the Markdown preview (at most {kb} KB of text, {runs} formatted parts and {links} links). It stays in edit mode.");
+    m.insert("markdown.failed", "The Markdown preview could not be shown; the tab stays in edit mode.\n\nDetails: {detail}");
     m.insert("settings.font.failed", "The new editor font could not be applied; the editor keeps its current font.\n\nDetails: {detail}");
     m.insert("editor.undo_stuck", "The undo history could not be restored: your next changes might not be undoable. Save your note.");
     m.insert("menu.view.vault", "&Vault Manager...");
@@ -1002,6 +1006,10 @@ fn build_fr() -> Dict {
     m.insert("menu.view.ontop", "Toujours au &premier plan");
     m.insert("menu.view.wordwrap", "Retour \u{00e0} la &ligne");
     m.insert("menu.view.linenumbers", "&Num\u{00e9}ros de ligne");
+    m.insert("menu.view.markdown_preview", "&Aper\u{00e7}u Markdown\tCtrl+Shift+M");
+    m.insert("markdown.title", "Aper\u{00e7}u Markdown");
+    m.insert("markdown.too_large", "Cet onglet est trop volumineux pour l'aper\u{00e7}u Markdown (au plus {kb} Ko de texte, {runs} \u{00e9}l\u{00e9}ments mis en forme et {links} liens). Il reste en mode \u{00e9}dition.");
+    m.insert("markdown.failed", "L'aper\u{00e7}u Markdown n'a pas pu \u{00ea}tre affich\u{00e9} ; l'onglet reste en mode \u{00e9}dition.\n\nD\u{00e9}tails : {detail}");
     m.insert("settings.font.failed", "La nouvelle police de l'\u{00e9}diteur n'a pas pu \u{00ea}tre appliqu\u{00e9}e ; l'\u{00e9}diteur garde sa police actuelle.\n\nD\u{00e9}tails : {detail}");
     m.insert("editor.undo_stuck", "L'historique d'annulation n'a pas pu \u{00ea}tre r\u{00e9}tabli : les prochaines modifications pourraient ne pas pouvoir \u{00ea}tre annul\u{00e9}es. Enregistrez votre note.");
     m.insert("menu.view.vault", "Gestionnaire de &coffre...");
@@ -1782,6 +1790,10 @@ fn build_es() -> Dict {
     m.insert("menu.view.ontop", "Siempre &encima");
     m.insert("menu.view.wordwrap", "Ajuste de &l\u{00ed}nea");
     m.insert("menu.view.linenumbers", "&N\u{00fa}meros de l\u{00ed}nea");
+    m.insert("menu.view.markdown_preview", "&Vista previa de Markdown\tCtrl+Shift+M");
+    m.insert("markdown.title", "Vista previa de Markdown");
+    m.insert("markdown.too_large", "Esta pesta\u{00f1}a es demasiado grande para la vista previa de Markdown (como m\u{00e1}ximo {kb} KB de texto, {runs} partes con formato y {links} enlaces). Sigue en modo de edici\u{00f3}n.");
+    m.insert("markdown.failed", "No se pudo mostrar la vista previa de Markdown; la pesta\u{00f1}a sigue en modo de edici\u{00f3}n.\n\nDetalles: {detail}");
     m.insert("settings.font.failed", "No se pudo aplicar la nueva fuente del editor; el editor conserva su fuente actual.\n\nDetalles: {detail}");
     m.insert("editor.undo_stuck", "No se pudo restablecer el historial de deshacer: es posible que los pr\u{00f3}ximos cambios no se puedan deshacer. Guarde su nota.");
     m.insert("menu.view.vault", "Gestor de &b\u{00f3}veda...");
@@ -2563,6 +2575,10 @@ fn build_de() -> Dict {
     m.insert("menu.view.ontop", "Immer im &Vordergrund");
     m.insert("menu.view.wordwrap", "&Zeilenumbruch");
     m.insert("menu.view.linenumbers", "Zeilen&nummern");
+    m.insert("menu.view.markdown_preview", "&Markdown-Vorschau\tStrg+Umschalt+M");
+    m.insert("markdown.title", "Markdown-Vorschau");
+    m.insert("markdown.too_large", "Dieser Tab ist zu gro\u{00df} f\u{00fc}r die Markdown-Vorschau (h\u{00f6}chstens {kb} KB Text, {runs} formatierte Teile und {links} Links). Er bleibt im Bearbeitungsmodus.");
+    m.insert("markdown.failed", "Die Markdown-Vorschau konnte nicht angezeigt werden; der Tab bleibt im Bearbeitungsmodus.\n\nDetails: {detail}");
     m.insert("settings.font.failed", "Die neue Editor-Schriftart konnte nicht angewendet werden; der Editor beh\u{00e4}lt seine aktuelle Schriftart.\n\nDetails: {detail}");
     m.insert("editor.undo_stuck", "Der R\u{00fc}ckg\u{00e4}ngig-Verlauf konnte nicht wiederhergestellt werden: Die n\u{00e4}chsten \u{00c4}nderungen lassen sich m\u{00f6}glicherweise nicht r\u{00fc}ckg\u{00e4}ngig machen. Speichern Sie Ihre Notiz.");
     m.insert("menu.view.vault", "&Tresor-Manager...");

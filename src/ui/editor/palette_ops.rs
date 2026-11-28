@@ -56,6 +56,7 @@ impl EditorForm {
             AlwaysOnTop => &self.menu_view_always_on_top,
             WordWrap => &self.menu_view_word_wrap,
             LineNumbers => &self.menu_view_line_numbers,
+            MarkdownPreview => &self.menu_view_markdown_preview,
             NewTab => &self.menu_tab_new,
             CloseTab => &self.menu_tab_close,
             ReopenClosedTab => &self.menu_tab_reopen,
@@ -86,6 +87,10 @@ impl EditorForm {
     /// Run a command of the table (menu click or palette).
     pub(super) fn run_command(&self, id: CommandId) {
         use CommandId::*;
+        // Any other command acts on the editor: shown again first.
+        if id != MarkdownPreview {
+            self.close_markdown_preview("command");
+        }
         match id {
             Save => {
                 // on_save reports its own failure to the user.
@@ -133,6 +138,7 @@ impl EditorForm {
             AlwaysOnTop => self.on_toggle_always_on_top(),
             WordWrap => self.on_toggle_word_wrap(),
             LineNumbers => self.on_toggle_line_numbers(),
+            MarkdownPreview => self.on_toggle_markdown_preview(),
             NewTab => self.on_new_tab(),
             CloseTab => self.on_close_tab(),
             ReopenClosedTab => self.on_reopen_closed_tab(),

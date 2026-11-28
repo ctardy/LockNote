@@ -706,33 +706,21 @@ impl EditorForm {
                         let (en_msg, en_min, en_max) = (enlink.msg, enlink.chrg_min, enlink.chrg_max);
                         // React on WM_LBUTTONUP = 0x0202
                         if en_msg == 0x0202 {
-                            // Only a URL is cut out of it: the display text.
-                            let text = f2.display_content();
-                            let resolved = match &text {
-                                Ok(text) => link_text_range(text, en_min, en_max).map_err(|e| format!("{:?}", e)),
-                                Err(e) => Err(format!("{:?}", e)),
-                            };
-                            if let Err(ref err) = resolved {
-                                eprintln!("en_link: invalid range err={:?}", err);
-                            }
-                            if let Ok(url) = resolved {
-                                // ShellExecuteW instead of `cmd /c start` —
-                                // avoids cmd.exe re-parsing a URL that could
-                                // contain `&`/`|`/`"` as shell meta-chars.
-                                if url.starts_with("http://") || url.starts_with("https://") {
-                                    unsafe {
-                                        let wide_op: Vec<u16> = "open\0".encode_utf16().collect();
-                                        let wide_url: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
-                                        let _ = windows::Win32::UI::Shell::ShellExecuteW(
-                                            None,
-                                            windows::core::PCWSTR(wide_op.as_ptr()),
-                                            windows::core::PCWSTR(wide_url.as_ptr()),
-                                            windows::core::PCWSTR::null(),
-                                            windows::core::PCWSTR::null(),
-                                            windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-                                        );
-                                    }
+                            // A link of the Markdown preview carries its URL;
+                            // one of the editor is cut out of its display text.
+                            let url = if nmhdr.hwnd_from == f2.markdown_preview_hwnd() {
+                                f2.markdown_preview_link(en_min).ok_or_else(|| format!("no preview link at {}", en_min))
+                            } else {
+                                match f2.display_content() {
+                                    Ok(text) => link_text_range(&text, en_min, en_max)
+                                        .map(|url| Zeroizing::new(url.to_string()))
+                                        .map_err(|e| format!("{:?}", e)),
+                                    Err(e) => Err(format!("{:?}", e)),
                                 }
+                            };
+                            match url {
+                                Err(err) => eprintln!("en_link: invalid range err={:?}", err),
+                                Ok(url) => open_web_link(&url),
                             }
                         }
                     }
@@ -786,6 +774,10 @@ impl EditorForm {
                         if f_ed.input_blocked() {
                             return Some(0);
                         }
+                        // A key typed in the editor while the Markdown
+                        // preview covers it (the focus came back to the
+                        // hidden editor): the editor is shown first.
+                        f_ed.close_markdown_preview("editor key");
                         let vk = w_param as u32;
                         let ctrl = unsafe {
                             windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x11)
@@ -810,6 +802,14 @@ impl EditorForm {
                             }
                             return Some(0);
                         }
+                    }
+                    // The editor's text is replaced or edited (WM_SETTEXT, a
+                    // tab switch, an import, the unlock; EM_REPLACESEL, a
+                    // prompt inserted; WM_CUT / WM_PASTE / WM_CLEAR;
+                    // EM_SETTEXTEX): the Markdown preview, which showed
+                    // the text before, closes first.
+                    0x000C | 0x00C2 | 0x0300 | 0x0302 | 0x0303 | 0x0461 => {
+                        f_ed.close_markdown_preview("editor text change");
                     }
                     // WM_SYSKEYDOWN: Alt+key, see the main window handler.
                     0x0104 => {
@@ -858,6 +858,9 @@ impl EditorForm {
             },
         );
         std::mem::forget(editor_key_handler);
+
+        // Keys and links of the Markdown preview (markdown_preview.rs).
+        Self::bind_markdown_preview(form.clone());
 
         // Vault panel event handlers
         {

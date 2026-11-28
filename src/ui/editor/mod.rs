@@ -81,6 +81,7 @@ pub struct EditorForm {
     menu_view_always_on_top: nwg::MenuItem,
     menu_view_word_wrap: nwg::MenuItem,
     menu_view_line_numbers: nwg::MenuItem,
+    menu_view_markdown_preview: nwg::MenuItem,
 
     // ── Menu: Tab ──
     menu_tab: nwg::Menu,
@@ -137,6 +138,16 @@ pub struct EditorForm {
 
     // ── Editor ──
     pub editor: nwg::RichTextBox,
+
+    // ── Markdown preview (markdown_preview.rs) ──
+    /// Read-only RichEdit laid over the editor while the preview is open.
+    markdown_preview: nwg::RichTextBox,
+    /// The preview is shown (the editor and the gutter are hidden).
+    markdown_preview_open: Cell<bool>,
+    /// The preview hid the gutter: shown again when it closes.
+    markdown_preview_hid_gutter: Cell<bool>,
+    /// Links of the preview (positions, URL), emptied when it closes.
+    markdown_preview_links: Cell<Vec<crate::features::markdown::Link>>,
 
     // ── Editor font ──
     /// The GDI font the editor shows; replaced by the zoom and by a new
@@ -533,6 +544,7 @@ mod line_ops;
 mod case_ops;
 mod zoom;
 mod undo_watch;
+mod markdown_preview;
 
 #[allow(unused_imports)]
 use self::helpers::*;

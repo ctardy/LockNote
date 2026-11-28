@@ -150,6 +150,10 @@ impl SystemColourSteps for WindowColourSteps<'_> {
         crate::theme::set_mode(mode);
     }
     fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
+        // The Markdown preview was drawn in the old colours: closed before
+        // the repaint, for a Dark / Light choice as for Windows high
+        // contrast turned on or off.
+        self.form.close_markdown_preview("theme change");
         self.form.run_refresh_plan(plan);
     }
 }

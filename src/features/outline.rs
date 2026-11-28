@@ -21,19 +21,19 @@ const INDENT: usize = 4;
 
 /// The line without the up to 3 spaces Markdown allows before a heading or
 /// a fence; `None` when it is indented more (an indented code line).
-fn unindented(line: &str) -> Option<&str> {
+pub(crate) fn unindented(line: &str) -> Option<&str> {
     let spaces = line.len() - line.trim_start_matches(' ').len();
     (spaces <= 3).then(|| &line[spaces..])
 }
 
 /// A "```" fence line (opening or closing).
-fn is_fence(line: &str) -> bool {
+pub(crate) fn is_fence(line: &str) -> bool {
     unindented(line).is_some_and(|l| l.starts_with("```"))
 }
 
 /// "#" to "######" followed by a space: (level, title). The closing "#"
 /// run of "## Title ##" is dropped; an empty title is no heading.
-fn atx(line: &str) -> Option<(u8, String)> {
+pub(crate) fn atx(line: &str) -> Option<(u8, String)> {
     let l = unindented(line)?;
     let marks = l.len() - l.trim_start_matches('#').len();
     if !(1..=6).contains(&marks) {
@@ -51,7 +51,7 @@ fn atx(line: &str) -> Option<(u8, String)> {
 
 /// A setext underline: 3 or more "=" (level 1) or "-" (level 2), alone on
 /// the line apart from spaces.
-fn setext_level(line: &str) -> Option<u8> {
+pub(crate) fn setext_level(line: &str) -> Option<u8> {
     let l = unindented(line)?.trim_end();
     let level = match l.chars().next()? {
         '=' => 1,

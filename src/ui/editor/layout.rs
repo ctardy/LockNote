@@ -285,11 +285,13 @@ impl EditorForm {
         let editor_h = (h as i32) - (status_h as i32) - (search_h as i32) - (tab_bar_h as i32);
         let editor_h = if editor_h < 0 { 0 } else { editor_h as u32 };
 
-        // Position gutter panel (hidden with the line numbers, issue #26)
+        // Position gutter panel (hidden with the line numbers, issue #26,
+        // and under the Markdown preview, which covers its place)
+        let show_gutter = show_line_numbers && !self.markdown_preview_open.get();
         let gutter = *self.gutter_hwnd.borrow();
         if gutter != 0 {
             use windows::Win32::UI::WindowsAndMessaging::{SWP_HIDEWINDOW, SWP_NOZORDER, SWP_SHOWWINDOW};
-            let visibility = if show_line_numbers { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+            let visibility = if show_gutter { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
             unsafe {
                 if let Err(e) = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
                     windows::Win32::Foundation::HWND(gutter as *mut _),
@@ -297,13 +299,16 @@ impl EditorForm {
                     0, editor_y, gutter_w as i32, editor_h as i32,
                     SWP_NOZORDER | visibility,
                 ) {
-                    eprintln!("WARN layout: gutter SetWindowPos failed show={} err={:?}", show_line_numbers, e);
+                    eprintln!("WARN layout: gutter SetWindowPos failed show={} err={:?}", show_gutter, e);
                 }
             }
         }
 
         self.editor.set_position(editor_x, editor_y);
         self.editor.set_size(editor_w, editor_h);
+        // The Markdown preview takes the place of the gutter and the editor.
+        self.markdown_preview.set_position(0, editor_y);
+        self.markdown_preview.set_size(editor_x as u32 + editor_w, editor_h);
 
         self.paint_gutter();
         self.paint_tab_bar();

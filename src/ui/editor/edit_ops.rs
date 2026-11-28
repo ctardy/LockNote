@@ -4,6 +4,7 @@
 #[allow(unused_imports)]
 use super::*;
 use crate::features::case_convert::CaseOp;
+use super::markdown_preview::preview_closing_key;
 
 /// Replace the selection of the RichEdit `hwnd` with `s` as one undoable
 /// edit, the caret after it: EM_REPLACESEL (wParam = 1). A text that is a
@@ -218,6 +219,12 @@ impl EditorForm {
         let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x10) } < 0;
         let alt = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x12) } < 0;
 
+        // The Markdown preview is left before any other shortcut acts (it
+        // acts on the editor, shown again); Esc only leaves it.
+        if preview_closing_key(vk, ctrl, alt) && !(ctrl && shift && !alt && vk == 0x4D) {
+            self.close_markdown_preview("shortcut");
+        }
+
         // Dynamic save shortcut (configurable modifier+key)
         {
             let s = self.settings.borrow();
@@ -278,6 +285,7 @@ impl EditorForm {
                 0x09 => { self.on_prev_tab(); return true; }    // Ctrl+Shift+Tab
                 0x54 => { self.on_reopen_closed_tab(); return true; } // Ctrl+Shift+T
                 0x50 => { self.on_command_palette(); return true; } // Ctrl+Shift+P
+                0x4D => { self.on_toggle_markdown_preview(); return true; } // Ctrl+Shift+M
                 _ => {}
             }
         } else if !ctrl && !shift {
