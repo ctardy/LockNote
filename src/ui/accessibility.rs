@@ -161,9 +161,11 @@ pub fn tab_strip_tree(
     labels: &TabStripLabels,
     color_label: &dyn Fn(&str) -> String,
 ) -> Tree {
+    // The sizes the strip was laid out and painted with (its DPI).
+    let m = &layout.metrics;
     let mut children = Vec::with_capacity(tabs.len() + 2);
     for (i, tab) in tabs.iter().enumerate() {
-        let rect = layout.slots.iter().find(|(idx, _)| *idx == i).map(|(_, slot)| tl::tab_rect(*slot, strip_h));
+        let rect = layout.slots.iter().find(|(idx, _)| *idx == i).map(|(_, slot)| tl::tab_rect(*slot, strip_h, &layout.metrics));
         let mut extra = Vec::new();
         if tab.is_modified {
             extra.push(labels.modified.clone());
@@ -174,7 +176,7 @@ pub fn tab_strip_tree(
             }
         }
         // A press left of the name, clear of the close box at the right end.
-        let click = rect.map(|r| (r.left + tl::TAB_PAD_X / 2, (r.top + r.bottom) / 2));
+        let click = rect.map(|r| (r.left + m.tab_pad_x / 2, (r.top + r.bottom) / 2));
         children.push(Node {
             name: tab.name.clone(),
             description: extra.join(", "),
@@ -185,7 +187,7 @@ pub fn tab_strip_tree(
             click,
         });
     }
-    let plus = PxRect { left: layout.plus_x, top: tl::TAB_TOP_INSET, right: layout.plus_x + tl::PLUS_BTN_W, bottom: strip_h };
+    let plus = PxRect { left: layout.plus_x, top: m.tab_top_inset, right: layout.plus_x + m.plus_btn_w, bottom: strip_h };
     children.push(Node {
         name: labels.new_tab.clone(),
         description: String::new(),
@@ -196,7 +198,7 @@ pub fn tab_strip_tree(
         click: Some(centre(&plus)),
     });
     if let Some(x) = layout.overflow_x {
-        let more = PxRect { left: x, top: tl::TAB_TOP_INSET, right: x + tl::OVERFLOW_BTN_W, bottom: strip_h };
+        let more = PxRect { left: x, top: m.tab_top_inset, right: x + m.overflow_btn_w, bottom: strip_h };
         children.push(Node {
             name: labels.more_tabs.clone(),
             description: String::new(),
@@ -740,6 +742,7 @@ mod tests {
             overflow_x: Some(400),
             plus_x: 220,
             truncated_active: false,
+            metrics: tl::StripMetrics::for_dpi(96),
         };
         (tabs, layout)
     }
@@ -799,11 +802,11 @@ mod tests {
         let tree = tab_strip_tree(&tabs, 0, &layout, 36, &labels(), &color_label);
         for (i, slot) in [(0usize, tl::Slot { x: 0, w: 100 }), (1, tl::Slot { x: 100, w: 120 })] {
             let n = &tree.children[i];
-            assert_eq!(n.rect, Some(tl::tab_rect(slot, 36)));
+            assert_eq!(n.rect, Some(tl::tab_rect(slot, 36, &layout.metrics)));
             let (x, y) = n.click.expect("click");
             // The click lands on the tab, never on its close box.
             assert!(matches!(tl::hit_test(&layout, x), tl::TabHit::Tab { index, .. } if index == i));
-            assert!(!tl::close_hit(slot, 36, x, y));
+            assert!(!tl::close_hit(slot, 36, x, y, &layout.metrics));
         }
         let (px, _) = tree.children[3].click.expect("plus");
         assert_eq!(tl::hit_test(&layout, px), tl::TabHit::Plus);
@@ -813,10 +816,31 @@ mod tests {
         assert_eq!(tree.child_at(5, 1), None, "above the tabs: the strip itself");
     }
 
+    /// At 150 % the tree uses the scaled sizes the strip was laid out and
+    /// painted with (l08): rectangles, clicks and the "+" / "..." boxes.
+    #[test]
+    fn rectangles_and_clicks_follow_the_dpi_of_the_strip() {
+        let m = tl::StripMetrics::for_dpi(144);
+        let (tabs, mut layout) = three();
+        layout.metrics = m;
+        let tree = tab_strip_tree(&tabs, 0, &layout, m.strip_h, &labels(), &color_label);
+        for (i, slot) in [(0usize, tl::Slot { x: 0, w: 100 }), (1, tl::Slot { x: 100, w: 120 })] {
+            let n = &tree.children[i];
+            assert_eq!(n.rect, Some(tl::tab_rect(slot, m.strip_h, &m)));
+            let (x, y) = n.click.expect("click");
+            assert!(!tl::close_hit(slot, m.strip_h, x, y, &m), "the click misses the scaled close box");
+        }
+        let plus = tree.children[3].rect.expect("plus");
+        assert_eq!((plus.top, plus.right - plus.left, plus.bottom), (m.tab_top_inset, m.plus_btn_w, m.strip_h));
+        let more = tree.children[4].rect.expect("more");
+        assert_eq!(more.right - more.left, m.overflow_btn_w);
+        assert_ne!(m.plus_btn_w, tl::PLUS_BTN_W, "150 % really scales");
+    }
+
     #[test]
     fn no_drop_down_node_when_every_tab_fits() {
         let tabs = vec![tab("A", false, None)];
-        let layout = TabLayout { slots: vec![(0, tl::Slot { x: 0, w: 80 })], hidden: vec![], overflow_x: None, plus_x: 80, truncated_active: false };
+        let layout = TabLayout { slots: vec![(0, tl::Slot { x: 0, w: 80 })], hidden: vec![], overflow_x: None, plus_x: 80, truncated_active: false, metrics: tl::StripMetrics::for_dpi(96) };
         let tree = tab_strip_tree(&tabs, 0, &layout, 36, &labels(), &color_label);
         assert_eq!(tree.children.len(), 2);
         assert_eq!(tree.children[1].role, Role::Button);
@@ -912,7 +936,7 @@ mod tests {
             // Location of a drawn tab (client coordinates without a window).
             let (mut l, mut t, mut w, mut h) = (0, 0, 0, 0);
             acc.accLocation(&mut l, &mut t, &mut w, &mut h, &VARIANT::from(2i32)).expect("location");
-            let r = tl::tab_rect(tl::Slot { x: 100, w: 120 }, 36);
+            let r = tl::tab_rect(tl::Slot { x: 100, w: 120 }, 36, &tl::StripMetrics::for_dpi(96));
             assert_eq!((l, t, w, h), (r.left, r.top, r.width(), r.height()));
             // Hit test.
             let hit = acc.accHitTest(r.left + 3, r.top + 3).expect("hit");
@@ -1007,7 +1031,7 @@ mod tests {
             assert!(acc.get_accName(&VARIANT::from(2i32)).is_err());
             assert!(acc.accSelection().expect("selection").is_empty());
             assert!(acc.accDoDefaultAction(&VARIANT::from(2i32)).is_err());
-            let r = tl::tab_rect(tl::Slot { x: 100, w: 120 }, 36);
+            let r = tl::tab_rect(tl::Slot { x: 100, w: 120 }, 36, &tl::StripMetrics::for_dpi(96));
             let hit = acc.accHitTest(r.left + 3, r.top + 3).expect("hit");
             assert_eq!(i32::try_from(&hit).expect("i4"), 0, "the strip itself, no tab");
         }
