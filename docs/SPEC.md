@@ -290,7 +290,7 @@ The payload mixes structure (the blocks) and user text (a tab, a prompt, a vault
 | Tabs | `[LOCKNOTE_TABS]` | `[/LOCKNOTE_TABS]` | `[TAB:` |
 | History (read only) | `[LOCKNOTE_HISTORY]` | `[/LOCKNOTE_HISTORY]` | `[SNAP:`, `[/SNAP]` |
 | Prompts (issue 058) | `[LOCKNOTE_PROMPTS]` | `[/LOCKNOTE_PROMPTS]` | `[PROMPT:`, `[/PROMPT]` |
-| Vault | `[LOCKNOTE_VAULT]` | `[/LOCKNOTE_VAULT]` | `[SECRET:`, `[/SECRET]` |
+| Vault | `[LOCKNOTE_VAULT]` | `[/LOCKNOTE_VAULT]` | `[SECRET:`, `[/SECRET]`, `[SECRET_MODIFIED:`, `[SECRET_PREVIOUS]`, `[/SECRET_PREVIOUS]` (value history, 2.3) |
 | Attachments | `[LOCKNOTE_ATTACHMENTS]` | `[/LOCKNOTE_ATTACHMENTS]` | `[FILE:`, `[/FILE]` |
 | Session state | `[LOCKNOTE_STATE]` | `[/LOCKNOTE_STATE]` | — |
 
@@ -483,6 +483,8 @@ Tab > Reopen Closed Tab (`menu.tab.reopen`, Ctrl+Shift+T, command `ReopenClosedT
 | Name | string | — | Secret identifier (e.g., "Gmail") |
 | Value | string | — | Secret value (password, API key, etc.) |
 | Category | string | "General" | Organization category |
+| Previous | string, optional | none | The value before the last change of value (one kept). A secret: wiped on drop (`ZeroizeOnDrop`), never logged, shown or copied only on an explicit action (2.3) |
+| Modified | Unix seconds UTC, optional | none ("unknown") | When the value last changed: creation, edit of the value, generated SSH key, restore (2.3) |
 
 ### Predefined Categories
 
@@ -504,6 +506,23 @@ AKIA1234567890EXAMPLE
 - Category is optional: `[SECRET:Token]` → category = "General"
 - Multi-line values are supported (SSH keys, PEM certs, JSON)
 
+**Value history (2.3).** Right after the `[/SECRET]` line of a secret, two optional parts, in this order, written only when known (a secret without history is written exactly as by 2.2.0):
+
+```
+[SECRET:Gmail:Email]
+new password
+[/SECRET]
+[SECRET_MODIFIED:1764328000]
+[SECRET_PREVIOUS]
+old password
+[/SECRET_PREVIOUS]
+```
+
+- `[SECRET_MODIFIED:<n>]`: `n` = Unix seconds UTC of the last change of value. Not a number (or out of `u64`): the date is unknown (`WARN vault: modified date unreadable`), the secret is kept.
+- `[SECRET_PREVIOUS]` … `[/SECRET_PREVIOUS]`: the previous value, escaped like a value (§5) and read like one (one final line break dropped). Empty block = an empty previous value (not "none").
+- Reading: these lines count only between secrets, and belong to the secret closed by the `[/SECRET]` just before (until the next `[SECRET:`). Inside a secret they are value text: 2.2.0 did not reserve them, so a value it wrote may hold them. Stray history lines (no secret before) are ignored. A previous-value block without its end line keeps what was read (as an unclosed secret); over 1 MiB, reading stops like for a value (`WARN vault: previous value over the bound`).
+- What changes it (`SecretEntry::edited`, `restored`, `without_previous`): a new value (Edit, the generator's **Use** in the Edit dialog) moves the current value to the previous one and dates the change; Add and SSH key generation date the new secret (no previous value); a rename or a category change alone (Edit, drag & drop, category rename or delete) keeps both; Restore swaps value and previous value and dates the change; Clear drops the previous value and keeps the date. An unreadable clock (before 1970) leaves the date unknown (`WARN vault: system clock before 1970`), never the old date.
+
 ### Escaping
 
 Same rule and same list as tabs (§5, *Reserved markers, escaping and block recognition*): a line of a secret's value that starts with any reserved marker of the payload gets a null-byte prefix.
@@ -518,6 +537,10 @@ Same rule and same list as tabs (§5, *Reserved markers, escaping and block reco
 Versions up to 1.2.23 only escaped the vault's own markers: a value holding a `[LOCKNOTE_ATTACHMENTS]` line lost what followed, and the secrets after it.
 
 The `[LOCKNOTE_VAULT]` header is recognized only as a whole line of its own (§5).
+
+### Downgrade to 2.2.0 (value history)
+
+The history parts sit between secrets, where the vault reader of 2.2.0 (and older) reads nothing, and every line of a previous value that could be taken for a marker by that reader is escaped. So 2.2.0 reads every secret (name, value, category) exactly and ignores the dates and previous values (`reader_2_2_0_keeps_every_secret_and_ignores_the_history`, a frozen copy of the 2.2.0 reader). Saved again by 2.2.0, the note no longer holds them. The full backup behaves the same: 2.2.0 ignores the `modified_unix` and `previous` fields of a vault entry (contract point 3 of §10d) and imports the secrets whole (`reader_2_2_0_of_a_backup_keeps_every_secret`, and on the frozen file `v1_vault_history.lnbak`). Nothing else of the note is touched. To keep the history across a downgrade, export a full backup first and import it again into 2.3 or later.
 
 ### Combination with Tabs
 
@@ -548,6 +571,8 @@ If no secrets, only tab data is returned.
 - **Edit/New dialog**: the value is masked on one line; "Show" switches to a multi-line field (the whole value, all lines) and a Copy button copies the value from either view (clipboard guard applies, kept out of Win+V history)
 - **Drag & drop** (issue 053): drag a secret onto a category, or onto another secret, to move it to that category; the target is highlighted while dragging. Categories are not draggable. Dropping on nothing or on the same category, Escape, or losing the mouse capture changes nothing
 - **Reveal**: the value is shown for 5 seconds in a read-only field under the tree, then cleared and hidden (also on Add/Edit/Delete, panel close and lock)
+- **History line** (2.3): under the tree, for the selected secret, "Value changed: <date>" in local time (`SystemTimeToTzSpecificLocalTime`, daylight saving rule of that date; if the conversion fails, the UTC date followed by "UTC", logged `WARN vault: local date unavailable`) or "Value changed: unknown", followed by "· previous value kept" when there is one (`vault_panel::history_text`). Never a value. Emptied on lock
+- **Previous value** (2.3), right click on a secret, greyed when it has none: *Reveal previous value* (5 seconds in the reveal field, like Reveal), *Copy previous value* (clipboard guard armed, kept out of Win+V history, "Previous value copied: <name>"), *Restore previous value…* and *Clear previous value…* (Yes/No confirmation naming the secret, then applied only if no lock happened meanwhile and the secret is still the one asked about, otherwise `vault.edit.gone`; `previous_flow`, sequence tests with a fake). Logs: `INFO vault: previous value revealed|copied index=`, `INFO vault: previous value action=Restore|Clear outcome= index=`; never a value or a name
 - **Lock**: the reveal field is cleared, secrets are dropped (zeroized) and the tree emptied; unlock reloads them
 - **Error**: if the tree cannot be built (unknown category, comparison failure) a single translated node `vault.tree.error` is shown, never an empty tree
 - Leaf lParam = storage index + 1; categories carry 0. No tree item handle is kept across rebuilds
@@ -967,7 +992,7 @@ Verified by tests on every path: export (`to_json`), import (`parse_v1`), import
 | Tabs | yes | name, content, colour |
 | Snapshots | no | removed feature: not created, not exported (written as an empty list); an old file that has some is read and the snapshots are ignored |
 | Prompts | yes | name, text, category (issue 058, added inside format 1: absent from older files = no prompt) |
-| Vault | yes | name, value, category (custom categories kept) |
+| Vault | yes | name, value, category (custom categories kept); value history (2.3, added inside format 1): `modified_unix` (Unix seconds, written when known) and `previous` (string, written when there is one); absent or null = none, another type = `Corrupt` |
 | Attachments | yes | name + raw bytes |
 | Settings | yes | including TOTP seeds and the user's vault categories |
 | Window geometry, side panel widths, active tab | no | machine / session state (reset in `portable_settings`; an import keeps this machine's values) |
@@ -990,7 +1015,7 @@ JSON object (format 1):
   "tabs":        [ { "name", "content", "color"? } ],
   "snapshots":   [ { "timestamp", "name"?, "content" } ],
   "prompts":     [ { "name", "text", "category" } ],
-  "vault":       [ { "name", "value", "category"? } ],
+  "vault":       [ { "name", "value", "category"?, "modified_unix"?, "previous"? } ],
   "attachments": [ { "name", "data_b64" } ] }
 ```
 
@@ -1004,7 +1029,7 @@ JSON is used instead of the marker text of the exe payload: markers are fragile 
 4. Changing the meaning of an existing field, or removing one, bumps `FORMAT` and adds a reader for the old format next to the new one.
 5. The format is repeated inside the authenticated JSON and must equal the clear header, so the header cannot be edited to downgrade.
 6. Wrong types and structurally invalid content are errors (`BackupError::Corrupt`), never silently defaulted (`created_unix`, `app_version`, tabs, prompts, vault, snapshots, attachments). A prompt the note cannot hold (line break or NUL in its name or category, `:` in its category, text over 1 MiB) is `Corrupt` too. `kind` is informational and not checked. A wrong password and an altered file are the same error on purpose.
-7. `src/features/backup/fixtures/v1_basic.lnbak` (password `fixture-v1`), `v1_all_settings.lnbak` (password `fixture-v1-settings`, every setting set, TOTP included) and `v1_prompts.lnbak` (password `fixture-v1-prompts`, issue 058: three prompts, `:` in a name, markers and CRLF in a text; written once by `json_tool` pack) are frozen format-1 files. `frozen_v1_fixture_still_decodes`, `frozen_v1_all_settings_fixture_still_decodes` and `frozen_v1_prompts_fixture_still_decodes` must pass forever (the first two also check they hold no prompt). Never regenerate them; a new format gets its own fixtures.
+7. `src/features/backup/fixtures/v1_basic.lnbak` (password `fixture-v1`), `v1_all_settings.lnbak` (password `fixture-v1-settings`, every setting set, TOTP included) `v1_prompts.lnbak` (password `fixture-v1-prompts`, issue 058: three prompts, `:` in a name, markers and CRLF in a text; written once by `json_tool` pack) and `v1_vault_history.lnbak` (password `fixture-v1-vault-history`, 2.3: vault dates and previous values, NUL, Unicode, CRLF and every vault marker in a previous value, an empty previous value, a secret without history; written once by `json_tool` pack, test `frozen_v1_vault_history_fixture_still_decodes`) are frozen format-1 files. `frozen_v1_fixture_still_decodes`, `frozen_v1_all_settings_fixture_still_decodes` and `frozen_v1_prompts_fixture_still_decodes` must pass forever (the first two also check they hold no prompt). Never regenerate them; a new format gets its own fixtures.
 8. The `settings` string is the text of `Settings::serialize` and is read by `Settings::parse` (section 6: unknown keys ignored, invalid values fall back to defaults). That text is part of the format: a renamed key, a changed default or a narrower range must keep reading old backups the same way, or bump `FORMAT`. `Settings::parse` is the one tolerant reader; every other field of the backup is strict.
 9. Known limit: a reader ignores fields a newer writer added inside the same format, so import followed by export drops them.
 10. The escaping of the exe payload (`\x00` before a line starting with a reserved marker, section 5) is not part of this format: tabs, snapshots and vault values are JSON strings and carry such lines as they are (`reserved_markers_travel_as_plain_json_text`, `hostile_content_survives`). Issue 050 changed the exe payload only; `FORMAT` stayed 1.

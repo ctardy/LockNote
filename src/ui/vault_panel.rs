@@ -155,17 +155,59 @@ impl VaultPanel {
     pub fn copy_secret_value(&self, global_idx: usize) -> Option<Result<String, String>> {
         let secrets = self.secrets.borrow();
         let entry = secrets.get(global_idx)?;
-        let value = entry.value.clone();
-        use clipboard_win::{formats, set_clipboard};
-        if let Err(e) = set_clipboard(formats::Unicode, &value) {
-            return Some(Err(e.to_string()));
-        }
-        // Tell Windows to keep this entry out of Clipboard History
-        // (Win+V) and Cloud Clipboard — they'd otherwise persist the
-        // secret across reboots and sync it to other devices.
-        crate::features::clipboard_guard::exclude_current_clipboard_entry_from_history();
-        Some(Ok(value))
+        Some(copy_secret_text(&entry.value))
     }
+
+    /// Copy a secret's previous value to the clipboard, exactly like the
+    /// value (kept out of the clipboard history; the caller arms the
+    /// clipboard guard). `None` when there is no such secret or it has no
+    /// previous value.
+    pub fn copy_previous_value(&self, global_idx: usize) -> Option<Result<String, String>> {
+        let secrets = self.secrets.borrow();
+        let previous = secrets.get(global_idx)?.previous.as_ref()?;
+        Some(copy_secret_text(previous))
+    }
+}
+
+/// Put a secret text on the clipboard; the copied text (for the clipboard
+/// guard) or why the write failed (issue #31).
+fn copy_secret_text(text: &str) -> Result<String, String> {
+    use clipboard_win::{formats, set_clipboard};
+    let value = text.to_string();
+    if let Err(e) = set_clipboard(formats::Unicode, &value) {
+        return Err(e.to_string());
+    }
+    // Tell Windows to keep this entry out of Clipboard History
+    // (Win+V) and Cloud Clipboard — they'd otherwise persist the
+    // secret across reboots and sync it to other devices.
+    crate::features::clipboard_guard::exclude_current_clipboard_entry_from_history();
+    Ok(value)
+}
+
+/// The history line under the tree for the selected secret: when its value
+/// last changed, in local time (`local`), or "unknown", and a note when a
+/// previous value is kept. Never a value. `local` failing (a Windows time
+/// conversion) shows the UTC date marked "UTC" and is logged.
+pub fn history_text(
+    entry: &SecretEntry,
+    lang: crate::features::i18n::Language,
+    local: &dyn Fn(u64) -> Result<String, String>,
+) -> String {
+    use crate::features::i18n::get_for;
+    let mut text = match entry.modified {
+        Some(secs) => {
+            let date = local(secs).unwrap_or_else(|e| {
+                eprintln!("WARN vault: local date unavailable, shown in UTC err={}", e);
+                format!("{} UTC", crate::features::snapshots::format_timestamp(secs))
+            });
+            get_for(lang, "vault.modified").replace("{date}", &date)
+        }
+        None => get_for(lang, "vault.modified.unknown").to_string(),
+    };
+    if entry.previous.is_some() {
+        text.push_str(get_for(lang, "vault.previous.kept"));
+    }
+    text
 }
 
 // ── Tree view model (issue 048) ────────────────────────────────────────
@@ -772,6 +814,34 @@ mod tests {
         assert_eq!(secret_index(&TreeSel::Leaf(3)), Some(3));
         assert_eq!(secret_index(&TreeSel::Category(1)), None);
         assert_eq!(secret_index(&TreeSel::Nothing), None);
+    }
+
+    #[test]
+    fn history_text_shows_the_date_and_whether_a_previous_value_is_kept() {
+        use crate::features::i18n::Language;
+        let local = |secs: u64| -> Result<String, String> { Ok(format!("local({})", secs)) };
+        let mut e = SecretEntry::new("k", "secret-value", "Email");
+        assert_eq!(history_text(&e, Language::English, &local), "Value changed: unknown");
+        e.modified = Some(1_764_328_000);
+        assert_eq!(history_text(&e, Language::English, &local), "Value changed: local(1764328000)");
+        e.previous = Some("old-secret".into());
+        let shown = history_text(&e, Language::French, &local);
+        assert_eq!(shown, "Valeur modifi\u{e9}e : local(1764328000) \u{b7} valeur pr\u{e9}c\u{e9}dente gard\u{e9}e");
+        assert!(!shown.contains("old-secret") && !shown.contains("secret-value"));
+        // A failed local conversion shows UTC, said so.
+        let failing = |_: u64| -> Result<String, String> { Err("SystemTimeToTzSpecificLocalTime failed".into()) };
+        assert_eq!(
+            history_text(&e, Language::English, &failing),
+            "Value changed: 2025-11-28 11:06:40 UTC \u{b7} previous value kept"
+        );
+    }
+
+    #[test]
+    fn previous_value_copy_needs_a_secret_with_one() {
+        let panel = VaultPanel::new();
+        panel.add_secret(SecretEntry::new("k", "v", "Email"));
+        assert_eq!(panel.copy_previous_value(0), None, "no previous value");
+        assert_eq!(panel.copy_previous_value(7), None, "no such secret");
     }
 
     #[test]

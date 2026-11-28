@@ -26,7 +26,9 @@
 //   * `fixtures/v1_basic.lnbak` is a frozen format-1 file. It must keep
 //     decoding forever; never regenerate it. Same for `v1_all_settings.lnbak`
 //     and `v1_prompts.lnbak` ("prompts", added inside format 1 by issue 058:
-//     absent from older files, read as no prompt).
+//     absent from older files, read as no prompt) and `v1_vault_history.lnbak`
+//     (vault "modified_unix" / "previous", added inside format 1 in 2.3:
+//     absent from older files, read as no history).
 //
 // Not exported on purpose: session state (active tab, caret line, keys loaded
 // in ssh-agent) and window geometry. They belong to this machine and session.
@@ -220,7 +222,11 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 fn estimate_json_len(backup: &Backup) -> usize {
     let text: usize = backup.tabs.iter().map(|t| t.name.len() + t.content.len() + 40).sum::<usize>()
         + backup.snapshots.iter().map(|s| s.name.len() + s.content.len() + 60).sum::<usize>()
-        + backup.secrets.iter().map(|s| s.name.len() + s.value.len() + s.category.len() + 60).sum::<usize>()
+        + backup
+            .secrets
+            .iter()
+            .map(|s| s.name.len() + s.value.len() + s.category.len() + s.previous.as_ref().map_or(0, |p| p.len() + 40) + 60)
+            .sum::<usize>()
         + backup.prompts.iter().map(|p| p.name.len() + p.text.len() + p.category.len() + 60).sum::<usize>()
         + backup.attachments.iter().map(|a| a.name.len() + a.data.len() / 3 * 4 + 60).sum::<usize>();
     // x2 absorbs JSON escaping of control characters and quotes.
@@ -293,6 +299,15 @@ fn to_json(backup: &Backup, format: u16) -> Zeroizing<String> {
         push_json_str(&mut o, &s.value);
         o.push_str(",\"category\":");
         push_json_str(&mut o, &s.category);
+        // Value history (2.3), written only when known: a vault without
+        // history is the JSON of 2.2.0 byte for byte.
+        if let Some(date) = s.modified {
+            o.push_str(&format!(",\"modified_unix\":{}", date));
+        }
+        if let Some(previous) = &s.previous {
+            o.push_str(",\"previous\":");
+            push_json_str(&mut o, previous);
+        }
         o.push('}');
     }
 
@@ -555,9 +570,15 @@ fn read_v1(root: &mut Map<String, Value>, b: &mut Backup) -> Result<(), BackupEr
         let name = take_string(m, "name")?;
         let value = Zeroizing::new(take_string(m, "value")?);
         let category = take_opt_string(m, "category")?.unwrap_or_else(|| "General".to_string());
+        // Value history, added inside format 1 (2.3): absent or null = none.
+        let modified = match m.get("modified_unix") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_u64().ok_or_else(|| BackupError::Corrupt("invalid \"modified_unix\"".into()))?),
+        };
+        let previous = take_opt_string(m, "previous")?;
         // `in_category`, not `new`: the backup's categories were valid in the note
         // it came from, and custom ones (issue 052) must not fall back to General.
-        b.secrets.push(SecretEntry::in_category(&name, &value, &category));
+        b.secrets.push(SecretEntry::in_category(&name, &value, &category).with_history(previous, modified));
     }
 
     for v in array_mut(root, "attachments")? {
@@ -1047,6 +1068,123 @@ mod tests {
         }
     }
 
+    // ---- Vault value history (date of change + one previous value) ----
+
+    /// Secrets whose history holds what the note format finds hard:
+    /// multi-line, CRLF, Unicode, NUL, every reserved marker, empty.
+    fn secrets_with_history() -> Vec<SecretEntry> {
+        let text = text_with_every_marker();
+        vec![
+            SecretEntry::in_category("k", "now\r\nline 2", "Work").with_history(Some(text.clone()), Some(1_764_328_000)),
+            SecretEntry::in_category("uni", "Café 漢 😀", "Home").with_history(Some("ancien \0 é\n漢\nfin".into()), Some(1)),
+            SecretEntry::in_category("empty prev", "v", "Work").with_history(Some(String::new()), None),
+            SecretEntry::in_category("date only", "v", "Home").with_history(None, Some(1_700_000_000)),
+            SecretEntry::in_category("none", "v", "Work"),
+        ]
+    }
+
+    #[test]
+    fn vault_history_roundtrips_through_a_backup() {
+        let mut b = sample();
+        b.secrets = secrets_with_history();
+        let back = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+        assert_eq!(back.secrets, b.secrets);
+    }
+
+    /// The JSON fields: `modified_unix` (number) and `previous` (string),
+    /// written only when known, so a vault without history is the JSON of
+    /// 2.2.0 byte for byte.
+    #[test]
+    fn vault_history_json_fields() {
+        let mut b = sample();
+        b.secrets = vec![
+            SecretEntry::in_category("a", "v", "Email").with_history(Some("p\n\"q\"".into()), Some(1_764_328_000)),
+            SecretEntry::in_category("b", "w", "Email"),
+        ];
+        let json = to_json(&b, FORMAT);
+        assert!(
+            json.contains(r#""vault":[{"name":"a","value":"v","category":"Email","modified_unix":1764328000,"previous":"p\n\"q\""},{"name":"b","value":"w","category":"Email"}]"#),
+            "{}",
+            *json
+        );
+    }
+
+    #[test]
+    fn vault_history_absent_or_null_is_none() {
+        let json = r#"{"format":1,"vault":[{"name":"n","value":"v"},{"name":"m","value":"w","modified_unix":null,"previous":null}]}"#;
+        let back = decode(&seal_json(json, 1), PW).unwrap();
+        assert!(back.secrets.iter().all(|s| s.previous.is_none() && s.modified.is_none()));
+        // The frozen files written before the history have none either.
+        for (bytes, pw) in [
+            (&include_bytes!("fixtures/v1_basic.lnbak")[..], "fixture-v1"),
+            (&include_bytes!("fixtures/v1_prompts.lnbak")[..], "fixture-v1-prompts"),
+        ] {
+            let b = decode(bytes, pw).unwrap();
+            assert!(b.secrets.iter().all(|s| s.previous.is_none() && s.modified.is_none()));
+        }
+    }
+
+    #[test]
+    fn vault_history_wrong_types_are_corrupt() {
+        for (json, msg) in [
+            (r#"{"format":1,"vault":[{"name":"n","value":"v","previous":7}]}"#, "invalid \"previous\""),
+            (r#"{"format":1,"vault":[{"name":"n","value":"v","modified_unix":"x"}]}"#, "invalid \"modified_unix\""),
+            (r#"{"format":1,"vault":[{"name":"n","value":"v","modified_unix":-1}]}"#, "invalid \"modified_unix\""),
+            (r#"{"format":1,"vault":[{"name":"n","value":"v","modified_unix":1.5}]}"#, "invalid \"modified_unix\""),
+        ] {
+            assert_eq!(decode(&seal_json(json, 1), PW).map(|_| ()), Err(BackupError::Corrupt(msg.into())), "{}", json);
+        }
+    }
+
+    /// Import from another exe: the history saved in its vault block comes
+    /// along, through the save pipeline (`payload::compose`) and the old
+    /// layout alike.
+    #[test]
+    fn exe_payload_carries_the_vault_history() {
+        let mut b = sample();
+        b.secrets = secrets_with_history();
+        let got = decode_exe_payload(&exe_payload(&b, Some("hint"), true), PW).unwrap();
+        assert_eq!(got.secrets, b.secrets);
+
+        let tabs = vec![NoteTab::with_content("A", "x", None), NoteTab::with_content("B", "y", Some("blue"))];
+        let state = crate::features::session_state::SessionState::default();
+        let note = crate::features::payload::compose(&tabs, &[], &b.secrets, &[], &state);
+        let plain = crate::features::compression::compress(&b.settings.serialize(&note));
+        let payload = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
+        assert_eq!(decode_exe_payload(&payload, PW).unwrap().secrets, b.secrets);
+    }
+
+    /// The vault reading of `read_v1` in LockNote 2.2.0, frozen (a1eb7c7):
+    /// name, value, category of each entry, any other field ignored.
+    fn vault_like_2_2_0(json: &str) -> Vec<(String, String, String)> {
+        let v: Value = serde_json::from_str(json).unwrap();
+        v["vault"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e["name"].as_str().unwrap().to_string(),
+                    e["value"].as_str().unwrap().to_string(),
+                    e.get("category").and_then(Value::as_str).unwrap_or("General").to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Downgrade: 2.2.0 imports a backup holding the history with every
+    /// secret's name, value and category, and drops the dates and previous
+    /// values (unknown fields, contract point 3).
+    #[test]
+    fn reader_2_2_0_of_a_backup_keeps_every_secret() {
+        let mut b = sample();
+        b.secrets = secrets_with_history();
+        let json = to_json(&b, FORMAT);
+        let expected: Vec<(String, String, String)> =
+            b.secrets.iter().map(|s| (s.name.clone(), s.value.clone(), s.category.clone())).collect();
+        assert_eq!(vault_like_2_2_0(&json), expected);
+    }
+
     #[test]
     fn empty_backup_has_one_default_tab() {
         let mut b = sample();
@@ -1370,6 +1508,46 @@ mod tests {
         assert!(b.snapshots.is_empty() && b.attachments.is_empty());
         assert_eq!(b.created_unix, 1_763_500_000);
         assert_eq!(b.app_version, "1.2.25-dev");
+    }
+
+    /// Frozen format-1 file with the vault value history (2.3: dates and
+    /// previous values), written once by `json_tool` pack and never
+    /// regenerated. Same rule as the other fixtures: fix the reader, do NOT
+    /// touch the fixture.
+    #[test]
+    fn frozen_v1_vault_history_fixture_still_decodes() {
+        let bytes = include_bytes!("fixtures/v1_vault_history.lnbak");
+        assert_eq!(peek_format(bytes), Ok(1));
+        let b = decode(bytes, "fixture-v1-vault-history").unwrap();
+        let tricky = "anc1en \0 é 漢 😀\n[SECRET:faux:Banque]\n[/SECRET]\n[SECRET_MODIFIED:1]\n[SECRET_PREVIOUS]\n[/SECRET_PREVIOUS]\n[/LOCKNOTE_VAULT]\nfin";
+        assert_eq!(
+            b.secrets,
+            vec![
+                SecretEntry::in_category("Banque en ligne", "n0uveau\r\nligne 2", "Banque").with_history(Some(tricky.into()), Some(1_764_328_000)),
+                SecretEntry::in_category("host:port", "8080", "General").with_history(None, Some(1_700_000_000)),
+                SecretEntry::in_category("vide", "v", "General").with_history(Some(String::new()), None),
+                SecretEntry::in_category("ancien", "sans historique", "Banque"),
+            ]
+        );
+        assert_eq!(b.settings.vault_categories, vec!["General".to_string(), "Banque".to_string()]);
+        assert_eq!(tab_view(&b.tabs), vec![("Note 1".to_string(), "vault history fixture".to_string(), None)]);
+        assert!(b.prompts.is_empty() && b.snapshots.is_empty() && b.attachments.is_empty());
+        assert_eq!(b.created_unix, 1_764_331_200);
+        assert_eq!(b.app_version, "2.3.0-dev");
+
+        // Saved in a note and read back: the history survives the vault
+        // block (escaping of every marker in the previous value included).
+        let note = crate::features::payload::compose(&b.tabs, &[], &b.secrets, &[], &Default::default());
+        let back = crate::features::payload::parse_payload(&note, &b.settings.vault_categories);
+        assert_eq!(back.secrets, b.secrets);
+
+        // What 2.2.0 imports from this very file: every secret's name, value
+        // and category; the history fields are unknown to it.
+        let plain = crate::crypto::decrypt(&bytes[HEADER_LEN..], "fixture-v1-vault-history").unwrap();
+        let json = crate::features::compression::decompress(&plain);
+        let expected: Vec<(String, String, String)> =
+            b.secrets.iter().map(|s| (s.name.clone(), s.value.clone(), s.category.clone())).collect();
+        assert_eq!(vault_like_2_2_0(&json), expected);
     }
 
     /// A scratch directory holding a staging directory and the path of an

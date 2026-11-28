@@ -298,6 +298,16 @@ impl EditorForm {
             crate::ui::vault_panel::TreeSel::Nothing
         });
         let b = crate::ui::vault_panel::button_states(&sel);
+        // History line of the selected secret (never a value).
+        let info = match crate::ui::vault_panel::secret_index(&sel).and_then(|i| self.vault_panel.get_secret(i)) {
+            Some(entry) => crate::ui::vault_panel::history_text(
+                &entry,
+                crate::features::i18n::current_language(),
+                &crate::ui::editor::format_unix_local,
+            ),
+            None => String::new(),
+        };
+        self.vault_info.set_text(&info);
         self.vault_btn_add.set_enabled(b.add);
         self.vault_btn_edit.set_enabled(b.edit);
         self.vault_btn_delete.set_enabled(b.delete);
@@ -347,22 +357,36 @@ impl EditorForm {
         }
 
         let categories = self.vault_categories();
-        let target: Option<String> = match self.vault_tree_selection() {
-            Ok(TreeSel::Category(k)) => categories.get(k).cloned(),
-            Ok(_) => None,
+        let (target, leaf): (Option<String>, Option<usize>) = match self.vault_tree_selection() {
+            Ok(TreeSel::Category(k)) => (categories.get(k).cloned(), None),
+            Ok(TreeSel::Leaf(i)) => (None, Some(i)),
+            Ok(TreeSel::Nothing) => (None, None),
             Err(e) => {
                 eprintln!("vault: selection unreadable err={:?}", e);
-                None
+                (None, None)
             }
         };
+        // The previous-value items act on a right-clicked secret, greyed
+        // when it has none (only whether it has one is read here).
+        let has_previous = leaf.and_then(|i| self.vault_panel.get_secret(i)).is_some_and(|s| s.previous.is_some());
 
         const CMD_NEW: usize = 1;
         const CMD_RENAME: usize = 2;
         const CMD_DELETE: usize = 3;
+        const CMD_PREV_REVEAL: usize = 4;
+        const CMD_PREV_COPY: usize = 5;
+        const CMD_PREV_RESTORE: usize = 6;
+        const CMD_PREV_CLEAR: usize = 7;
         let wide = |s: String| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
         let new_label = wide(t("vault.cat.menu.new"));
         let rename_label = wide(t("vault.cat.menu.rename"));
         let delete_label = wide(t("vault.cat.menu.delete"));
+        let prev_labels = [
+            (CMD_PREV_REVEAL, wide(t("vault.prev.menu.reveal"))),
+            (CMD_PREV_COPY, wide(t("vault.prev.menu.copy"))),
+            (CMD_PREV_RESTORE, wide(t("vault.prev.menu.restore"))),
+            (CMD_PREV_CLEAR, wide(t("vault.prev.menu.clear"))),
+        ];
 
         let owner = match self.window.handle {
             nwg::ControlHandle::Hwnd(w) => windows::Win32::Foundation::HWND(w as *mut _),
@@ -380,6 +404,13 @@ impl EditorForm {
                 let _ = AppendMenuW(menu, flags, CMD_RENAME, windows::core::PCWSTR(rename_label.as_ptr()));
                 let _ = AppendMenuW(menu, flags, CMD_DELETE, windows::core::PCWSTR(delete_label.as_ptr()));
             }
+            if leaf.is_some() {
+                let flags = if has_previous { MF_STRING } else { MF_STRING | MF_GRAYED };
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
+                for (id, label) in &prev_labels {
+                    let _ = AppendMenuW(menu, flags, *id, windows::core::PCWSTR(label.as_ptr()));
+                }
+            }
             let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, screen.x, screen.y, None, owner, None);
             let _ = DestroyMenu(menu);
             cmd.0 as usize
@@ -389,12 +420,67 @@ impl EditorForm {
         if *self.is_locked.borrow() {
             return;
         }
-        match (cmd, target) {
-            (CMD_NEW, _) => self.on_vault_category_new(),
-            (CMD_RENAME, Some(name)) => self.on_vault_category_rename(&name),
-            (CMD_DELETE, Some(name)) => self.on_vault_category_delete(&name),
+        use super::previous_flow::PreviousAction;
+        match (cmd, target, leaf) {
+            (CMD_NEW, _, _) => self.on_vault_category_new(),
+            (CMD_RENAME, Some(name), _) => self.on_vault_category_rename(&name),
+            (CMD_DELETE, Some(name), _) => self.on_vault_category_delete(&name),
+            (CMD_PREV_REVEAL, _, Some(i)) => self.on_vault_previous_reveal(i),
+            (CMD_PREV_COPY, _, Some(i)) => self.on_vault_previous_copy(i),
+            (CMD_PREV_RESTORE, _, Some(i)) => self.on_vault_previous(i, PreviousAction::Restore),
+            (CMD_PREV_CLEAR, _, Some(i)) => self.on_vault_previous(i, PreviousAction::Clear),
             _ => {}
         }
+    }
+
+    /// Now for the date of a change of value; an unreadable clock leaves
+    /// the date unknown (logged), never a made-up one.
+    pub(super) fn vault_now(&self) -> Option<u64> {
+        let now = crate::features::vault::now_unix();
+        if now.is_none() {
+            eprintln!("WARN vault: system clock before 1970, change of value left undated");
+        }
+        now
+    }
+
+    /// Show the previous value of secret `index` for 5 seconds in the
+    /// reveal field, like Reveal does for the value.
+    pub(super) fn on_vault_previous_reveal(&self, index: usize) {
+        let Some(secret) = self.vault_panel.get_secret(index) else { return };
+        let Some(previous) = secret.previous.as_deref() else { return };
+        self.vault_panel.reveal(index);
+        self.vault_reveal.set_text(previous);
+        self.vault_reveal.set_visible(true);
+        eprintln!("INFO vault: previous value revealed index={}", index);
+    }
+
+    /// Copy the previous value of secret `index`: clipboard guard armed,
+    /// kept out of the clipboard history, like the value.
+    pub(super) fn on_vault_previous_copy(&self, index: usize) {
+        let Some(result) = self.vault_panel.copy_previous_value(index) else { return };
+        let name = self.vault_panel.get_secret(index).map(|e| e.name.clone()).unwrap_or_default();
+        let copied = crate::ui::vault_panel::copied_message(&t("vault.prev.copied"), &name);
+        let shown = match result {
+            Ok(copied_text) => {
+                let copied_text = Zeroizing::new(copied_text);
+                self.clipboard_guard.borrow_mut().on_copy(&copied_text);
+                eprintln!("INFO vault: previous value copied index={}", index);
+                Ok(())
+            }
+            Err(e) => {
+                eprintln!("WARN vault: previous value copy failed index={} err={}", index, e);
+                Err(e)
+            }
+        };
+        self.vault_copied.set_text(&crate::ui::copy_feedback(&shown, &copied));
+        self.copy_feedback_time.set(Some(std::time::Instant::now()));
+    }
+
+    /// Restore or Clear the previous value of secret `index`, after a
+    /// confirmation (`previous_flow`).
+    pub(super) fn on_vault_previous(&self, index: usize, action: super::previous_flow::PreviousAction) {
+        let outcome = super::previous_flow::run_previous(&mut FormPreviousSteps { form: self }, index, action);
+        eprintln!("INFO vault: previous value action={:?} outcome={:?} index={}", action, outcome, index);
     }
 
     /// Store a changed category list, refresh the tree, mark for saving. The
@@ -616,5 +702,53 @@ impl EditorForm {
         }
         self.settings.borrow_mut().passgen = options;
         self.mark_modified();
+    }
+}
+
+/// The window side of `previous_flow::run_previous`. No borrow of the panel
+/// is held across the question: the secret is a copy (wiped on drop).
+struct FormPreviousSteps<'a> {
+    form: &'a EditorForm,
+}
+
+impl super::previous_flow::PreviousSteps for FormPreviousSteps<'_> {
+    fn secret(&self, index: usize) -> Option<crate::features::vault::SecretEntry> {
+        self.form.vault_panel.get_secret(index)
+    }
+    fn lock_epoch(&self) -> u64 {
+        self.form.lock_epoch()
+    }
+    fn confirm(&mut self, action: super::previous_flow::PreviousAction, name: &str) -> bool {
+        use super::previous_flow::PreviousAction;
+        let (title, content) = match action {
+            PreviousAction::Restore => (t("vault.prev.restore.title"), t("vault.prev.restore.confirm")),
+            PreviousAction::Clear => (t("vault.prev.clear.title"), t("vault.prev.clear.confirm")),
+        };
+        let content = content.replace("{name}", name);
+        let params = nwg::MessageParams {
+            title: &title,
+            content: &content,
+            buttons: nwg::MessageButtons::YesNo,
+            icons: nwg::MessageIcons::Warning,
+        };
+        self.form.confirm(&params)
+    }
+    fn still_valid(&self, epoch: u64) -> bool {
+        self.form.still_valid(epoch)
+    }
+    fn now(&self) -> Option<u64> {
+        self.form.vault_now()
+    }
+    fn replace_if_unchanged(&mut self, index: usize, original: &crate::features::vault::SecretEntry, entry: crate::features::vault::SecretEntry) -> bool {
+        self.form.vault_panel.update_secret_if_unchanged(index, original, entry)
+    }
+    fn show_changed(&mut self, index: usize) {
+        self.form.show_vault_secret(index);
+        self.form.mark_modified();
+    }
+    fn tell_gone(&mut self) {
+        eprintln!("INFO vault: previous value action dropped, secret changed meanwhile count={}", self.form.vault_panel.count());
+        self.form.refresh_vault_tree(None);
+        self.form.inform("LockNote", &t("vault.edit.gone"));
     }
 }

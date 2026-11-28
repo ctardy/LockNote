@@ -735,6 +735,25 @@ cleared by the clipboard auto-clear. Clicking a category copies nothing.
 **Reveal.** **Reveal** shows the value for 5 seconds in a read-only field under
 the tree, then hides it.
 
+**Date of change and previous value.** Under the tree, the selected secret
+shows "Value changed: <date>" (local time), or "Value changed: unknown" for a
+secret saved by LockNote 2.2.0 or older, followed by "· previous value kept"
+when there is one. When you change the value (Edit, or **Generate...** then
+**Use**), the old value becomes the previous value (only one is kept) and the
+date is updated; renaming the secret or changing its category does not change
+either. Right click on the secret:
+
+- **Reveal previous value**: shown for 5 seconds, like Reveal;
+- **Copy previous value**: copied like the value (kept out of Win+V, cleared by
+  the clipboard auto-clear);
+- **Restore previous value…**: after confirmation, the value and the previous
+  value swap places;
+- **Clear previous value…**: after confirmation, the previous value is deleted.
+
+These items are greyed when the secret has no previous value. LockNote 2.2.0
+opens a note saved with this history and keeps every secret, but drops the
+dates and previous values when it saves.
+
 **Add or edit a secret.**
 
 1. **Add** (or select a secret and **Edit**).

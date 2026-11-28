@@ -45,6 +45,25 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   buttons (labels, padlock, count badge) are scaled to the DPI of the window,
   like the dialogs. Moving the window to a screen with another scale
   (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
+- **Vault: date of change and previous value.** Each secret remembers when
+  its value last changed (shown under the tree for the selected secret, in
+  local time; "unknown" for a secret saved by 2.2.0 or older) and keeps the
+  value it had before (one). Editing the value, generating a password into
+  it or restoring moves the old value to the previous one and dates the
+  change; renaming a secret or changing its category alone changes neither.
+  Right click on a secret: **Reveal previous value** (5 seconds, like
+  Reveal), **Copy previous value** (clipboard auto-clear and Win+V exclusion,
+  like Copy), **Restore previous value…** (swaps value and previous value,
+  after confirmation) and **Clear previous value…** (after confirmation).
+  The previous value is a secret: never logged, wiped on lock and drop.
+  Format: two optional parts after the `[/SECRET]` of a secret in the vault
+  block (`[SECRET_MODIFIED:<unix>]`, `[SECRET_PREVIOUS]`…`[/SECRET_PREVIOUS]`,
+  now reserved markers) and two optional fields of a vault entry in the full
+  backup (`modified_unix`, `previous`, inside format 1). Notes and backups
+  without them open as before. Going back to 2.2.0 keeps every secret (name,
+  value, category) and drops the dates and previous values (the note read
+  by 2.2.0 and saved again, or a backup imported by 2.2.0); see SPEC §8
+  "Downgrade to 2.2.0".
 
 ## [2.2.0] - 2026-11-28
 

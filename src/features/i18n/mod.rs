@@ -732,6 +732,19 @@ fn build_en() -> Dict {
     m.insert("prompts.delete.confirm", "Delete the prompt \"{name}\"?");
     m.insert("prompts.gone", "This prompt was changed or removed meanwhile (import?): nothing was saved.");
     m.insert("vault.edit.gone", "This secret was changed or removed meanwhile (import?): nothing was saved.");
+    // Vault value history (date of change, previous value)
+    m.insert("vault.modified", "Value changed: {date}");
+    m.insert("vault.modified.unknown", "Value changed: unknown");
+    m.insert("vault.previous.kept", " \u{00b7} previous value kept");
+    m.insert("vault.prev.menu.reveal", "Reveal previous value");
+    m.insert("vault.prev.menu.copy", "Copy previous value");
+    m.insert("vault.prev.menu.restore", "Restore previous value\u{2026}");
+    m.insert("vault.prev.menu.clear", "Clear previous value\u{2026}");
+    m.insert("vault.prev.copied", "Previous value copied: {name}");
+    m.insert("vault.prev.restore.title", "Restore previous value");
+    m.insert("vault.prev.restore.confirm", "Swap the value of \"{name}\" with its previous value?\n\nThe current value becomes the previous value.");
+    m.insert("vault.prev.clear.title", "Clear previous value");
+    m.insert("vault.prev.clear.confirm", "Delete the previous value of \"{name}\"? It cannot be recovered.");
     m.insert("attach.btn.add", "Add");
     m.insert("attach.btn.open", "Open");
     m.insert("attach.btn.save", "Save");
@@ -1492,6 +1505,19 @@ fn build_fr() -> Dict {
     m.insert("prompts.delete.confirm", "Supprimer le prompt \u{00ab} {name} \u{00bb} ?");
     m.insert("prompts.gone", "Ce prompt a chang\u{00e9} ou disparu entre-temps (import ?) : rien n'a \u{00e9}t\u{00e9} enregistr\u{00e9}.");
     m.insert("vault.edit.gone", "Ce secret a chang\u{00e9} ou disparu entre-temps (import ?) : rien n'a \u{00e9}t\u{00e9} enregistr\u{00e9}.");
+    // Vault value history (date of change, previous value)
+    m.insert("vault.modified", "Valeur modifi\u{00e9}e : {date}");
+    m.insert("vault.modified.unknown", "Valeur modifi\u{00e9}e : date inconnue");
+    m.insert("vault.previous.kept", " \u{00b7} valeur pr\u{00e9}c\u{00e9}dente gard\u{00e9}e");
+    m.insert("vault.prev.menu.reveal", "Afficher la valeur pr\u{00e9}c\u{00e9}dente");
+    m.insert("vault.prev.menu.copy", "Copier la valeur pr\u{00e9}c\u{00e9}dente");
+    m.insert("vault.prev.menu.restore", "Restaurer la valeur pr\u{00e9}c\u{00e9}dente\u{2026}");
+    m.insert("vault.prev.menu.clear", "Effacer la valeur pr\u{00e9}c\u{00e9}dente\u{2026}");
+    m.insert("vault.prev.copied", "Valeur pr\u{00e9}c\u{00e9}dente copi\u{00e9}e : {name}");
+    m.insert("vault.prev.restore.title", "Restaurer la valeur pr\u{00e9}c\u{00e9}dente");
+    m.insert("vault.prev.restore.confirm", "\u{00c9}changer la valeur de \u{00ab} {name} \u{00bb} avec sa valeur pr\u{00e9}c\u{00e9}dente ?\n\nLa valeur actuelle devient la valeur pr\u{00e9}c\u{00e9}dente.");
+    m.insert("vault.prev.clear.title", "Effacer la valeur pr\u{00e9}c\u{00e9}dente");
+    m.insert("vault.prev.clear.confirm", "Supprimer la valeur pr\u{00e9}c\u{00e9}dente de \u{00ab} {name} \u{00bb} ? Elle ne pourra pas \u{00ea}tre r\u{00e9}cup\u{00e9}r\u{00e9}e.");
     m.insert("attach.btn.add", "Ajout.");
     m.insert("attach.btn.open", "Ouvrir");
     m.insert("attach.btn.save", "Enreg.");
@@ -2245,6 +2271,19 @@ fn build_es() -> Dict {
     m.insert("prompts.delete.confirm", "\u{00bf}Eliminar el prompt \u{00ab}{name}\u{00bb}?");
     m.insert("prompts.gone", "Este prompt cambi\u{00f3} o desapareci\u{00f3} mientras tanto (\u{00bf}importaci\u{00f3}n?): no se guard\u{00f3} nada.");
     m.insert("vault.edit.gone", "Este secreto cambi\u{00f3} o desapareci\u{00f3} mientras tanto (\u{00bf}importaci\u{00f3}n?): no se guard\u{00f3} nada.");
+    // Vault value history (date of change, previous value)
+    m.insert("vault.modified", "Valor cambiado: {date}");
+    m.insert("vault.modified.unknown", "Valor cambiado: fecha desconocida");
+    m.insert("vault.previous.kept", " \u{00b7} valor anterior guardado");
+    m.insert("vault.prev.menu.reveal", "Mostrar el valor anterior");
+    m.insert("vault.prev.menu.copy", "Copiar el valor anterior");
+    m.insert("vault.prev.menu.restore", "Restaurar el valor anterior\u{2026}");
+    m.insert("vault.prev.menu.clear", "Borrar el valor anterior\u{2026}");
+    m.insert("vault.prev.copied", "Valor anterior copiado: {name}");
+    m.insert("vault.prev.restore.title", "Restaurar el valor anterior");
+    m.insert("vault.prev.restore.confirm", "\u{00bf}Intercambiar el valor de \"{name}\" con su valor anterior?\n\nEl valor actual pasa a ser el valor anterior.");
+    m.insert("vault.prev.clear.title", "Borrar el valor anterior");
+    m.insert("vault.prev.clear.confirm", "\u{00bf}Eliminar el valor anterior de \"{name}\"? No se podr\u{00e1} recuperar.");
     m.insert("attach.btn.add", "A\u{00f1}adir");
     m.insert("attach.btn.open", "Abrir");
     m.insert("attach.btn.save", "Guard.");
@@ -2999,6 +3038,19 @@ fn build_de() -> Dict {
     m.insert("prompts.delete.confirm", "Prompt \u{201e}{name}\u{201c} l\u{00f6}schen?");
     m.insert("prompts.gone", "Dieser Prompt wurde inzwischen ge\u{00e4}ndert oder entfernt (Import?): nichts wurde gespeichert.");
     m.insert("vault.edit.gone", "Dieses Geheimnis wurde inzwischen ge\u{00e4}ndert oder entfernt (Import?): nichts wurde gespeichert.");
+    // Vault value history (date of change, previous value)
+    m.insert("vault.modified", "Wert ge\u{00e4}ndert: {date}");
+    m.insert("vault.modified.unknown", "Wert ge\u{00e4}ndert: unbekannt");
+    m.insert("vault.previous.kept", " \u{00b7} vorheriger Wert gespeichert");
+    m.insert("vault.prev.menu.reveal", "Vorherigen Wert anzeigen");
+    m.insert("vault.prev.menu.copy", "Vorherigen Wert kopieren");
+    m.insert("vault.prev.menu.restore", "Vorherigen Wert wiederherstellen\u{2026}");
+    m.insert("vault.prev.menu.clear", "Vorherigen Wert l\u{00f6}schen\u{2026}");
+    m.insert("vault.prev.copied", "Vorheriger Wert kopiert: {name}");
+    m.insert("vault.prev.restore.title", "Vorherigen Wert wiederherstellen");
+    m.insert("vault.prev.restore.confirm", "Den Wert von \u{201e}{name}\u{201c} mit seinem vorherigen Wert tauschen?\n\nDer aktuelle Wert wird zum vorherigen Wert.");
+    m.insert("vault.prev.clear.title", "Vorherigen Wert l\u{00f6}schen");
+    m.insert("vault.prev.clear.confirm", "Den vorherigen Wert von \u{201e}{name}\u{201c} l\u{00f6}schen? Er kann nicht wiederhergestellt werden.");
     m.insert("attach.btn.add", "Neu");
     m.insert("attach.btn.open", "\u{00d6}ffnen");
     m.insert("attach.btn.save", "Speich.");
@@ -3552,6 +3604,26 @@ mod tests {
                 assert!(d[key].contains("{name}"), "{key} of {lang:?}");
             }
             assert!(d["prompts.err.toolong"].contains("{max}"), "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn vault_history_keys_exist_in_every_language() {
+        let keys = [
+            "vault.modified", "vault.modified.unknown", "vault.previous.kept",
+            "vault.prev.menu.reveal", "vault.prev.menu.copy", "vault.prev.menu.restore", "vault.prev.menu.clear",
+            "vault.prev.copied", "vault.prev.restore.title", "vault.prev.restore.confirm",
+            "vault.prev.clear.title", "vault.prev.clear.confirm",
+        ];
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            for key in keys {
+                let text = get_for(lang, key);
+                assert!(!text.starts_with('['), "{:?} {}", lang, key);
+            }
+            assert!(get_for(lang, "vault.modified").contains("{date}"), "{:?}", lang);
+            for key in ["vault.prev.copied", "vault.prev.restore.confirm", "vault.prev.clear.confirm"] {
+                assert!(get_for(lang, key).contains("{name}"), "{:?} {}", lang, key);
+            }
         }
     }
 

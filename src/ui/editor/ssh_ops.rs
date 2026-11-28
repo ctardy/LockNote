@@ -60,8 +60,11 @@ impl EditorForm {
                 }
             },
         };
+        // A generated key is a new value: dated now.
+        let now = self.vault_now();
         for e in entries.iter_mut() {
             e.category = category.clone();
+            e.modified = now;
         }
         let [private, public] = entries;
         eprintln!(
@@ -254,9 +257,11 @@ impl EditorForm {
             if !self.still_valid(epoch) {
                 return; // locked while the dialog was open (issue 049, pass 4)
             }
+            // A new secret: its value is dated now, no previous value.
             let vault_entry = crate::features::vault::SecretEntry::in_category(
                 &entry.name, &entry.value, &entry.category,
-            );
+            )
+            .with_history(None, self.vault_now());
             self.vault_panel.add_secret(vault_entry);
             match self.vault_panel.count().checked_sub(1) {
                 Some(new_idx) => self.show_vault_secret(new_idx),
@@ -293,9 +298,9 @@ impl EditorForm {
             if !self.still_valid(epoch) {
                 return; // locked while the dialog was open (issue 049, pass 4)
             }
-            let vault_entry = crate::features::vault::SecretEntry::in_category(
-                &updated.name, &updated.value, &updated.category,
-            );
+            // A new value moves the old one to the previous value and is
+            // dated; a rename or a category change alone keeps the history.
+            let vault_entry = secret.edited(&updated.name, &updated.value, &updated.category, self.vault_now());
             // Only the secret the dialog was opened on: an import may have
             // replaced the vault while it was open.
             if !self.vault_panel.update_secret_if_unchanged(global_idx, &secret, vault_entry) {

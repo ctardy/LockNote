@@ -1045,6 +1045,15 @@ impl EditorForm {
             .build(&mut vault_copied)
             .expect("Failed to build vault copied label");
 
+        let mut vault_info = nwg::Label::default();
+        nwg::Label::builder()
+            .text("")
+            .parent(&vault_frame)
+            .position((8, 390))
+            .size((280, 18))
+            .build(&mut vault_info)
+            .expect("Failed to build vault history label");
+
         let mut vault_btn_add = nwg::Button::default();
         nwg::Button::builder()
             .text(&t("vault.btn.add"))
@@ -1570,6 +1579,7 @@ impl EditorForm {
             vault_tree,
             vault_reveal,
             vault_copied,
+            vault_info,
             suppress_tree_events: Cell::new(false),
             vault_drag: Cell::new(None),
             vault_btn_add,

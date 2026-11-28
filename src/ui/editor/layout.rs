@@ -124,18 +124,21 @@ impl EditorForm {
                 self.vault_frame.set_size(vault_w, vault_h);
                 self.vault_frame.set_visible(true);
                 // Search on top, the tree fills the frame under it; the
-                // reveal field sits under the tree, the buttons at the bottom.
+                // history line and the copy indicator sit under the tree,
+                // then the reveal field, the buttons at the bottom.
                 let tree_y: u32 = 8 + 24 + 8;
-                let list_h = (vault_h as i32) - tree_y as i32 - 22 - 4 - 24 - 8 - 26 - 8;
+                let list_h = (vault_h as i32) - tree_y as i32 - 22 - 22 - 4 - 24 - 8 - 26 - 8;
                 let list_h = if list_h < 50 { 50 } else { list_h as u32 };
                 let inner_w = crate::ui::side_panel::inner_width(vault_w);
                 self.vault_search.set_position(8, 8);
                 self.vault_search.set_size(inner_w, 24);
                 self.vault_tree.set_position(8, tree_y as i32);
                 self.vault_tree.set_size(inner_w, list_h);
-                self.vault_copied.set_position(8, (tree_y + list_h + 4) as i32);
+                self.vault_info.set_position(8, (tree_y + list_h + 4) as i32);
+                self.vault_info.set_size(inner_w, 18);
+                self.vault_copied.set_position(8, (tree_y + list_h + 22 + 4) as i32);
                 self.vault_copied.set_size(inner_w, 18);
-                let reveal_y = (tree_y + list_h + 22 + 4) as i32;
+                let reveal_y = (tree_y + list_h + 22 + 22 + 4) as i32;
                 self.vault_reveal.set_position(8, reveal_y);
                 self.vault_reveal.set_size(inner_w, 24);
                 let btn_y = reveal_y + 24 + 8;

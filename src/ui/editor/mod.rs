@@ -223,6 +223,9 @@ pub struct EditorForm {
     vault_reveal: nwg::TextInput,
     /// "Copied: <name>" indicator under the tree, shown 2 s after a copy.
     vault_copied: nwg::Label,
+    /// History of the selected secret under the tree: when its value last
+    /// changed (local time, or unknown) and whether a previous value is kept.
+    vault_info: nwg::Label,
     /// Set while the tree is rebuilt: TVN_SELCHANGED fires synchronously
     /// during clear()/insert and must be ignored (F30).
     suppress_tree_events: Cell<bool>,
@@ -508,6 +511,7 @@ mod lists;
 mod palette_ops;
 mod heading_flow;
 mod compare_flow;
+mod previous_flow;
 mod line_ops;
 mod case_ops;
 mod zoom;
@@ -517,6 +521,7 @@ mod undo_watch;
 use self::helpers::*;
 // The startup conflict dialog (ui/mod.rs) shows dates in the same format.
 pub(in crate::ui) use self::helpers::format_timestamp;
+pub(in crate::ui) use self::helpers::format_unix_local;
 // Regex Find / Replace (ui/dialogs/regex_search.rs) maps its matches with it.
 pub(in crate::ui) use self::helpers::build_utf16_offset_map;
 // Search in all tabs (ui/search_all.rs) ignores case with the highlight's rule.

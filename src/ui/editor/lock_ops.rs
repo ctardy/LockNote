@@ -197,6 +197,7 @@ impl EditorForm {
         {
             self.hide_vault_reveal();
             self.vault_panel.set_secrets(Vec::new());
+            self.vault_info.set_text("");
             self.clear_vault_search();
             self.suppress_tree_events.set(true);
             self.vault_tree.clear();

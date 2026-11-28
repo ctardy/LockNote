@@ -817,6 +817,28 @@ rien.
 **Voir.** **Voir** affiche la valeur pendant 5 secondes dans un champ en lecture
 seule sous l'arborescence, puis la masque.
 
+**Date de modification et valeur précédente.** Sous l'arborescence, le secret
+sélectionné affiche « Valeur modifiée : <date> » (heure locale), ou « Valeur
+modifiée : date inconnue » pour un secret enregistré par LockNote 2.2.0 ou
+avant, suivi de « · valeur précédente gardée » s'il en a une. Quand vous
+changez la valeur (Modif., ou **Générer...** puis **Utiliser**), l'ancienne
+valeur devient la valeur précédente (une seule est gardée) et la date est mise
+à jour ; renommer le secret ou changer sa catégorie ne change ni l'une ni
+l'autre. Clic droit sur le secret :
+
+- **Afficher la valeur précédente** : affichée 5 secondes, comme Voir ;
+- **Copier la valeur précédente** : copiée comme la valeur (exclue de Win+V,
+  effacée par l'effacement automatique du presse-papiers) ;
+- **Restaurer la valeur précédente…** : après confirmation, la valeur et la
+  valeur précédente échangent leur place ;
+- **Effacer la valeur précédente…** : après confirmation, la valeur précédente
+  est supprimée.
+
+Ces commandes sont grisées quand le secret n'a pas de valeur précédente.
+LockNote 2.2.0 ouvre une note enregistrée avec cet historique et garde tous
+les secrets, mais perd les dates et les valeurs précédentes quand il
+enregistre.
+
 **Ajouter ou modifier un secret.**
 
 1. **Ajout.** (ou sélectionnez un secret puis **Modif.**).

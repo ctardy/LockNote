@@ -9,6 +9,20 @@
 //
 // A line of a value that starts with a reserved marker of the payload (any
 // block, see `features::markers`) is written with a `\x00` prefix.
+//
+// Value history (2.3): right after the `[/SECRET]` of a secret, an optional
+// date line and an optional previous-value block, escaped like a value:
+//
+//   [SECRET:Gmail:Email]
+//   new password
+//   [/SECRET]
+//   [SECRET_MODIFIED:1764328000]      (Unix seconds UTC of the last change)
+//   [SECRET_PREVIOUS]
+//   old password
+//   [/SECRET_PREVIOUS]
+//
+// They sit between secrets, where the reader of 2.2.0 and older reads
+// nothing: a downgrade keeps every secret and drops the history.
 
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -28,6 +42,15 @@ pub struct SecretEntry {
     pub value: String,
     #[zeroize(skip)]
     pub category: String,
+    /// The value it had before its last change of value (one kept). A
+    /// secret like the value: wiped on drop, never logged, shown or copied
+    /// only on an explicit action. `None`: no change of value known.
+    pub previous: Option<String>,
+    /// When the value last changed (created, edited, generated, restored),
+    /// in Unix seconds UTC. `None`: unknown (secret saved by 2.2.0 or older,
+    /// or the clock was unreadable).
+    #[zeroize(skip)]
+    pub modified: Option<u64>,
 }
 
 /// Valid categories.
@@ -43,7 +66,8 @@ pub const CATEGORIES: &[&str] = &[
 
 use crate::crypto::wiping::WipingString;
 use crate::features::markers::{
-    find_loose_marker_line, find_marker_line, unescape_content, write_escaped, SECRET_END, SECRET_PREFIX, VAULT_FOOTER, VAULT_HEADER,
+    find_loose_marker_line, find_marker_line, unescape_content, write_escaped, SECRET_END, SECRET_MODIFIED_PREFIX, SECRET_PREFIX,
+    SECRET_PREVIOUS_END, SECRET_PREVIOUS_START, VAULT_FOOTER, VAULT_HEADER,
 };
 use zeroize::Zeroizing;
 
@@ -65,6 +89,8 @@ impl SecretEntry {
             name: name.to_string(),
             value: value.to_string(),
             category: cat,
+            previous: None,
+            modified: None,
         }
     }
 
@@ -75,8 +101,60 @@ impl SecretEntry {
             name: name.to_string(),
             value: value.to_string(),
             category: category.to_string(),
+            previous: None,
+            modified: None,
         }
     }
+
+    /// This entry with the history read from a note or a backup.
+    pub fn with_history(mut self, previous: Option<String>, modified: Option<u64>) -> Self {
+        self.previous = previous;
+        self.modified = modified;
+        self
+    }
+
+    /// The entry after the edit dialog returned `name`, `value`, `category`.
+    /// A new value moves the current one to `previous` (one kept) and dates
+    /// the change with `now` (`None`: clock unreadable, date unknown); a
+    /// rename or a category change alone keeps both.
+    pub fn edited(&self, name: &str, value: &str, category: &str, now: Option<u64>) -> SecretEntry {
+        let mut out = SecretEntry::in_category(name, value, category);
+        if value == self.value {
+            out.previous = self.previous.clone();
+            out.modified = self.modified;
+        } else {
+            out.previous = Some(self.value.clone());
+            out.modified = now;
+        }
+        out
+    }
+
+    /// Value and previous value swapped (Restore), dated `now`: the value
+    /// changed. `None` when there is no previous value.
+    pub fn restored(&self, now: Option<u64>) -> Option<SecretEntry> {
+        let previous = self.previous.as_ref()?;
+        let mut out = SecretEntry::in_category(&self.name, previous, &self.category);
+        out.previous = Some(self.value.clone());
+        out.modified = now;
+        Some(out)
+    }
+
+    /// The entry without its previous value; value and date unchanged.
+    pub fn without_previous(&self) -> SecretEntry {
+        let mut out = SecretEntry::in_category(&self.name, &self.value, &self.category);
+        out.modified = self.modified;
+        out
+    }
+}
+
+/// Now in Unix seconds, for the date of a change of value. `None` when the
+/// system clock is before 1970 (unreadable): the date is then unknown,
+/// never a made-up one.
+pub fn now_unix() -> Option<u64> {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_secs())
 }
 
 /// Parse vault from input, accepting the user's category list `known`
@@ -133,6 +211,11 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
     // Grows without leaving copies; the value read is wiped once in its
     // entry (issue #42).
     let mut current_value = WipingString::new();
+    // The secret the history lines that follow belong to: the last one
+    // closed by `[/SECRET]`, until another secret starts.
+    let mut history_of: Option<usize> = None;
+    // Inside a `[SECRET_PREVIOUS]` block: its text so far.
+    let mut previous: Option<WipingString> = None;
 
     for line in block.split('\n') {
         let trimmed = line.trim_start();
@@ -142,10 +225,57 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
             break;
         }
 
+        // Inside a previous value: its end, or a damaged block (a secret
+        // starts: what was read is kept, as for an unclosed secret), or one
+        // more line of it.
+        if let Some(text) = previous.as_mut() {
+            let starts_secret = trimmed.starts_with(SECRET_PREFIX) && !line.starts_with('\x00');
+            if trimmed == SECRET_PREVIOUS_END || starts_secret {
+                if let Some(text) = previous.take() {
+                    attach_previous(&mut secrets, history_of, &text);
+                }
+                if !starts_secret {
+                    continue;
+                }
+            } else {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(line);
+                if text.len() > MAX_SECRET_VALUE {
+                    // Same bound and same end as a value: stop reading.
+                    eprintln!("WARN vault: previous value over the bound, reading stopped secrets={}", secrets.len());
+                    previous = None;
+                    break;
+                }
+                continue;
+            }
+        }
+
+        // History lines, between secrets only: inside a secret they are
+        // value text (2.2.0 did not reserve them).
+        if current_name.is_none() && !line.starts_with('\x00') {
+            if let Some(rest) = trimmed.strip_prefix(SECRET_MODIFIED_PREFIX) {
+                if let Some(i) = history_of {
+                    let date = rest.strip_suffix(']').and_then(|n| n.parse::<u64>().ok());
+                    if date.is_none() {
+                        eprintln!("WARN vault: modified date unreadable, kept as unknown secret_index={}", i);
+                    }
+                    secrets[i].modified = date;
+                }
+                continue;
+            }
+            if trimmed == SECRET_PREVIOUS_START {
+                previous = Some(WipingString::new());
+                continue;
+            }
+        }
+
         // Check for [SECRET:name:category] or [SECRET:name]
         if trimmed.starts_with(SECRET_PREFIX) && !line.starts_with('\x00') {
             if let Some(end) = trimmed.find(']') {
                 let inner = &trimmed[SECRET_PREFIX.len()..end];
+                history_of = None;
 
                 // Save previous secret
                 if let Some(name) = current_name.take() {
@@ -180,6 +310,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
             };
             let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
             secrets.push(SecretEntry::in_category(&name, &value, &current_category));
+            history_of = Some(secrets.len() - 1);
             current_value.clear();
             current_category.clear();
             continue;
@@ -200,6 +331,12 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
         }
     }
 
+    // A previous value cut by the footer or the end: kept as read, like an
+    // unclosed secret.
+    if let Some(text) = previous.take() {
+        attach_previous(&mut secrets, history_of, &text);
+    }
+
     // Save any unclosed secret
     if let Some(name) = current_name.take() {
         let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
@@ -207,6 +344,14 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
     }
 
     (secrets, tab_data.to_string())
+}
+
+/// Give the previous value read (`text`, escaped) to the secret `to`; lost
+/// when no secret precedes it (never written).
+fn attach_previous(secrets: &mut [SecretEntry], to: Option<usize>, text: &WipingString) {
+    if let Some(entry) = to.and_then(|i| secrets.get_mut(i)) {
+        entry.previous = Some(unescape_content(strip_trailing_newline(text.as_str())));
+    }
 }
 
 /// `s` without one trailing `\n` (and the `\r` before it): a slice, not a
@@ -249,6 +394,22 @@ pub fn write_block(out: &mut WipingString, secrets: &[SecretEntry]) {
         }
         out.push_str(SECRET_END);
         out.push('\n');
+        // History: nothing for a secret without one (the 2.2.0 block).
+        if let Some(date) = secret.modified {
+            out.push_str(SECRET_MODIFIED_PREFIX);
+            out.push_str(&date.to_string());
+            out.push_str("]\n");
+        }
+        if let Some(previous) = &secret.previous {
+            out.push_str(SECRET_PREVIOUS_START);
+            out.push('\n');
+            write_escaped(out, previous);
+            if !previous.is_empty() && !previous.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(SECRET_PREVIOUS_END);
+            out.push('\n');
+        }
     }
 
     out.push_str(VAULT_FOOTER);
@@ -482,6 +643,259 @@ mod tests {
         let serialized = serialize(&[secret]);
         let (parsed, _) = parse(&serialized);
         assert_eq!(parsed[0].name, "host:port");
+    }
+
+    // ---- Value history (date of change + one previous value) ----
+
+    /// Values that stress the block: multi-line, CRLF, Unicode, NUL, every
+    /// reserved marker at the start of a line (the history markers too),
+    /// empty, a lone line break.
+    fn history_corpus() -> Vec<String> {
+        let mut v: Vec<String> = [
+            "",
+            "plain",
+            "line1\nline2\r\nline3",
+            "Café 日本語 🔑",
+            "nul \0 inside\n\0leading nul",
+            "\n",
+            "ends with break\n",
+            "  indented\n\n\nlast",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        for m in crate::features::markers::RESERVED {
+            v.push(format!("a\n{}\n  {}x\nb", m, m));
+        }
+        for m in ["[SECRET_MODIFIED:1]", "[SECRET_PREVIOUS]", "[/SECRET_PREVIOUS]", "[SECRET:x:General]", "[/SECRET]", "[/LOCKNOTE_VAULT]"] {
+            v.push(m.to_string());
+            v.push(format!("{}\nafter", m));
+        }
+        v
+    }
+
+    fn with(name: &str, value: &str, previous: Option<&str>, modified: Option<u64>) -> SecretEntry {
+        SecretEntry::in_category(name, value, "General").with_history(previous.map(str::to_string), modified)
+    }
+
+    /// The previous value reads back exactly as a value with the same text
+    /// does (same escaping, same final line break rule), and the date as
+    /// written; the secrets around are untouched.
+    #[test]
+    fn history_roundtrips_through_the_vault_block() {
+        for text in history_corpus() {
+            let as_value = parse(&serialize(&[with("v", &text, None, None)])).0.remove(0).value.clone();
+            let secrets = vec![
+                with("before", "b", None, Some(1)),
+                with("k", "current\n[SECRET_PREVIOUS]", Some(&text), Some(1_764_328_000)),
+                with("after", &text, Some("old after"), None),
+                with("last", "z", None, None),
+            ];
+            let (parsed, rest) = parse(&combine("tabs", &secrets));
+            assert_eq!(rest, "tabs");
+            assert_eq!(parsed.len(), 4, "{:?}", text);
+            assert_eq!(parsed[0], secrets[0]);
+            assert_eq!(parsed[1].value, "current\n[SECRET_PREVIOUS]");
+            assert_eq!(parsed[1].previous.as_deref(), Some(as_value.as_str()), "{:?}", text);
+            assert_eq!(parsed[1].modified, Some(1_764_328_000));
+            assert_eq!(parsed[2].value, as_value);
+            assert_eq!(parsed[2].previous.as_deref(), Some("old after"));
+            assert_eq!(parsed[2].modified, None);
+            assert_eq!(parsed[3], secrets[3]);
+        }
+    }
+
+    /// The block as written: the history follows the `[/SECRET]` of its
+    /// secret; nothing is written for a secret without history (the vault
+    /// block of 2.2.0, byte for byte).
+    #[test]
+    fn history_is_written_after_its_secret() {
+        let secrets = vec![
+            with("a", "v1", Some("v0\n[/SECRET_PREVIOUS]"), Some(1_764_328_000)),
+            with("b", "w", None, Some(5)),
+            with("c", "x", Some(""), None),
+            with("d", "y", None, None),
+        ];
+        assert_eq!(
+            serialize(&secrets),
+            "[LOCKNOTE_VAULT]\n\
+             [SECRET:a:General]\nv1\n[/SECRET]\n[SECRET_MODIFIED:1764328000]\n[SECRET_PREVIOUS]\nv0\n\0[/SECRET_PREVIOUS]\n[/SECRET_PREVIOUS]\n\
+             [SECRET:b:General]\nw\n[/SECRET]\n[SECRET_MODIFIED:5]\n\
+             [SECRET:c:General]\nx\n[/SECRET]\n[SECRET_PREVIOUS]\n[/SECRET_PREVIOUS]\n\
+             [SECRET:d:General]\ny\n[/SECRET]\n\
+             [/LOCKNOTE_VAULT]"
+        );
+        let plain = vec![SecretEntry::new("g", "p", "Email")];
+        assert_eq!(serialize(&plain), "[LOCKNOTE_VAULT]\n[SECRET:g:Email]\np\n[/SECRET]\n[/LOCKNOTE_VAULT]");
+        assert_eq!(parse(&serialize(&secrets)).0, secrets);
+    }
+
+    /// A vault written by 2.2.0 or older: no date ("unknown"), no previous.
+    #[test]
+    fn old_vault_has_no_history() {
+        let (parsed, _) = parse("[LOCKNOTE_VAULT]\n[SECRET:Gmail:Email]\npw\n[/SECRET]\n[SECRET:x]\nunclosed");
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().all(|s| s.previous.is_none() && s.modified.is_none()));
+    }
+
+    /// 2.2.0 did not reserve the history markers: a value it wrote may hold
+    /// them unescaped. Inside a secret they are value text.
+    #[test]
+    fn history_markers_inside_a_value_written_by_2_2_0_are_text() {
+        let old = "[LOCKNOTE_VAULT]\n[SECRET:k:Email]\na\n[SECRET_MODIFIED:9]\n[SECRET_PREVIOUS]\nb\n[/SECRET_PREVIOUS]\n[/SECRET]\n[/LOCKNOTE_VAULT]";
+        let (parsed, _) = parse(old);
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].value, "a\n[SECRET_MODIFIED:9]\n[SECRET_PREVIOUS]\nb\n[/SECRET_PREVIOUS]");
+        assert_eq!((parsed[0].previous.as_deref(), parsed[0].modified), (None, None));
+    }
+
+    /// History lines with no secret right before them (never written) are
+    /// ignored, as 2.2.0 ignores any line between secrets; an unreadable
+    /// date is unknown; a later secret never inherits a history.
+    #[test]
+    fn stray_or_unreadable_history_is_ignored() {
+        let text = "[LOCKNOTE_VAULT]\n[SECRET_MODIFIED:7]\n[SECRET_PREVIOUS]\nlost\n[/SECRET_PREVIOUS]\n\
+                    [SECRET:a:General]\nv\n[/SECRET]\n[SECRET_MODIFIED:soon]\n\
+                    [SECRET:b:General]\nw\n[/SECRET]\n[SECRET_MODIFIED:-3]\n[SECRET_MODIFIED:99999999999999999999999]\n\
+                    [SECRET:c:General]\nx\n[/SECRET]\n[/LOCKNOTE_VAULT]";
+        let (parsed, _) = parse(text);
+        assert_eq!(parsed, vec![with("a", "v", None, None), with("b", "w", None, None), with("c", "x", None, None)]);
+    }
+
+    /// A previous value without its end marker (damaged block) keeps what
+    /// was read, like an unclosed secret; the next secret is still read.
+    #[test]
+    fn unterminated_previous_keeps_what_was_read() {
+        let text = "[LOCKNOTE_VAULT]\n[SECRET:a:General]\nv\n[/SECRET]\n[SECRET_PREVIOUS]\nold\n[SECRET:b:General]\nw\n[/SECRET]\n[/LOCKNOTE_VAULT]";
+        let (parsed, _) = parse(text);
+        assert_eq!(parsed, vec![with("a", "v", Some("old"), None), with("b", "w", None, None)]);
+        let cut = "[LOCKNOTE_VAULT]\n[SECRET:a:General]\nv\n[/SECRET]\n[SECRET_PREVIOUS]\nold\n[/LOCKNOTE_VAULT]";
+        assert_eq!(parse(cut).0, vec![with("a", "v", Some("old"), None)]);
+    }
+
+    /// The vault reader of LockNote 2.2.0, frozen (copied from
+    /// `parse_inner` at release 2.2.0, a1eb7c7): what a downgrade reads.
+    fn parse_like_2_2_0(input: &str) -> Vec<(String, String, String)> {
+        let known = |c: &str| CATEGORIES.contains(&c);
+        let Some(vault_start) = header_line(input) else { return Vec::new() };
+        let block = &input[vault_start + VAULT_HEADER.len()..];
+        let mut out = Vec::new();
+        let mut current_name: Option<String> = None;
+        let mut current_category = String::new();
+        let mut current_value = String::new();
+        for line in block.split('\n') {
+            let trimmed = line.trim_start();
+            if trimmed == VAULT_FOOTER {
+                break;
+            }
+            if trimmed.starts_with(SECRET_PREFIX) && !line.starts_with('\x00') {
+                if let Some(end) = trimmed.find(']') {
+                    let inner = &trimmed[SECRET_PREFIX.len()..end];
+                    if let Some(name) = current_name.take() {
+                        out.push((name, unescape_content(strip_trailing_newline(&current_value)), current_category.clone()));
+                        current_value.clear();
+                    }
+                    match inner.rfind(':') {
+                        Some(c) if known(&inner[c + 1..]) => {
+                            current_name = Some(inner[..c].to_string());
+                            current_category = inner[c + 1..].to_string();
+                        }
+                        _ => {
+                            current_name = Some(inner.to_string());
+                            current_category = "General".to_string();
+                        }
+                    }
+                    continue;
+                }
+            }
+            if trimmed == SECRET_END {
+                let Some(name) = current_name.take() else { continue };
+                out.push((name, unescape_content(strip_trailing_newline(&current_value)), current_category.clone()));
+                current_value.clear();
+                current_category.clear();
+                continue;
+            }
+            if current_name.is_some() {
+                if !current_value.is_empty() {
+                    current_value.push('\n');
+                }
+                current_value.push_str(line);
+            }
+        }
+        if let Some(name) = current_name.take() {
+            out.push((name, unescape_content(strip_trailing_newline(&current_value)), current_category));
+        }
+        out
+    }
+
+    /// Downgrade to 2.2.0: it reads every secret (name, value, category)
+    /// exactly, whatever the history holds, and ignores the history lines
+    /// (they sit between secrets, where 2.2.0 reads nothing). A save by
+    /// 2.2.0 then drops the dates and previous values, nothing else.
+    #[test]
+    fn reader_2_2_0_keeps_every_secret_and_ignores_the_history() {
+        for text in history_corpus() {
+            let secrets = vec![
+                SecretEntry::new("a", &text, "Email").with_history(Some(text.clone()), Some(1_764_328_000)),
+                SecretEntry::new("b", "w", "Cloud").with_history(Some(format!("{}\n[SECRET:evil:Email]\nx", text)), None),
+                SecretEntry::new("c", "x", "General"),
+            ];
+            let written = serialize(&secrets);
+            let expected: Vec<(String, String, String)> = parse(&serialize(
+                &secrets.iter().map(|s| SecretEntry::in_category(&s.name, &s.value, &s.category)).collect::<Vec<_>>(),
+            ))
+            .0
+            .iter()
+            .map(|s| (s.name.clone(), s.value.clone(), s.category.clone()))
+            .collect();
+            assert_eq!(parse_like_2_2_0(&written), expected, "{:?}", text);
+        }
+    }
+
+    // ---- What changes the history ----
+
+    #[test]
+    fn a_new_value_moves_the_old_one_to_previous_and_dates_it() {
+        let s = with("k", "old", Some("older"), Some(100));
+        let e = s.edited("k", "new", "General", Some(200));
+        assert_eq!(e, with("k", "new", Some("old"), Some(200)));
+        // Clock unreadable: the date becomes unknown, never the old one.
+        assert_eq!(s.edited("k", "new", "General", None), with("k", "new", Some("old"), None));
+        // A secret that had no history gets one.
+        assert_eq!(with("k", "a", None, None).edited("k", "b", "General", Some(9)), with("k", "b", Some("a"), Some(9)));
+    }
+
+    #[test]
+    fn renaming_or_moving_alone_keeps_the_history() {
+        let s = SecretEntry::in_category("k", "same", "Work").with_history(Some("p".into()), Some(100));
+        let e = s.edited("renamed", "same", "Home", Some(200));
+        assert_eq!(e, SecretEntry::in_category("renamed", "same", "Home").with_history(Some("p".into()), Some(100)));
+        let none = SecretEntry::in_category("k", "same", "Work");
+        assert_eq!(none.edited("k", "same", "Work", Some(200)), none);
+    }
+
+    #[test]
+    fn restore_swaps_value_and_previous_and_dates_it() {
+        let s = with("k", "new", Some("old"), Some(100));
+        assert_eq!(s.restored(Some(300)), Some(with("k", "old", Some("new"), Some(300))));
+        assert_eq!(s.restored(None), Some(with("k", "old", Some("new"), None)));
+        assert_eq!(with("k", "v", None, Some(1)).restored(Some(2)), None);
+    }
+
+    #[test]
+    fn clearing_the_previous_value_keeps_value_and_date() {
+        let s = with("k", "v", Some("old"), Some(100));
+        assert_eq!(s.without_previous(), with("k", "v", None, Some(100)));
+    }
+
+    /// The previous value is wiped with the entry (lock, delete, backup wipe).
+    #[test]
+    fn previous_value_is_zeroized() {
+        let mut s = with("k", "v", Some("old secret"), Some(1));
+        zeroize::Zeroize::zeroize(&mut s);
+        assert_eq!(s.previous, None);
+        assert!(s.value.is_empty());
+        assert_eq!(s.modified, Some(1), "the date is not a secret");
     }
 
     // Regression test for 6859d13: "Fix vault secrets lost on reload after manual save".

@@ -60,6 +60,31 @@ pub(super) fn format_local(st: &windows::Win32::Foundation::SYSTEMTIME) -> Strin
     )
 }
 
+/// A Unix time (seconds, UTC) on the local clock of the machine, with the
+/// time zone and daylight saving rule of that date (Windows), shaped like
+/// `format_timestamp`. The vault shows when a value last changed with it.
+/// An error names the Windows call that failed: the caller shows UTC then.
+pub(in crate::ui) fn format_unix_local(secs: u64) -> Result<String, String> {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // FILETIME: 100 ns intervals since 1601-01-01.
+    const EPOCH_DIFF_SECS: u64 = 11_644_473_600;
+    let ticks = secs
+        .checked_add(EPOCH_DIFF_SECS)
+        .and_then(|s| s.checked_mul(10_000_000))
+        .ok_or_else(|| format!("time out of range secs={}", secs))?;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let mut utc = SYSTEMTIME::default();
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: both calls only read and fill the structures passed by pointer.
+    unsafe {
+        FileTimeToSystemTime(&ft, &mut utc).map_err(|e| format!("FileTimeToSystemTime failed err={}", e))?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local)
+            .map_err(|e| format!("SystemTimeToTzSpecificLocalTime failed err={}", e))?;
+    }
+    Ok(format_local(&local))
+}
+
 /// Now on the local clock of the machine (Windows time zone and daylight
 /// saving time), the single clock of Insert Timestamp (F5) and of the prompt
 /// variables (B6), so the two cannot diverge. One GetLocalTime call, which

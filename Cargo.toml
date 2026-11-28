@@ -104,6 +104,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     # GetLocalTime: prompt variables {date}/{time} in local time (B6)
     "Win32_System_SystemInformation",
+    # SystemTimeToTzSpecificLocalTime: date of a vault value change in
+    # local time, with the daylight saving rule of that date
+    "Win32_System_Time",
 ] }
 
 [build-dependencies]

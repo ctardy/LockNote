@@ -36,6 +36,11 @@ pub const VAULT_HEADER: &str = "[LOCKNOTE_VAULT]";
 pub const VAULT_FOOTER: &str = "[/LOCKNOTE_VAULT]";
 pub const SECRET_PREFIX: &str = "[SECRET:";
 pub const SECRET_END: &str = "[/SECRET]";
+/// Value history of a secret (2.3): a date line and a previous-value block,
+/// written right after the `[/SECRET]` of their secret (`features::vault`).
+pub const SECRET_MODIFIED_PREFIX: &str = "[SECRET_MODIFIED:";
+pub const SECRET_PREVIOUS_START: &str = "[SECRET_PREVIOUS]";
+pub const SECRET_PREVIOUS_END: &str = "[/SECRET_PREVIOUS]";
 
 pub const ATTACH_HEADER: &str = "[LOCKNOTE_ATTACHMENTS]";
 pub const ATTACH_FOOTER: &str = "[/LOCKNOTE_ATTACHMENTS]";
@@ -47,7 +52,7 @@ pub const STATE_FOOTER: &str = "[/LOCKNOTE_STATE]";
 
 /// Every marker a line of user text must not start with. A new block adds
 /// its markers here, and nowhere else.
-pub const RESERVED: [&str; 21] = [
+pub const RESERVED: [&str; 24] = [
     TABS_HEADER,
     TABS_FOOTER,
     TAB_PREFIX,
@@ -63,6 +68,9 @@ pub const RESERVED: [&str; 21] = [
     VAULT_FOOTER,
     SECRET_PREFIX,
     SECRET_END,
+    SECRET_MODIFIED_PREFIX,
+    SECRET_PREVIOUS_START,
+    SECRET_PREVIOUS_END,
     ATTACH_HEADER,
     ATTACH_FOOTER,
     FILE_PREFIX,
