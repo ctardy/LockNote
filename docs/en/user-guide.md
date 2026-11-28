@@ -204,7 +204,7 @@ come back to the same tab and line.
 | Edit | Cut, Copy, Paste, Paste as Plain Text, Find..., Replace..., Search All Tabs..., Go to Line..., Go to Heading..., Duplicate Line, Delete Line, Lines (Sort Lines Ascending, Sort Lines Descending, Remove Duplicate Lines, Join Lines, Trim Trailing Whitespace), Convert Case (UPPERCASE, lowercase, Title Case), Select All, Insert Timestamp |
 | View | Always on Top, Word Wrap, Line Numbers, Markdown Preview |
 | Tab | New Tab, Close Tab, Rename Tab..., Next Tab, Previous Tab, Compare with Last Save... |
-| Tools | Vault Manager..., Vault Audit..., Prompts, TOTP Manager, Attachments, Password Generator..., Steganography (Hide in Image..., Extract from Image...), SSH Keys (Generate SSH Key..., Load into ssh-agent...) |
+| Tools | Vault Manager..., Vault Audit..., Prompts, TOTP Manager, Attachments, Password Generator..., Steganography (Hide in Image..., Extract from Image...), SSH Keys (Generate SSH Key..., Load into ssh-agent...), Sync with OpenBao... |
 | Help | Check for Updates..., About LockNote... |
 
 **Tab strip.** Your tabs, the **+** button (new tab) and, on the right, the
@@ -850,6 +850,34 @@ Only names and categories are shown, never a value. The check runs on this
 computer: nothing is sent. Double click a secret (or select it and click
 **Open in vault**) to open the vault panel on it. A lock closes the window.
 
+### Sync with OpenBao
+
+Tools > Sync with OpenBao... copies the secrets of an OpenBao (or HashiCorp
+Vault) server into the vault. It only reads: nothing is ever sent to the
+server, and nothing is deleted from the vault.
+
+1. **Server URL** (`https://host:8200`; plain `http` is only accepted for
+   `127.0.0.1` / `localhost`), **KV v2 mount** (`secret` by default),
+   **Path**: a folder (every secret in it; sub-folders are not read) or one
+   secret, empty for the whole mount.
+2. **Token**. If a token is stored in the note, leave the field empty to use
+   it. **Remember the token in this note** keeps it, encrypted with the note;
+   unchecked, a stored token is forgotten.
+3. **Fetch** ("Contacting host..."). **Cancel** abandons the request.
+4. LockNote then shows what would change in the category **OpenBao**
+   (created on the first import): the secrets to add and those whose value
+   would be replaced (names only, never values), and asks. **No** changes
+   nothing. Each field of a server secret becomes a vault secret named
+   `<secret>/<field>`.
+
+Secrets with the same name in another category are never touched; a secret
+removed from the server stays in the vault. The token is never written to a
+full backup (`.lnbak`); restoring one keeps the token of the current note.
+Messages: "Access denied (403)..." (wrong or expired token, or no right to
+read the path), "Nothing found at this path (404).", "The server did not
+answer in time.", "Cannot reach the server: ...". If the note locks while the
+window is open, the window closes and nothing is imported.
+
 ## 10. Prompts
 
 **What it does.** Stores texts you reuse (for example prompts for an AI tool)
@@ -1282,7 +1310,7 @@ file, which any later LockNote can read.
 
 | Included | Not included |
 |---|---|
-| Tabs (name, text, colour), prompts, vault (with your categories), attachments, settings (including TOTP keys and two-factor authentication) | Window position and size, side panel widths, active tab and caret line, keys loaded in ssh-agent |
+| Tabs (name, text, colour), prompts, vault (with your categories), attachments, settings (including TOTP keys, two-factor authentication and the OpenBao server, mount and path) | Window position and size, side panel widths, active tab and caret line, keys loaded in ssh-agent, the OpenBao token |
 
 ### Export
 

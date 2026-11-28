@@ -125,6 +125,21 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   encrypted `locknote://` code: there is no LockNote on mobile to read it.
   New dependency `qrcode` 0.15 (matrix only, no default features); `rqrr`
   0.11 for the tests only (decodes the codes back).
+- **Sync with OpenBao** (Tools > Sync with OpenBao...): reads the secrets of
+  an OpenBao or HashiCorp Vault KV v2 engine into the vault, read only
+  (nothing is ever sent to the server). Server URL, mount, path (a folder:
+  every secret in it, sub-folders not walked; or one secret) and token. Each
+  field becomes a secret `<secret>/<field>` in the category **OpenBao**
+  (created on the first import). Before anything changes, a preview lists the
+  secrets to add and those whose value would be replaced (names only) and
+  asks; a local secret is never overwritten without that answer and never
+  deleted. HTTPS only (plain http only to 127.0.0.1 / localhost),
+  certificates checked against the Windows store, no redirect followed, 20 s
+  timeout per request, 1 MiB per answer, 500 keys per folder; the request
+  runs off the window and can be cancelled; a lock closes the dialog and
+  drops the answer. The token can be remembered in the note (encrypted,
+  wiped at lock, never logged); it never goes into a full backup, and an
+  import keeps the one the note holds.
 
 ## [2.2.0] - 2026-11-28
 

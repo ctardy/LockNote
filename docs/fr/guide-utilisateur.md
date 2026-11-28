@@ -223,7 +223,7 @@ passe.
 | Édition | Couper, Copier, Coller, Coller en texte brut, Rechercher..., Remplacer..., Rechercher dans tous les onglets..., Aller à la ligne..., Aller au titre..., Dupliquer la ligne, Supprimer la ligne, Lignes (Trier par ordre croissant, Trier par ordre décroissant, Supprimer les lignes en double, Joindre les lignes, Supprimer les espaces de fin), Convertir la casse (MAJUSCULES, minuscules, Première lettre des mots en majuscule), Tout sélectionner, Insérer un horodatage |
 | Affichage | Toujours au premier plan, Retour à la ligne, Numéros de ligne, Aperçu Markdown |
 | Onglet | Nouvel onglet, Fermer l'onglet, Renommer l'onglet..., Onglet suivant, Onglet précédent, Comparer avec le dernier enregistrement... |
-| Outils | Gestionnaire de coffre..., Audit du coffre..., Prompts, Gestionnaire TOTP, Pièces jointes, Générateur de mots de passe..., Stéganographie (Cacher dans une image..., Extraire depuis une image...), Clés SSH (Générer une clé SSH..., Charger dans ssh-agent...) |
+| Outils | Gestionnaire de coffre..., Audit du coffre..., Prompts, Gestionnaire TOTP, Pièces jointes, Générateur de mots de passe..., Stéganographie (Cacher dans une image..., Extraire depuis une image...), Clés SSH (Générer une clé SSH..., Charger dans ssh-agent...), Synchroniser avec OpenBao... |
 | Aide | Vérifier les mises à jour..., À propos de LockNote... |
 
 **Barre d'onglets.** Vos onglets, le bouton **+** (nouvel onglet) et, à droite,
@@ -947,6 +947,35 @@ vérification se fait sur cet ordinateur : rien n'est envoyé. Double-cliquez su
 un secret (ou sélectionnez-le puis **Ouvrir dans le coffre**) pour ouvrir le
 panneau du coffre sur lui. Un verrouillage ferme la fenêtre.
 
+### Synchroniser avec OpenBao
+
+Outils > Synchroniser avec OpenBao... copie dans le coffre les secrets d'un
+serveur OpenBao (ou HashiCorp Vault). Elle ne fait que lire : rien n'est
+jamais envoyé au serveur, et rien n'est supprimé du coffre.
+
+1. **URL du serveur** (`https://hôte:8200` ; le `http` en clair n'est
+   accepté que vers `127.0.0.1` / `localhost`), **Point de montage KV v2**
+   (`secret` par défaut), **Chemin** : un dossier (tous ses secrets ; les
+   sous-dossiers ne sont pas lus) ou un secret, vide pour tout le montage.
+2. **Jeton**. Si un jeton est enregistré dans la note, laissez le champ vide
+   pour l'utiliser. **Mémoriser le jeton dans cette note** le conserve,
+   chiffré avec la note ; décochée, un jeton enregistré est oublié.
+3. **Récupérer** (« Connexion à hôte... »). **Annuler** abandonne la requête.
+4. LockNote montre alors ce qui changerait dans la catégorie **OpenBao**
+   (créée au premier import) : les secrets à ajouter et ceux dont la valeur
+   serait remplacée (noms seulement, jamais les valeurs), et demande.
+   **Non** ne change rien. Chaque champ d'un secret du serveur devient un
+   secret du coffre nommé `<secret>/<champ>`.
+
+Les secrets de même nom dans une autre catégorie ne sont jamais touchés ; un
+secret retiré du serveur reste dans le coffre. Le jeton n'est jamais écrit
+dans une sauvegarde complète (`.lnbak`) ; en restaurer une conserve le jeton
+de la note actuelle. Messages : « Accès refusé (403)... » (jeton faux ou
+expiré, ou sans droit de lecture sur le chemin), « Rien à ce chemin (404). »,
+« Le serveur n'a pas répondu à temps. », « Serveur injoignable : ... ». Si la
+note se verrouille pendant que la fenêtre est ouverte, la fenêtre se ferme
+et rien n'est importé.
+
 ## 10. Prompts
 
 **Ce que ça fait.** Range des textes que vous réutilisez (par exemple des
@@ -1421,7 +1450,7 @@ un seul onglet.
 
 | Inclus | Non inclus |
 |---|---|
-| Onglets (nom, texte, couleur), prompts, coffre (avec vos catégories), pièces jointes, paramètres (dont les clés TOTP et l'authentification à deux facteurs) | Position et taille de la fenêtre, largeur des panneaux, onglet actif et ligne du curseur, clés chargées dans ssh-agent |
+| Onglets (nom, texte, couleur), prompts, coffre (avec vos catégories), pièces jointes, paramètres (dont les clés TOTP, l'authentification à deux facteurs et le serveur, le montage et le chemin OpenBao) | Position et taille de la fenêtre, largeur des panneaux, onglet actif et ligne du curseur, clés chargées dans ssh-agent, le jeton OpenBao |
 
 ### Exporter
 

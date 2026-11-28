@@ -23,6 +23,7 @@
 10. [Compression](#10-compression)
 10b. [Steganography](#10b-steganography)
 10c. [SSH Keys](#10c-ssh-keys)
+10e. [OpenBao sync](#10e-openbao-sync)
 11. [UI Specification](#11-ui-specification)
 12. [Internationalization](#12-internationalization)
 13. [Auto-Lock, Clipboard Guard, Auto-Save](#13-auto-lock-clipboard-guard-auto-save)
@@ -379,7 +380,9 @@ key=value
 | `passgen_upper`, `passgen_lower`, `passgen_digits`, `passgen_symbols` | bool | — | on | on, off |
 | `passgen_exclude_ambiguous` | bool | — | off | on, off |
 | `passgen_symbol_set` | string | — | ``!@#$%^&*()-_=+[]{};:,.?`` | distinct ASCII punctuation, may be empty; a value holding anything else is ignored |
-| `exclude_from_capture` | bool | — | off | on, off; written only when on (last key before the footer), so a note that never turned it on keeps the header of earlier versions; hides every window from capture (§19 "Screen capture") |
+| `exclude_from_capture` | bool | — | off | on, off; written only when on (after the panel widths, before the OpenBao keys), so a note that never turned it on keeps the header of earlier versions; hides every window from capture (§19 "Screen capture") |
+| `openbao_url`, `openbao_mount`, `openbao_path` | string | — | "" | OpenBao sync (§10e); written only once set; a value holding a line break is never written |
+| `openbao_token` | string | — | "" | OpenBao token, only when the user asks to remember it; written only when not empty; redacted in Debug, wiped on drop and at lock; never in a full backup (§10d) |
 
 **Window geometry.** The `window_*` keys hold `WINDOWPLACEMENT.rcNormalPosition`: the *window* rect (frame included) in *workspace* coordinates, captured at close (`GetWindowPlacement`; closing while minimized keeps the maximized state via `WPF_RESTORETOMAXIMIZED`). At startup the window is created hidden and the rect is re-applied with `SetWindowPlacement` (same rect and coordinate space, so no drift), then shown normal or maximized. Rules (`src/ui/window_geometry.rs`): the saved position is ignored when at least 64 px of the title bar would not be on a current monitor (default 900×650 at 300,200, still maximized if it was — e.g. an unplugged second screen); the size is clamped to the chosen monitor's work area (portable exe on a smaller screen); corrupted values that overflow fall back to the default. Not saved when closing while locked or after answering *No* to the save prompt (settings live in the encrypted payload). Moving between monitors of different DPI does not rescale the window: `WM_DPICHANGED` only lays the controls out again (the tab strip and its buttons follow the new DPI, see §7), the suggested rect is not applied.
 
@@ -1025,6 +1028,7 @@ Verified by tests on every path: export (`to_json`), import (`parse_v1`), import
 | Settings | yes | including TOTP seeds, the user's vault categories and the capture exclusion (`exclude_from_capture`; absent from older files = off) |
 | Window geometry, side panel widths, active tab | no | machine / session state (reset in `portable_settings`; an import keeps this machine's values) |
 | Caret line, keys loaded in ssh-agent | no | session state; never part of a backup |
+| OpenBao token (`openbao_token`) | no | emptied by `portable_settings` (export, import from an exe) and dropped when read from a file; an import keeps the token of the current note (`keep_local_secrets`). The OpenBao URL, mount and path travel. |
 
 ### File format
 
@@ -1148,6 +1152,51 @@ A restore replaces the whole note. Restoring one tab only is not offered.
 Log lines in `import.log` (no path, no content): `auto_backup: pre_import|pre_update|manual ok bytes= purged= purge_failed= over_cap=`, `auto_backup: <kind> failed stage=locked|dir|encode|write|verify|rename`, `WARN auto_backup: ...`, `auto_backup: purge_all removed= failed=`, `auto_backup: kept <n> after password change reason=user`.
 
 Tests: `cargo test features::auto_backup`: exact name matching (foreign names, suffixes, case, path separators, overflowing stamps), the floor, the 30-day limit at its boundary, kinds counted apart, the size cap (oldest first, stops as soon as it fits, never touches protected files, spans both kinds, reports `over_cap`), future-dated files, a directory with foreign files, stale versus fresh `.tmp`, `purge_all`, `store` (name, purge after success, **no purge when the write fails**, no name reuse, unusable directory) and a stored file restored through `backup::decode`, `manual` files never purged but counted in the size, `list` (newest first, foreign files ignored), `delete` (refuses foreign and path-like names) and `format_size`. The editor glue (refusal of the import or update when the backup fails, the password-change prompt) is not unit-tested: it lives in native-windows-gui handlers.
+
+---
+
+## 10e. OpenBao sync
+
+Issue 027, phase 1 (pull only). Menu: **Tools > Sync with OpenBao...**. Modules: `src/features/openbao/mod.rs` (client, import plan), `src/ui/dialogs/openbao_sync.rs` (dialog, worker thread), `src/ui/editor/openbao_flow.rs` (sequence after the dialog, `OpenBaoSteps`), `src/ui/editor/openbao_ops.rs` (window side). No new dependency: `ureq` (platform verifier) and `serde_json`, as the updater.
+
+### Requests (KV v2, read only)
+
+| Step | Request | Answer |
+|---|---|---|
+| List | `GET {url}/v1/{mount}/metadata/{path}?list=true` | 200: `data.keys` (strings); every key not ending in `/` is read, sub-folders are counted and not walked. 404: `{path}` is read as one secret (an empty path gives "not found"). |
+| Read | `GET {url}/v1/{mount}/data/{path}/{key}` | 200: `data.data` object, one vault entry per field; `data.data` null (deleted / destroyed version) or 404 for a listed key: skipped and counted. |
+
+- Token in the `X-Vault-Token` header only (never in a URL, a log line or an error text). 401 / 403: "access denied".
+- URL: `https://host[:port]` with nothing after the authority but one `/` (no path, query, fragment or user info). Plain `http://` only to the loopback (`127.0.0.1`, `localhost`, `[::1]`), refused otherwise. Mount and path: `/`-separated segments, none empty, `.` or `..`, none holding a control character, `?` or `#`; each segment is percent-encoded (RFC 3986 unreserved kept). Token: 1 to 4096 printable ASCII characters, no space.
+- Certificates against the Windows store (`RootCerts::PlatformVerifier`, as `updater::http_agent`); environment proxy as the updater, none to the loopback. Redirects are not followed (a 3xx is an error: the token header must not reach another host). Every other status is an error.
+- Limits: 20 s per request (connection included), 1 MiB per body (read into a buffer allocated once and wiped), 500 keys per folder (more: refused, choose a narrower path). The request runs on a worker thread; **Cancel**, **Close**, the window's X and a lock abandon it: no further request is sent and its answer, when it comes, is dropped.
+- JSON that is not a KV v2 answer: error naming the problem (never quoting the body). The parsed tree is wiped when dropped.
+
+### Mapping into the vault
+
+- Entry name `{key}/{field}` (`{key}` = last segment of the path when it names one secret); value: a JSON string as it is, any other JSON value as its compact JSON text. A name that would be empty, hold `[`, `]` or a control character (it would break `[SECRET:name:category]`), or appear twice, is skipped and counted.
+- Category: the user's category matching `OpenBao` (case- and accent-insensitive, same rule as the SSH keys), created on the first import only.
+- `plan_import` compares with that category only: **add** (name absent), **replace** (name present once, other value), unchanged, **left alone** (name present several times: which one to replace cannot be told). Secrets of other categories with the same name are never touched; a secret gone from the server stays (never deleted).
+- Preview (`confirm()`): counts, names to add and to replace (15 per group, the rest counted), left-alone names, unchanged and skipped counts; never a value. No: nothing changes, configuration included. Nothing to change: no question, the configuration is stored and the user told.
+- Yes: category created if missing, plan applied to the vault **as it is after the question** (`apply_plan` checks again: an update whose entry is gone or became ambiguous, or an add whose name appeared meanwhile, is dropped), configuration stored, note marked modified (saved with the next save).
+- A result returned after a lock or the curtain (`still_valid(epoch)`) is dropped.
+
+### Configuration and token
+
+- `openbao_url`, `openbao_mount`, `openbao_path` (settings, §6) are stored at a successful import, or a fetch with nothing to change. The mount field proposes `secret` when empty.
+- The token field is masked and never filled with the stored token: empty means "use the stored token" (a line says one is stored). **Remember the token in this note** (checked by default) stores the token used in `openbao_token`; unchecked, a stored token is forgotten at the same moment. The token lives in the encrypted note only: never in a backup, never logged, wiped at lock (`zeroize_settings_secrets`) and on drop.
+
+### Logs
+
+`INFO openbao: list host= status=`, `INFO openbao: fetched host= fields= skipped_folders= skipped_deleted= skipped_invalid= ms=`, `INFO openbao: plan adds= updates= unchanged= ambiguous=`, `INFO openbao: imported added= updated= token_remembered=`, `WARN openbao: fetch failed id= err=`, `INFO openbao: answer of an abandoned fetch dropped id=`, `INFO openbao: sync ended outcome=`. Never a token, a value or a secret name.
+
+### Tests
+
+`cargo test openbao`: configuration (URLs, loopback, mount/path segments, percent-encoding, tokens), a local fake HTTP server on 127.0.0.1 (folder listing and reads with the token header, single secret, 404, 401/403, 503, redirect not followed, invalid JSON, timeout, body over the cap, too many keys, deleted versions and invalid names, cancellation, unreachable port), the agent configuration, the import plan and its application, the sequence after the dialog with a fake (`openbao_flow`), the settings round trip and the backup decisions (`the_openbao_token_never_travels`, `an_import_keeps_this_notes_openbao_token`). No test sends a real network request.
+
+### Not in this version
+
+Push to the server, automatic sync, KV v1 engines, other authentication methods than a token, walking sub-folders, a URL with a path prefix (reverse proxy).
 
 ---
 
@@ -2128,7 +2177,7 @@ Option `exclude_from_capture` (Preferences, off by default), `src/ui/capture_exc
 
 ### Attack Surface
 
-- No network communication except update checks (opt-in)
+- No network communication except update checks (opt-in) and the OpenBao sync, which the user starts (Tools > Sync with OpenBao..., read only, §10e)
 - No temp files with unencrypted content
 - No registry storage of secrets
 - Encrypted payload never decrypted to disk
