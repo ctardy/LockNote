@@ -6,6 +6,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-11-28
+
 ### Added
 - **Reopen Closed Tab** (Tab > Reopen Closed Tab, Ctrl+Shift+T, also in the
   command palette): brings back the last tab closed in this session, with its

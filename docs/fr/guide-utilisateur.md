@@ -1,4 +1,4 @@
-# Guide utilisateur de LockNote 2.2
+# Guide utilisateur de LockNote 2.3
 
 [English](../en/user-guide.md) | [README](../../README.fr.md)
 
@@ -7,7 +7,7 @@ notes dans un seul fichier `.exe`. Rien à installer, aucun compte, rien
 n'est envoyé dans un cloud. Depuis la 2.0.0, toutes les fonctions sont
 gratuites ; il n'y a plus d'édition Pro.
 
-Ce guide décrit toutes les fonctions de LockNote 2.2. Les noms de menus et
+Ce guide décrit toutes les fonctions de LockNote 2.3. Les noms de menus et
 de boutons sont ceux de l'interface en français (Fichier > Paramètres... >
 Préférences... > Langue : Français). Les fenêtres affichées avant le
 déchiffrement des notes suivent la langue de Windows (voir
@@ -1219,8 +1219,9 @@ sauvegarde de sécurité ne contient que vos notes, jamais le leurre.
   avec le même mot de passe, et LockNote refuserait d'ouvrir l'un comme
   l'autre.)
 - Le leurre reprend votre langue, votre thème et vos verrouillages, sans votre
-  double authentification, vos entrées TOTP ni vos catégories du coffre, et
-  avec les panneaux latéraux à leur largeur par défaut.
+  double authentification, vos entrées TOTP, vos catégories du coffre ni votre
+  serveur et jeton OpenBao, et avec les panneaux latéraux à leur largeur par
+  défaut.
 - Une sauvegarde complète ou un export fait dans le leurre ne contient que le
   leurre. Un import remplace le contenu ouvert (le leurre dans le leurre),
   jamais l'autre.

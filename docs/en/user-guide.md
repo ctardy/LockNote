@@ -1,4 +1,4 @@
-# LockNote 2.2 user guide
+# LockNote 2.3 user guide
 
 [Français](../fr/guide-utilisateur.md) | [README](../../README.md)
 
@@ -7,7 +7,7 @@ notes in a single `.exe` file. You install nothing, you need no account, and
 nothing goes to a cloud. Since 2.0.0 every feature is free; there is no Pro
 edition any more.
 
-This guide describes every function of LockNote 2.2. Menu names are the
+This guide describes every function of LockNote 2.3. Menu names are the
 English labels of the application. The French labels are in the
 [French guide](../fr/guide-utilisateur.md).
 
@@ -1093,8 +1093,8 @@ never the decoy.
   was. (Both contents would then open with one password, and LockNote would
   refuse to open either.)
 - The decoy starts with your language, theme and locks, without your
-  two-factor check, TOTP entries or vault categories, and with side panels
-  at their default width.
+  two-factor check, TOTP entries, vault categories or OpenBao server and
+  token, and with side panels at their default width.
 - A full backup or an export made in the decoy holds the decoy only. An
   import replaces the content that is open (the decoy in the decoy), never
   the other one.
