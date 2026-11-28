@@ -11,6 +11,9 @@
 // A line of a tab's text that starts with a reserved marker of the payload
 // (any block, see `features::markers`) is written with a `\x00` prefix.
 
+/// Closed tabs of the session (Ctrl+Shift+T), in memory only.
+pub mod closed;
+
 /// A single note tab. `Zeroize` (not on drop): the copies built for a save
 /// are wiped by their `Zeroizing` wrapper (issue #42).
 #[derive(Debug, Clone, zeroize::Zeroize)]

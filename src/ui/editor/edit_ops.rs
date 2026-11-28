@@ -276,6 +276,7 @@ impl EditorForm {
                 0x4F => { self.on_goto_heading(); return true; } // Ctrl+Shift+O
                 0x55 => { self.on_convert_case(CaseOp::Upper); return true; } // Ctrl+Shift+U
                 0x09 => { self.on_prev_tab(); return true; }    // Ctrl+Shift+Tab
+                0x54 => { self.on_reopen_closed_tab(); return true; } // Ctrl+Shift+T
                 0x50 => { self.on_command_palette(); return true; } // Ctrl+Shift+P
                 _ => {}
             }

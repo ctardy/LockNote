@@ -206,6 +206,9 @@ fn build_en() -> Dict {
     m.insert("menu.tab.next", "Next Tab\tCtrl+Tab");
     m.insert("menu.tab.prev", "Previous Tab\tCtrl+Shift+Tab");
     m.insert("menu.tab.compare", "Compare with Last &Save...");
+    m.insert("menu.tab.reopen", "Re&open Closed Tab\tCtrl+Shift+T");
+    m.insert("tab.reopen.title", "Reopen Closed Tab");
+    m.insert("tab.reopen.none", "No tab closed in this session to reopen.\nClosed tabs are forgotten when LockNote locks, imports a backup or closes.");
     m.insert("compare.title", "Compare with Last Save");
     m.insert("compare.identical", "No changes since the last save.");
     m.insert("compare.too_large", "This tab is too long to compare (more than {} lines on one side).");
@@ -963,6 +966,9 @@ fn build_fr() -> Dict {
     m.insert("menu.tab.next", "Onglet suivant\tCtrl+Tab");
     m.insert("menu.tab.prev", "Onglet pr\u{00e9}c\u{00e9}dent\tCtrl+Shift+Tab");
     m.insert("menu.tab.compare", "&Comparer avec le dernier enregistrement...");
+    m.insert("menu.tab.reopen", "R&ouvrir l'onglet ferm\u{00e9}\tCtrl+Shift+T");
+    m.insert("tab.reopen.title", "Rouvrir l\u{2019}onglet ferm\u{00e9}");
+    m.insert("tab.reopen.none", "Aucun onglet ferm\u{00e9} \u{00e0} rouvrir dans cette session.\nLes onglets ferm\u{00e9}s sont oubli\u{00e9}s quand LockNote se verrouille, importe une sauvegarde ou se ferme.");
     m.insert("compare.title", "Comparer avec le dernier enregistrement");
     m.insert("compare.identical", "Aucune modification depuis le dernier enregistrement.");
     m.insert("compare.too_large", "Cet onglet est trop long pour \u{00ea}tre compar\u{00e9} (plus de {} lignes d\u{2019}un c\u{00f4}t\u{00e9}).");
@@ -1693,6 +1699,9 @@ fn build_es() -> Dict {
     m.insert("menu.tab.next", "Pesta\u{00f1}a siguiente\tCtrl+Tab");
     m.insert("menu.tab.prev", "Pesta\u{00f1}a anterior\tCtrl+Shift+Tab");
     m.insert("menu.tab.compare", "Com&parar con el \u{00fa}ltimo guardado...");
+    m.insert("menu.tab.reopen", "Re&abrir pesta\u{00f1}a cerrada\tCtrl+Shift+T");
+    m.insert("tab.reopen.title", "Reabrir pesta\u{00f1}a cerrada");
+    m.insert("tab.reopen.none", "No hay ninguna pesta\u{00f1}a cerrada que reabrir en esta sesi\u{00f3}n.\nLas pesta\u{00f1}as cerradas se olvidan cuando LockNote se bloquea, importa una copia de seguridad o se cierra.");
     m.insert("compare.title", "Comparar con el \u{00fa}ltimo guardado");
     m.insert("compare.identical", "No hay cambios desde el \u{00fa}ltimo guardado.");
     m.insert("compare.too_large", "Esta pesta\u{00f1}a es demasiado larga para compararla (m\u{00e1}s de {} l\u{00ed}neas en un lado).");
@@ -2424,6 +2433,9 @@ fn build_de() -> Dict {
     m.insert("menu.tab.next", "N\u{00e4}chster Tab\tStrg+Tab");
     m.insert("menu.tab.prev", "Vorheriger Tab\tStrg+Umschalt+Tab");
     m.insert("menu.tab.compare", "Mit letzter Speicherung &vergleichen...");
+    m.insert("menu.tab.reopen", "Geschlossenen Tab &wiederherstellen\tStrg+Umschalt+T");
+    m.insert("tab.reopen.title", "Geschlossenen Tab wiederherstellen");
+    m.insert("tab.reopen.none", "In dieser Sitzung wurde kein Tab geschlossen, der wiederhergestellt werden kann.\nGeschlossene Tabs werden vergessen, wenn LockNote sperrt, eine Sicherung importiert oder beendet wird.");
     m.insert("compare.title", "Mit letzter Speicherung vergleichen");
     m.insert("compare.identical", "Keine \u{00c4}nderungen seit der letzten Speicherung.");
     m.insert("compare.too_large", "Dieser Tab ist zu lang f\u{00fc}r einen Vergleich (mehr als {} Zeilen auf einer Seite).");
@@ -3315,6 +3327,31 @@ mod tests {
                 assert!(d.contains_key(key), "{key} missing for {lang:?}");
             }
             assert!(d["compare.too_large"].contains("{}"), "{lang:?}");
+        }
+    }
+
+    // Tab > Reopen Closed Tab (Ctrl+Shift+T): its access key is free in the
+    // Tab menu of every language, the shortcut is shown, and its messages
+    // exist.
+    #[test]
+    fn reopen_closed_tab_menu_access_key_is_free_in_every_language() {
+        let key_of = |label: &str| -> Option<char> {
+            let i = label.find('&')?;
+            label[i + 1..].chars().next().map(|c| c.to_lowercase().next().unwrap_or(c))
+        };
+        let tab = ["menu.tab.new", "menu.tab.close", "menu.tab.rename", "menu.tab.next", "menu.tab.prev", "menu.tab.compare"];
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            let d = dict_for(lang);
+            let label: &str = d.get("menu.tab.reopen").copied().unwrap_or_else(|| panic!("menu.tab.reopen missing for {lang:?}"));
+            let mine = key_of(label).unwrap_or_else(|| panic!("no access key {lang:?}"));
+            for item in tab {
+                assert_ne!(key_of(d[item]), Some(mine), "{item} of {lang:?} uses the same key as Reopen Closed Tab");
+            }
+            let accel = if lang == Language::German { "\tStrg+Umschalt+T" } else { "\tCtrl+Shift+T" };
+            assert!(label.ends_with(accel), "{label}");
+            for key in ["tab.reopen.title", "tab.reopen.none"] {
+                assert!(d.get(key).is_some_and(|v| !v.trim().is_empty()), "{key} missing for {lang:?}");
+            }
         }
     }
 

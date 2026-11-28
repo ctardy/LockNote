@@ -320,6 +320,15 @@ text, name and optional colour.
 - **Close**: the close box on the tab, Tab > Close Tab, **Ctrl+W**, or right
   click > Close Tab. A tab that holds text asks first: "Close tab "name"? Its
   content will be lost." The last tab cannot be closed.
+- **Reopen a closed tab**: Tab > Reopen Closed Tab or **Ctrl+Shift+T** (also
+  in the command palette). The last tab you closed comes back with its name,
+  colour and text, at its former place (at the end if that place no longer
+  exists), and becomes the active tab. The last 10 closed tabs can come back,
+  the most recent first. They are kept in memory for this session only:
+  never saved, and forgotten when LockNote locks, imports a backup or closes.
+  The menu item is greyed while no tab was closed. At 20 tabs, "Maximum
+  number of tabs reached (20)." and the closed tab stays available. Ctrl+Z
+  does not undo a reopening; the note counts as modified.
 - **Rename**: Tab > Rename Tab... (**F2**), or right click on the tab > Rename Tab....
   The name cannot be empty.
 - **Colour**: right click on the tab > Color > a colour (blue, green, red,
@@ -1365,6 +1374,7 @@ See [section 23](#23-temporary-files).
 | F5 | Insert timestamp |
 | Ctrl+T | New tab |
 | Ctrl+W | Close tab |
+| Ctrl+Shift+T | Reopen closed tab |
 | F2 | Rename tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next tab, previous tab |
 | Ctrl+B | Vault panel |

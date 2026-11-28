@@ -22,6 +22,17 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   buttons (labels, padlock, count badge) are scaled to the DPI of the window,
   like the dialogs. Moving the window to a screen with another scale
   (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
+### Added
+- **Reopen Closed Tab** (Tab > Reopen Closed Tab, Ctrl+Shift+T, also in the
+  command palette): brings back the last tab closed in this session, with its
+  name, colour and text, at its former place (at the end when that place no
+  longer exists), and makes it active. Up to 10 closed tabs are kept, the
+  most recent first. They live in memory only: never written to the note or
+  to a backup, and wiped when LockNote locks, imports a backup or closes. The
+  menu item is greyed while no tab was closed; at 20 tabs a message says the
+  limit is reached and the closed tab stays available. Reopening is not an
+  undoable edit (Ctrl+Z does not close the tab again); it marks the note
+  modified.
 
 ## [2.2.0] - 2026-11-28
 

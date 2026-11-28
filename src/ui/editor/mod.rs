@@ -86,6 +86,7 @@ pub struct EditorForm {
     menu_tab: nwg::Menu,
     menu_tab_new: nwg::MenuItem,
     menu_tab_close: nwg::MenuItem,
+    menu_tab_reopen: nwg::MenuItem,
     menu_tab_rename: nwg::MenuItem,
     menu_tab_next: nwg::MenuItem,
     menu_tab_prev: nwg::MenuItem,
@@ -288,6 +289,9 @@ pub struct EditorForm {
     global_hotkey: RefCell<Option<crate::features::hotkey::GlobalHotkey>>,
     detected_encoding: RefCell<String>,
     tab_bar: RefCell<super::tab_bar::TabBar>,
+    /// Tabs closed in this session, for Tab > Reopen Closed Tab (memory
+    /// only, wiped at a lock, an import and the close).
+    closed_tabs: RefCell<crate::features::tabs::closed::ClosedTabs>,
     tab_bar_hwnd: RefCell<isize>,
     /// Resize grip of the open side panel (0 = not created), see panel_grip.rs.
     panel_grip_hwnd: isize,

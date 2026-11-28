@@ -358,6 +358,17 @@ son texte, son nom et une couleur facultative.
   clic droit > Fermer l’onglet. Un onglet qui contient du texte demande
   d'abord : « Fermer l’onglet « nom » ? Son contenu sera perdu. » Le dernier
   onglet ne peut pas être fermé.
+- **Rouvrir un onglet fermé** : Onglet > Rouvrir l'onglet fermé ou
+  **Ctrl+Maj+T** (aussi dans la palette de commandes). Le dernier onglet fermé
+  revient avec son nom, sa couleur et son texte, à sa place d'origine (en
+  dernier si cette place n'existe plus), et devient l'onglet actif. Les
+  10 derniers onglets fermés peuvent revenir, le plus récent d'abord. Ils sont
+  gardés en mémoire pour cette session seulement : jamais enregistrés, et
+  oubliés quand LockNote se verrouille, importe une sauvegarde ou se ferme.
+  L'entrée du menu est grisée tant qu'aucun onglet n'a été fermé. À
+  20 onglets : « Nombre maximum d’onglets atteint (20). » et l'onglet fermé
+  reste disponible. Ctrl+Z n'annule pas une réouverture ; la note compte comme
+  modifiée.
 - **Renommer** : Onglet > Renommer l'onglet... (**F2**), ou clic droit sur l'onglet >
   Renommer l’onglet.... Le nom ne peut pas être vide.
 - **Couleur** : clic droit sur l'onglet > Couleur > une couleur (Bleu, Vert,
@@ -1508,6 +1519,7 @@ Voir la [section 23](#23-fichiers-temporaires).
 | F5 | Insérer un horodatage |
 | Ctrl+T | Nouvel onglet |
 | Ctrl+W | Fermer l'onglet |
+| Ctrl+Maj+T | Rouvrir l'onglet fermé |
 | F2 | Renommer l'onglet |
 | Ctrl+Tab, Ctrl+Maj+Tab | Onglet suivant, onglet précédent |
 | Ctrl+B | Panneau Coffre |

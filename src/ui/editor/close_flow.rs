@@ -364,6 +364,7 @@ impl CloseSteps for FormCloseSteps<'_> {
         self.form.exiting.set(true);
         self.form.wipe_password();
         self.form.editor.set_text("");
+        self.form.wipe_closed_tabs();
     }
 }
 

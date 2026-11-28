@@ -143,23 +143,44 @@ impl TabBar {
         new_index
     }
 
-    /// Close the tab at the given index. Returns false if it's the last tab.
+    /// Close the tab at the given index, its text wiped. Returns false if
+    /// it's the last tab (never closed) or the index is out of range.
     pub fn close_tab(&self, index: usize) -> bool {
+        match self.remove_tab(index) {
+            Some(mut tab) => {
+                tab.wipe_content();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Remove the tab at `index` and hand it over (Tab > Reopen Closed Tab
+    /// keeps it for the session). `None` for the last tab or an index out
+    /// of range; the active tab follows as with `close_tab`.
+    pub fn remove_tab(&self, index: usize) -> Option<Tab> {
         let mut tabs = self.tabs.borrow_mut();
-        if tabs.len() <= 1 {
-            return false; // Cannot close the last tab
+        if tabs.len() <= 1 || index >= tabs.len() {
+            return None;
         }
-        if index >= tabs.len() {
-            return false;
-        }
-        tabs.remove(index);
+        let tab = tabs.remove(index);
         let mut active = self.active_index.borrow_mut();
         if *active >= tabs.len() {
             *active = tabs.len() - 1;
         } else if *active > index {
             *active -= 1;
         }
-        true
+        Some(tab)
+    }
+
+    /// Insert `tab` at `index` (past the end: at the end) and make it the
+    /// active tab. Returns its index.
+    pub fn insert_tab(&self, index: usize, tab: Tab) -> usize {
+        let mut tabs = self.tabs.borrow_mut();
+        let at = index.min(tabs.len());
+        tabs.insert(at, tab);
+        *self.active_index.borrow_mut() = at;
+        at
     }
 
     /// Move the tab at `from` so it ends up at index `to` (drag & drop).
@@ -303,6 +324,34 @@ mod tests {
 
     fn order(bar: &TabBar) -> String {
         bar.all_tabs().iter().map(|t| t.name.as_str()).collect()
+    }
+
+    #[test]
+    fn remove_tab_hands_the_tab_over_and_follows_the_active_one() {
+        let bar = bar_abc(2);
+        bar.set_tab_content(1, "b text");
+        bar.set_tab_color(1, Some("red"));
+        let b = bar.remove_tab(1).expect("B removed");
+        assert_eq!((b.name.as_str(), b.content.as_str(), b.color.as_deref()), ("B", "b text", Some("red")));
+        assert_eq!(order(&bar), "AC");
+        assert_eq!(bar.active_index(), 1, "C stays active");
+        assert!(bar.remove_tab(5).is_none(), "out of range");
+        assert!(bar.remove_tab(0).is_some());
+        assert!(bar.remove_tab(0).is_none(), "the last tab is never removed");
+        assert_eq!(order(&bar), "C");
+    }
+
+    #[test]
+    fn insert_tab_puts_the_tab_at_its_index_and_activates_it() {
+        let bar = bar_abc(2);
+        assert_eq!(bar.insert_tab(1, Tab::new("X")), 1);
+        assert_eq!(order(&bar), "AXBC");
+        assert_eq!(bar.active_index(), 1);
+        assert_eq!(bar.insert_tab(9, Tab::new("Y")), 4, "past the end: at the end");
+        assert_eq!(order(&bar), "AXBCY");
+        assert_eq!(bar.active_index(), 4);
+        assert_eq!(bar.insert_tab(0, Tab::new("Z")), 0);
+        assert_eq!(order(&bar), "ZAXBCY");
     }
 
     #[test]

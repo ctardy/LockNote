@@ -178,6 +178,8 @@ impl EditorForm {
             Ok(tb) => tb.wipe_contents(),
             Err(_) => self.defer_wipe("tabs"),
         }
+        // The closed tabs of the session are forgotten (Reopen Closed Tab).
+        self.wipe_closed_tabs();
         match self.attachments.try_borrow_mut() {
             Ok(mut atts) => {
                 for a in atts.iter_mut() {

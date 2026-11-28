@@ -254,17 +254,80 @@ impl EditorForm {
             }
         }
 
-        let mut tb = self.tab_bar.borrow_mut();
-        tb.close_tab(index);
+        // Kept for Tab > Reopen Closed Tab (session only, wiped at a lock,
+        // an import and the close).
+        let tb = self.tab_bar.borrow();
+        let closed = close_and_remember(&tb, &self.closed_tabs, index);
         let new_active = tb.active_index();
-        let new_content = tb.get_tab_content(new_active);
+        let new_content = Zeroizing::new(tb.get_tab_content(new_active));
         drop(tb);
+        if !closed {
+            eprintln!("WARN tabs: close refused index={} count={}", index, count);
+            return;
+        }
+        eprintln!("INFO tabs: closed tab kept for reopening index={} closed_tabs={}", index, self.closed_tabs.borrow().len());
         self.editor.load_tab_text(&new_content);
+        drop(new_content);
         self.mark_modified();
         self.update_title();
         self.update_status_bar();
         self.paint_tab_bar();
         self.layout_controls();
+        self.refresh_reopen_menu();
+    }
+
+    /// Tab > Reopen Closed Tab (Ctrl+Shift+T, palette): the last tab closed
+    /// in this session comes back, active, at its place. Not an undoable
+    /// edit; the note is marked modified (the tab is saved again).
+    pub(super) fn on_reopen_closed_tab(&self) {
+        match reopen_closed_tab(&self.editor, &self.tab_bar, &self.closed_tabs) {
+            ReopenOutcome::NothingClosed => {
+                eprintln!("INFO tabs: reopen refused reason=nothing_closed");
+                self.inform(&t("tab.reopen.title"), &t("tab.reopen.none"));
+            }
+            ReopenOutcome::TooManyTabs => {
+                eprintln!("INFO tabs: reopen refused reason=max_tabs max={}", crate::ui::tab_bar::MAX_TABS);
+                self.inform(&t("tab.limit.title"), &t("tab.limit.msg"));
+            }
+            ReopenOutcome::Unreadable(e) => return self.tell_unreadable("reopen_tab", &e),
+            ReopenOutcome::Reopened { index } => {
+                eprintln!("INFO tabs: closed tab reopened index={} closed_tabs={}", index, self.closed_tabs.borrow().len());
+                *self.detected_encoding.borrow_mut() = "UTF-8".to_string();
+                self.mark_modified();
+                self.update_title();
+                self.update_status_bar();
+                self.paint_tab_bar();
+                self.layout_controls();
+            }
+        }
+        self.refresh_reopen_menu();
+    }
+
+    /// Tab > Reopen Closed Tab is greyed while no closed tab is kept.
+    pub(super) fn refresh_reopen_menu(&self) {
+        let any = match self.closed_tabs.try_borrow() {
+            Ok(closed) => !closed.is_empty(),
+            Err(_) => {
+                eprintln!("WARN tabs: closed tabs borrowed, reopen menu not refreshed");
+                return;
+            }
+        };
+        self.menu_tab_reopen.set_enabled(any);
+    }
+
+    /// Forget (and wipe) the closed tabs of the session: at a lock, the end
+    /// of the Windows session, an imported backup and the close.
+    pub(super) fn wipe_closed_tabs(&self) {
+        match self.closed_tabs.try_borrow_mut() {
+            Ok(mut closed) => {
+                let n = closed.clear();
+                if n > 0 {
+                    eprintln!("INFO tabs: closed tabs wiped count={}", n);
+                }
+            }
+            Err(_) => return self.defer_wipe("closed tabs"),
+        }
+        self.refresh_reopen_menu();
     }
 
     pub(super) fn on_rename_tab(&self) {
@@ -649,6 +712,79 @@ pub(super) fn switch_editor_tab(
     Ok(())
 }
 
+// =========================================================================
+// Closed tabs of the session (Tab > Reopen Closed Tab, Ctrl+Shift+T)
+// =========================================================================
+
+/// How a Reopen Closed Tab ended.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ReopenOutcome {
+    /// No tab was closed in this session (or the stack was cleared).
+    NothingClosed,
+    /// `MAX_TABS` tabs are open: the closed tab stays on the stack.
+    TooManyTabs,
+    /// The editor text could not be read strictly: nothing changed, the
+    /// closed tab stays on the stack.
+    Unreadable(EditorTextError),
+    /// The tab is back, active, at `index`.
+    Reopened { index: usize },
+}
+
+/// Close the tab at `index` and remember it (name, color, text, index) on
+/// `closed`. The caller has stored the editor text in the active tab first.
+/// False when nothing was closed (the last tab, an index out of range).
+pub(super) fn close_and_remember(
+    tabs: &crate::ui::tab_bar::TabBar,
+    closed: &RefCell<crate::features::tabs::closed::ClosedTabs>,
+    index: usize,
+) -> bool {
+    let Some(mut tab) = tabs.remove_tab(index) else { return false };
+    // Moved, not copied: the text lives on in the stack only.
+    let entry = crate::features::tabs::closed::ClosedTab {
+        name: std::mem::take(&mut tab.name),
+        color: tab.color.take(),
+        content: Zeroizing::new(std::mem::take(&mut tab.content)),
+        index,
+    };
+    tab.wipe_content();
+    closed.borrow_mut().push(entry);
+    true
+}
+
+/// Reopen the most recently closed tab: the editor text goes to the active
+/// tab, the closed tab comes back at its index (or at the end) and becomes
+/// active, its text loaded with an empty undo history (not an undoable
+/// edit). The closed tab leaves the stack only when it is back.
+pub(super) fn reopen_closed_tab(
+    editor: &impl TabEditor,
+    tabs: &RefCell<crate::ui::tab_bar::TabBar>,
+    closed: &RefCell<crate::features::tabs::closed::ClosedTabs>,
+) -> ReopenOutcome {
+    if closed.borrow().is_empty() {
+        return ReopenOutcome::NothingClosed;
+    }
+    if tabs.borrow().count() >= crate::ui::tab_bar::MAX_TABS {
+        return ReopenOutcome::TooManyTabs;
+    }
+    // Taken off the stack only once the editor text is stored (the switch
+    // runs `select` after a strict read).
+    let mut reopened = None;
+    let switched = switch_editor_tab(editor, tabs, |tb| {
+        let Some(mut entry) = closed.borrow_mut().pop() else { return };
+        let mut tab = crate::ui::tab_bar::Tab::new("");
+        tab.name = std::mem::take(&mut entry.name);
+        tab.color = entry.color.take();
+        tab.content = std::mem::take(&mut *entry.content);
+        let at = crate::features::tabs::closed::reopen_position(entry.index, tb.count());
+        reopened = Some(tb.insert_tab(at, tab));
+    });
+    match (switched, reopened) {
+        (Err(e), _) => ReopenOutcome::Unreadable(e),
+        (Ok(()), Some(index)) => ReopenOutcome::Reopened { index },
+        (Ok(()), None) => ReopenOutcome::NothingClosed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -932,6 +1068,248 @@ mod tests {
         assert!(arm.contains("layout_controls()"), "the strip is not laid out again");
         assert!(arm.contains("repaint_toolbar_buttons()"), "the toolbar keeps its old look");
         assert!(arm.contains("eprintln!(\"INFO layout: dpi changed"), "the change is not logged");
+    }
+
+    // -----------------------------------------------------------------
+    // Reopen Closed Tab (Ctrl+Shift+T)
+    // -----------------------------------------------------------------
+
+    use crate::features::tabs::closed::{ClosedTabs, CLOSED_TABS_MAX};
+
+    fn names(tabs: &RefCell<TabBar>) -> Vec<String> {
+        tabs.borrow().names()
+    }
+
+    /// Three tabs A, B (red), C with their texts, A active.
+    fn abc() -> RefCell<TabBar> {
+        let tabs = TabBar::new();
+        tabs.rename_tab(0, "A");
+        tabs.set_tab_content(0, "aaa");
+        tabs.add_tab("B");
+        tabs.set_tab_content(1, "bbb");
+        tabs.set_tab_color(1, Some("red"));
+        tabs.add_tab("C");
+        tabs.set_tab_content(2, "ccc");
+        tabs.set_active(0);
+        RefCell::new(tabs)
+    }
+
+    #[test]
+    fn a_closed_tab_comes_back_with_its_name_color_text_and_place() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        assert_eq!(names(&tabs), ["A", "C"]);
+        assert_eq!(closed.borrow().len(), 1);
+        let ed = FakeEditor::showing("aaa typed");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { index: 1 });
+        assert_eq!(names(&tabs), ["A", "B", "C"]);
+        let tb = tabs.borrow();
+        assert_eq!(tb.active_index(), 1, "the reopened tab is active");
+        assert_eq!(tb.get_tab_content(1), "bbb");
+        assert_eq!(tb.all_tabs()[1].color.as_deref(), Some("red"));
+        assert_eq!(tb.get_tab_content(0), "aaa typed", "the tab left keeps what was typed");
+        assert_eq!(ed.log(), ["read", "load bbb"], "loaded through the tab switch (empty undo history)");
+        assert!(closed.borrow().is_empty());
+    }
+
+    #[test]
+    fn tabs_come_back_last_closed_first() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 0)); // A
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1)); // C
+        assert_eq!(names(&tabs), ["B"]);
+        let ed = FakeEditor::showing("bbb");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { index: 1 });
+        assert_eq!(names(&tabs), ["B", "C"]);
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { index: 0 });
+        assert_eq!(names(&tabs), ["A", "B", "C"]);
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::NothingClosed);
+    }
+
+    #[test]
+    fn a_tab_whose_place_is_gone_comes_back_at_the_end() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 2)); // C was at 2
+        let c = closed.borrow_mut().pop().expect("C");
+        // B closed too, and forgotten: C's place (2) no longer exists.
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        assert_eq!(closed.borrow_mut().clear(), 1);
+        closed.borrow_mut().push(c);
+        assert_eq!(names(&tabs), ["A"]);
+        let ed = FakeEditor::showing("aaa");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { index: 1 });
+        assert_eq!(names(&tabs), ["A", "C"]);
+        assert_eq!(tabs.borrow().get_tab_content(1), "ccc");
+    }
+
+    #[test]
+    fn nothing_closed_changes_nothing() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        let ed = FakeEditor::showing("aaa");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::NothingClosed);
+        assert!(ed.log().is_empty(), "the editor is not touched");
+        assert_eq!(names(&tabs), ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn at_the_tab_limit_the_closed_tab_stays_on_the_stack() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        while tabs.borrow().count() < crate::ui::tab_bar::MAX_TABS {
+            tabs.borrow().add_tab("n");
+        }
+        tabs.borrow().set_active(0);
+        let ed = FakeEditor::showing("aaa");
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::TooManyTabs);
+        assert!(ed.log().is_empty());
+        assert_eq!(closed.borrow().len(), 1, "kept for when a tab is closed");
+        assert_eq!(tabs.borrow().count(), crate::ui::tab_bar::MAX_TABS);
+        // A tab closed: room again, and the last closed tab is that one.
+        assert!(close_and_remember(&tabs.borrow(), &closed, 3));
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Reopened { index: 3 });
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::TooManyTabs);
+        assert_eq!(closed.borrow().len(), 1);
+    }
+
+    #[test]
+    fn an_unreadable_editor_text_reopens_nothing_and_keeps_the_tab() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        let err = EditorTextError::InvalidUtf16 { unit: 3, line: 1, count: 1 };
+        let mut ed = FakeEditor::showing("aaa typed");
+        ed.unreadable = Some(err.clone());
+        assert_eq!(reopen_closed_tab(&ed, &tabs, &closed), ReopenOutcome::Unreadable(err));
+        assert_eq!(ed.log(), ["read"], "no load after a failed read");
+        assert_eq!(names(&tabs), ["A", "C"]);
+        assert_eq!(tabs.borrow().get_tab_content(0), "aaa", "nothing stored in the tab left");
+        assert_eq!(closed.borrow().len(), 1, "the closed tab is still there");
+    }
+
+    #[test]
+    fn the_last_tab_is_never_closed_nor_remembered() {
+        let tabs = RefCell::new(TabBar::new());
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(!close_and_remember(&tabs.borrow(), &closed, 0));
+        assert!(!close_and_remember(&abc().borrow(), &closed, 7), "out of range");
+        assert!(closed.borrow().is_empty());
+    }
+
+    #[test]
+    fn only_the_ten_last_closed_tabs_can_come_back() {
+        let tabs = RefCell::new(TabBar::new());
+        let closed = RefCell::new(ClosedTabs::new());
+        for i in 0..CLOSED_TABS_MAX + 2 {
+            tabs.borrow().add_tab(&format!("T{i}"));
+            let last = tabs.borrow().count() - 1;
+            assert!(close_and_remember(&tabs.borrow(), &closed, last));
+        }
+        assert_eq!(closed.borrow().len(), CLOSED_TABS_MAX);
+        let ed = FakeEditor::showing("");
+        let mut back = Vec::new();
+        while let ReopenOutcome::Reopened { index } = reopen_closed_tab(&ed, &tabs, &closed) {
+            back.push(tabs.borrow().names()[index].clone());
+        }
+        assert_eq!(back.len(), CLOSED_TABS_MAX);
+        assert_eq!(back.first().map(String::as_str), Some("T11"));
+        assert_eq!(back.last().map(String::as_str), Some("T2"), "T0 and T1 were dropped");
+    }
+
+    /// The closed tabs are never written: a save and a backup take the tabs
+    /// from the tab bar, which no longer holds the closed one.
+    #[test]
+    fn a_closed_tab_is_not_in_what_a_save_writes() {
+        let tabs = abc();
+        let closed = RefCell::new(ClosedTabs::new());
+        assert!(close_and_remember(&tabs.borrow(), &closed, 1));
+        let written = Zeroizing::new(crate::features::tabs::serialize(&tabs.borrow().note_tabs()));
+        assert!(!written.contains("bbb") && !written.contains("[TAB:B"), "{}", written.as_str());
+    }
+
+    // -----------------------------------------------------------------
+    // Reopen Closed Tab: wiring of the real window (read from the code)
+    // -----------------------------------------------------------------
+
+    fn editor_source_full(file: &str) -> String {
+        crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor").join(file))
+    }
+
+    fn fn_body<'a>(src: &'a str, head: &str) -> &'a str {
+        let start = src.find(head).unwrap_or_else(|| panic!("{head} not found"));
+        let end = src[start..].find("\n    }\n").unwrap_or_else(|| panic!("end of {head}"));
+        &src[start..start + end]
+    }
+
+    #[test]
+    fn ctrl_shift_t_reopens_the_last_closed_tab() {
+        let ed = editor_source_full("edit_ops.rs");
+        let shortcut = fn_body(&ed, "pub(super) fn handle_shortcut(");
+        let shifted = &shortcut[shortcut.find("} else if ctrl && shift {").expect("ctrl+shift branch")..];
+        let shifted = &shifted[..shifted.find("} else if !ctrl && !shift {").expect("end of the ctrl+shift branch")];
+        assert!(shifted.contains("0x54 => { self.on_reopen_closed_tab(); return true; } // Ctrl+Shift+T"), "{shifted}");
+        assert_eq!(shifted.matches("0x54 =>").count(), 1, "Ctrl+Shift+T bound twice");
+        // Ctrl+T (no Shift) still opens a new tab.
+        let plain = &shortcut[shortcut.find("if ctrl && !shift {").expect("ctrl branch")..];
+        assert!(plain.contains("0x54 => { self.on_new_tab(); return true; }"));
+    }
+
+    #[test]
+    fn the_tab_menu_and_the_palette_reopen_through_the_command_table() {
+        let ops = editor_source_full("palette_ops.rs");
+        assert!(ops.contains("ReopenClosedTab => &self.menu_tab_reopen,"));
+        assert!(ops.contains("ReopenClosedTab => self.on_reopen_closed_tab(),"));
+        let palette = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/command_palette.rs"));
+        assert!(palette.contains("Command { id: CommandId::ReopenClosedTab, label_key: \"menu.tab.reopen\" },"));
+        let build = editor_source_full("build.rs");
+        let item = &build[build.find("let mut menu_tab_reopen").expect("menu item built")..];
+        let item = &item[..item.find(".expect(").expect("end of the builder")];
+        assert!(item.contains("t(\"menu.tab.reopen\")"), "{item}");
+        // Greyed until a tab is closed.
+        assert!(item.contains(".disabled(true)"), "{item}");
+    }
+
+    #[test]
+    fn closing_a_tab_remembers_it_and_reopening_reports_every_outcome() {
+        let ops = editor_source_full("tab_ops.rs");
+        let code = ops.split("#[cfg(test)]").next().expect("code part");
+        let close = fn_body(code, "pub(super) fn close_tab_at(");
+        assert!(close.contains("close_and_remember(&tb, &self.closed_tabs, index)"), "{close}");
+        assert!(!close.contains("tb.close_tab(index)"), "closed without being remembered");
+        assert!(close.contains("self.refresh_reopen_menu();"));
+        let reopen = fn_body(code, "pub(super) fn on_reopen_closed_tab(");
+        assert!(reopen.contains("reopen_closed_tab(&self.editor, &self.tab_bar, &self.closed_tabs)"));
+        for needle in [
+            "ReopenOutcome::NothingClosed =>",
+            "t(\"tab.reopen.none\")",
+            "ReopenOutcome::TooManyTabs =>",
+            "t(\"tab.limit.msg\")",
+            "self.tell_unreadable(\"reopen_tab\", &e)",
+            "self.mark_modified();",
+            "self.refresh_reopen_menu();",
+        ] {
+            assert!(reopen.contains(needle), "{needle} missing: {reopen}");
+        }
+    }
+
+    /// The stack is wiped at a lock (and at the end of the Windows session,
+    /// same wipe), at the import of a backup and when LockNote closes.
+    #[test]
+    fn the_closed_tabs_are_wiped_at_lock_import_and_close() {
+        let lock = editor_source_full("lock_ops.rs");
+        assert!(fn_body(&lock, "pub(super) fn wipe_plaintext_stores(").contains("self.wipe_closed_tabs();"));
+        let backup = editor_source_full("backup_ops.rs");
+        assert!(fn_body(&backup, "pub(super) fn apply_backup(").contains("self.wipe_closed_tabs();"));
+        let close = editor_source_full("close_flow.rs");
+        assert!(fn_body(&close, "    fn wipe(&mut self) {").contains("self.form.wipe_closed_tabs();"));
+        let ops = editor_source_full("tab_ops.rs");
+        let wipe = fn_body(&ops, "pub(super) fn wipe_closed_tabs(");
+        assert!(wipe.contains("try_borrow_mut()") && wipe.contains("self.defer_wipe("), "never a panic on a borrowed stack: {wipe}");
+        assert!(wipe.contains("self.refresh_reopen_menu();"));
     }
 
     // -----------------------------------------------------------------

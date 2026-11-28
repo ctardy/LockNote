@@ -696,6 +696,8 @@ impl EditorForm {
         let tb = crate::ui::tab_bar::TabBar::with_tabs(ui_tabs);
         tb.set_active(view.active);
         *self.tab_bar.borrow_mut() = tb;
+        // A tab closed before the import belongs to the replaced note.
+        self.wipe_closed_tabs();
 
         self.set_content(&content);
         self.mark_modified();

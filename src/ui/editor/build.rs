@@ -395,6 +395,15 @@ impl EditorForm {
             .build(&mut menu_tab_close)
             .expect("Failed to build Close Tab menu item");
 
+        // Greyed until a tab is closed (refresh_reopen_menu).
+        let mut menu_tab_reopen = nwg::MenuItem::default();
+        nwg::MenuItem::builder()
+            .text(&t("menu.tab.reopen"))
+            .parent(&menu_tab)
+            .disabled(true)
+            .build(&mut menu_tab_reopen)
+            .expect("Failed to build Reopen Closed Tab menu item");
+
         let mut menu_tab_rename = nwg::MenuItem::default();
         nwg::MenuItem::builder()
             .text(&t("menu.tab.rename"))
@@ -1476,6 +1485,7 @@ impl EditorForm {
             menu_tab,
             menu_tab_new,
             menu_tab_close,
+            menu_tab_reopen,
             menu_tab_rename,
             menu_tab_next,
             menu_tab_prev,
@@ -1621,6 +1631,7 @@ impl EditorForm {
             global_hotkey: RefCell::new(None), // registered after window is shown
             detected_encoding: RefCell::new("UTF-8".to_string()),
             tab_bar: RefCell::new(crate::ui::tab_bar::TabBar::new()),
+            closed_tabs: RefCell::new(crate::features::tabs::closed::ClosedTabs::new()),
             tab_bar_hwnd: RefCell::new(tab_bar_hwnd),
             panel_grip_hwnd,
             panel_drag: Cell::new(None),
