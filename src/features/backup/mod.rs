@@ -1328,7 +1328,7 @@ mod tests {
         let tabs = vec![NoteTab::with_content("A", "x", None), NoteTab::with_content("B", "y", Some("blue"))];
         let state = crate::features::session_state::SessionState::default();
         let note = crate::features::payload::compose(&tabs, &[], &b.secrets, &[], &state);
-        let plain = crate::features::compression::compress(&b.settings.serialize(&note));
+        let plain = crate::features::compression::compress(&b.settings.serialize(&note)).unwrap();
         let payload = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
         assert_eq!(decode_exe_payload(&payload, PW).unwrap().secrets, b.secrets);
     }
@@ -1384,7 +1384,7 @@ mod tests {
         let state = crate::features::session_state::SessionState::default();
         let note = crate::features::payload::compose(&imported.tabs, &imported.prompts, &imported.secrets, &[], &state);
         let settings = sample().settings;
-        let plain = crate::features::compression::compress(&settings.serialize(&note));
+        let plain = crate::features::compression::compress(&settings.serialize(&note)).unwrap();
         let payload = crate::crypto::encrypt(&plain, PW, FAST.0, FAST.1, FAST.2).unwrap();
         let got = decode_exe_payload(&payload, PW).unwrap();
         assert_eq!(tab_view(&got.tabs), tab_view(&b.tabs));
@@ -1824,7 +1824,7 @@ mod tests {
         // What 2.2.0 imports from this very file: every secret's name, value
         // and category; the history fields are unknown to it.
         let plain = crate::crypto::decrypt(&bytes[HEADER_LEN..], "fixture-v1-vault-history").unwrap();
-        let json = crate::features::compression::decompress(&plain);
+        let json = crate::features::compression::decompress(&plain).unwrap();
         let expected: Vec<(String, String, String)> =
             b.secrets.iter().map(|s| (s.name.clone(), s.value.clone(), s.category.clone())).collect();
         assert_eq!(vault_like_2_2_0(&json), expected);
@@ -2030,10 +2030,10 @@ mod tests {
         let mut settings = b.settings.clone();
         settings.duress = crate::settings::DuressRole::Enabled;
         let note = crate::features::payload::compose(&b.tabs, &b.prompts, &b.secrets, &b.attachments, &state);
-        let real = crate::features::compression::compress(&settings.serialize(&note));
+        let real = crate::features::compression::compress(&settings.serialize(&note)).unwrap();
         let decoy_tabs = vec![NoteTab::with_content("Note 1", "milk\neggs", None)];
         let decoy_note = crate::features::payload::compose(&decoy_tabs, &[], &[], &[], &state);
-        let decoy = crate::features::compression::compress(&Settings::default().serialize(&decoy_note));
+        let decoy = crate::features::compression::compress(&Settings::default().serialize(&decoy_note)).unwrap();
         let (enc, _) = crate::features::duress::enable(&real, PW, &decoy, DECOY_PW, None, FAST).unwrap();
         let mut out = Vec::new();
         if let Some(h) = hint {
@@ -2129,7 +2129,7 @@ mod tests {
         // Startup with the password: the real notes, owner of the slot.
         let opened = crate::features::duress::open(&encrypted, FROZEN_DURESS_PW).unwrap();
         let own = opened.slots.as_ref().expect("two slots").own();
-        let text = crate::features::compression::decompress(&opened.text);
+        let text = crate::features::compression::decompress(&opened.text).unwrap();
         let (s, note) = Settings::parse(&text);
         assert_eq!(s.duress, crate::settings::DuressRole::Enabled);
         let parsed = crate::features::payload::parse_payload(&note, &crate::features::vault::categories::effective(&s.vault_categories));
@@ -2139,7 +2139,7 @@ mod tests {
         // Startup with the duress password: the decoy, the other slot.
         let opened = crate::features::duress::open(&encrypted, FROZEN_DURESS_DECOY_PW).unwrap();
         assert_eq!(opened.slots.as_ref().expect("two slots").own(), 1 - own);
-        let text = crate::features::compression::decompress(&opened.text);
+        let text = crate::features::compression::decompress(&opened.text).unwrap();
         let (s, note) = Settings::parse(&text);
         assert_eq!(s.duress, crate::settings::DuressRole::None);
         let parsed = crate::features::payload::parse_payload(&note, &crate::features::vault::categories::effective(&s.vault_categories));
@@ -2170,11 +2170,11 @@ mod tests {
         real_settings.vault_categories = vec!["Banque".into(), "Divers".into()];
         real_settings.duress = crate::settings::DuressRole::Enabled;
         let real_note = crate::features::payload::compose(&real_tabs, &[], &real_secrets, &[], &state);
-        let real = crate::features::compression::compress(&real_settings.serialize(&real_note));
+        let real = crate::features::compression::compress(&real_settings.serialize(&real_note)).unwrap();
         let mut decoy_settings = Settings::default();
         decoy_settings.language = crate::settings::Language::Fr;
         let decoy_note = crate::features::payload::compose(&decoy_tabs, &[], &[], &[], &state);
-        let decoy = crate::features::compression::compress(&decoy_settings.serialize(&decoy_note));
+        let decoy = crate::features::compression::compress(&decoy_settings.serialize(&decoy_note)).unwrap();
         let (payload, _) = crate::features::duress::enable(
             &real,
             FROZEN_DURESS_PW,

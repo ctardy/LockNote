@@ -59,8 +59,8 @@ pub(super) trait DuressSteps {
     /// A safety backup of the note as it is (auto_backup, kind manual).
     fn safety_backup(&self) -> Result<(), String>;
     /// Put the change in place for the next save; returns the setting it
-    /// replaced.
-    fn stage(&self, request: DuressRequest) -> DuressRole;
+    /// replaced, or the message of a refusal (nothing staged).
+    fn stage(&self, request: DuressRequest) -> Result<DuressRole, String>;
     /// The usual save.
     fn save(&self) -> Result<(), String>;
     /// Undo `stage` after a failed save.
@@ -104,7 +104,16 @@ pub(super) fn run_duress(steps: &impl DuressSteps) -> DuressOutcome {
         steps.tell(&outcome);
         return outcome;
     }
-    let previous = steps.stage(request);
+    // A decoy that cannot be compressed is refused as a save would be:
+    // nothing staged, nothing written, the note as it was.
+    let previous = match steps.stage(request) {
+        Ok(previous) => previous,
+        Err(e) => {
+            let outcome = DuressOutcome::SaveFailed(e);
+            steps.tell(&outcome);
+            return outcome;
+        }
+    };
     let outcome = match steps.save() {
         Ok(()) if disabling => DuressOutcome::Disabled,
         Ok(()) => DuressOutcome::Enabled,
@@ -161,7 +170,7 @@ impl DuressSteps for EditorDuress<'_> {
         self.form.write_auto_backup(crate::features::auto_backup::Kind::Manual)
     }
 
-    fn stage(&self, request: DuressRequest) -> DuressRole {
+    fn stage(&self, request: DuressRequest) -> Result<DuressRole, String> {
         // No dialog in between: both borrows end with this call.
         stage_request(&mut self.form.settings.borrow_mut(), &mut self.form.slot_change.borrow_mut(), request)
     }
@@ -188,7 +197,9 @@ impl DuressSteps for EditorDuress<'_> {
 
 /// Put a request in place for the next save: the claim on the other slot
 /// in the note's own (encrypted) settings, saved with it, and the change of
-/// the other slot. Returns the setting it replaced, for `unstage_request`.
+/// the other slot. Returns the setting it replaced, for `unstage_request`;
+/// a decoy over the compression cap is refused with the message of a save
+/// refused for its size, and nothing is changed.
 /// Without `Enabled` here the real notes would be saved without their
 /// claim, and their next session could neither replace nor disable the
 /// decoy (it would look like the decoy's).
@@ -196,12 +207,19 @@ pub(super) fn stage_request(
     settings: &mut crate::settings::Settings,
     pending: &mut Option<SlotChange>,
     request: DuressRequest,
-) -> DuressRole {
+) -> Result<DuressRole, String> {
     let previous = settings.duress;
     let change = match request {
         DuressRequest::Set { password, text } => {
             settings.duress = DuressRole::Enabled;
-            SlotChange::Enable { body: duress::decoy_body(settings, &text), password }
+            match duress::decoy_body(settings, &text) {
+                Ok(body) => SlotChange::Enable { body, password },
+                Err(e) => {
+                    settings.duress = previous;
+                    eprintln!("WARN security: refused stage=decoy_compress err={}", e);
+                    return Err(super::file_ops::save_refused_too_large(e).message().to_string());
+                }
+            }
         }
         DuressRequest::Disable => {
             settings.duress = DuressRole::Disabled;
@@ -209,7 +227,7 @@ pub(super) fn stage_request(
         }
     };
     *pending = Some(change);
-    previous
+    Ok(previous)
 }
 
 /// Undo `stage_request` after a failed save: the setting it replaced comes
@@ -356,6 +374,7 @@ mod tests {
         save: Result<(), String>,
         role: RefCell<DuressRole>,
         staged: RefCell<bool>,
+        stage_refused: RefCell<Option<String>>,
         calls: RefCell<Vec<String>>,
     }
 
@@ -370,6 +389,7 @@ mod tests {
             save: Ok(()),
             role: RefCell::new(DuressRole::None),
             staged: RefCell::new(false),
+            stage_refused: RefCell::new(None),
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -403,15 +423,18 @@ mod tests {
             self.calls.borrow_mut().push("backup".into());
             self.backup.clone()
         }
-        fn stage(&self, request: DuressRequest) -> DuressRole {
+        fn stage(&self, request: DuressRequest) -> Result<DuressRole, String> {
             self.calls.borrow_mut().push("stage".into());
+            if let Some(e) = self.stage_refused.borrow_mut().take() {
+                return Err(e);
+            }
             *self.staged.borrow_mut() = true;
             let previous = *self.role.borrow();
             *self.role.borrow_mut() = match request {
                 DuressRequest::Set { .. } => DuressRole::Enabled,
                 DuressRequest::Disable => DuressRole::Disabled,
             };
-            previous
+            Ok(previous)
         }
         fn save(&self) -> Result<(), String> {
             self.calls.borrow_mut().push("save".into());
@@ -437,6 +460,21 @@ mod tests {
         assert_eq!(run_duress(&f), DuressOutcome::Enabled);
         assert_eq!(calls(&f), ["entry", "confirm", "ask Offer", "valid", "backup", "stage", "save", "tell Enabled"]);
         assert_eq!(*f.role.borrow(), DuressRole::Enabled);
+    }
+
+    /// A decoy over the compression cap: told as a failed save, nothing
+    /// saved, nothing to unstage, the claim unchanged.
+    #[test]
+    fn a_decoy_that_cannot_be_compressed_is_refused_before_the_save() {
+        let f = fake(Entry::Offer, set());
+        *f.stage_refused.borrow_mut() = Some("too large".into());
+        assert_eq!(run_duress(&f), DuressOutcome::SaveFailed("too large".into()));
+        assert_eq!(
+            calls(&f),
+            ["entry", "confirm", "ask Offer", "valid", "backup", "stage", "tell SaveFailed(\"too large\")"]
+        );
+        assert!(!*f.staged.borrow());
+        assert_eq!(*f.role.borrow(), DuressRole::None);
     }
 
     #[test]
@@ -540,13 +578,13 @@ mod tests {
     /// What `save_note` seals: the settings header over the note, compressed.
     fn body_of(settings: &crate::settings::Settings, note: &str) -> Zeroizing<String> {
         let combined = Zeroizing::new(settings.serialize(note));
-        Zeroizing::new(crate::features::compression::compress(&combined))
+        Zeroizing::new(crate::features::compression::compress(&combined).unwrap())
     }
 
     /// The settings and note text a session opened with `password` reads.
     fn open_settings(payload: &[u8], password: &str) -> (crate::settings::Settings, String, Option<SlotContext>) {
         let opened = duress::open(payload, password).expect("opens");
-        let text = crate::features::compression::decompress(&opened.text);
+        let text = crate::features::compression::decompress(&opened.text).unwrap();
         let (settings, note) = crate::settings::Settings::parse(&text);
         (settings, note, opened.slots)
     }
@@ -558,7 +596,7 @@ mod tests {
     fn enabling_saves_the_claim_on_the_other_slot_in_the_real_notes() {
         let mut settings = crate::settings::Settings::default();
         let mut pending = None;
-        let previous = stage_request(&mut settings, &mut pending, set_request());
+        let previous = stage_request(&mut settings, &mut pending, set_request()).unwrap();
         assert_eq!(previous, DuressRole::None);
         assert_eq!(settings.duress, DuressRole::Enabled);
         assert!(matches!(&pending, Some(SlotChange::Enable { password, .. }) if password.as_str() == DECOY_PW));
@@ -587,9 +625,9 @@ mod tests {
     fn disabling_saves_a_disabled_claim_and_noise() {
         let mut settings = crate::settings::Settings::default();
         let mut pending = None;
-        stage_request(&mut settings, &mut pending, set_request());
+        stage_request(&mut settings, &mut pending, set_request()).unwrap();
         let (payload, slots) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, None, pending.take(), FAST).unwrap();
-        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable).unwrap();
         assert_eq!(previous, DuressRole::Enabled);
         assert_eq!(settings.duress, DuressRole::Disabled);
         assert!(matches!(pending, Some(SlotChange::Noise)));
@@ -617,21 +655,21 @@ mod tests {
             .collect();
         let mut settings = crate::settings::Settings::default();
         let mut pending = None;
-        stage_request(&mut settings, &mut pending, set_request());
+        stage_request(&mut settings, &mut pending, set_request()).unwrap();
         let (_, slots) = seal_with_change(&body_of(&settings, &big), REAL_PW, None, pending.take(), FAST).unwrap();
-        stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        stage_request(&mut settings, &mut pending, DuressRequest::Disable).unwrap();
         let (disabled, slots) = seal_with_change(&body_of(&settings, &big), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
         // The notes shrink, then the decoy is set again with a short text.
         let (saved, _) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, slots.as_ref(), None, FAST).unwrap();
         assert_eq!(saved.len(), disabled.len());
-        stage_request(&mut settings, &mut pending, set_request());
+        stage_request(&mut settings, &mut pending, set_request()).unwrap();
         let (again, slots) = seal_with_change(&body_of(&settings, "notes"), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
         assert!(again.len() >= disabled.len(), "re-enable shrank {} -> {}", disabled.len(), again.len());
         let (a, b) = { let [a, b] = duress::split(&again).unwrap(); (a.len(), b.len()) };
         assert_eq!(a, b, "both slots keep one size");
         assert_eq!(duress::open(&again, DECOY_PW).unwrap().slots.is_some(), true);
         // Replace: same rule.
-        stage_request(&mut settings, &mut pending, set_request());
+        stage_request(&mut settings, &mut pending, set_request()).unwrap();
         let (replaced, _) = seal_with_change(&body_of(&settings, "n"), REAL_PW, slots.as_ref(), pending.take(), FAST).unwrap();
         assert!(replaced.len() >= again.len());
         let (real, note, _) = open_settings(&replaced, REAL_PW);
@@ -647,19 +685,19 @@ mod tests {
     fn unstaging_restores_the_setting_and_drops_the_change() {
         let mut settings = crate::settings::Settings::default();
         let mut pending = None;
-        let previous = stage_request(&mut settings, &mut pending, set_request());
+        let previous = stage_request(&mut settings, &mut pending, set_request()).unwrap();
         unstage_request(&mut settings, &mut pending, previous);
         assert_eq!(settings.duress, DuressRole::None);
         assert!(pending.is_none());
         let body = body_of(&settings, "notes");
-        assert!(!crate::features::compression::decompress(&body).contains("duress_slot"));
+        assert!(!crate::features::compression::decompress(&body).unwrap().contains("duress_slot"));
         let (payload, new_slots) = seal_with_change(&body, REAL_PW, None, pending.take(), FAST).unwrap();
         assert!(!duress::is_two_slot(&payload) && new_slots.is_none());
         let plain = crate::crypto::decrypt(&payload, REAL_PW).expect("the reader of 2.2.0");
-        assert!(!crate::features::compression::decompress(&plain).contains("duress_slot"));
+        assert!(!crate::features::compression::decompress(&plain).unwrap().contains("duress_slot"));
 
         settings.duress = DuressRole::Enabled;
-        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable);
+        let previous = stage_request(&mut settings, &mut pending, DuressRequest::Disable).unwrap();
         unstage_request(&mut settings, &mut pending, previous);
         assert_eq!(settings.duress, DuressRole::Enabled);
         assert!(pending.is_none());

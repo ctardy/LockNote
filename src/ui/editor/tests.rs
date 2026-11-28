@@ -2141,7 +2141,8 @@
     }
 
     /// Nothing is written, nothing is marked clean when the compression
-    /// refuses: the `?` sits before the encryption and the write.
+    /// refuses: the `?` sits before the encryption (`seal_for_save`, a
+    /// single blob or the duress slots) and the write.
     #[test]
     fn the_save_refuses_over_the_cap_before_encrypting_or_writing() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
@@ -2149,7 +2150,7 @@
         let start = src.find("pub(super) fn save_note(&self)").expect("save_note");
         let body = &src[start..start + src[start..].find("\n    }\n").expect("end of save_note")];
         let cap = body.find("let combined = compress_for_save(&combined)?;").expect("compression cap");
-        for later in ["crypto::encrypt(", "write_data(", "self.mark_clean()"] {
+        for later in ["self.seal_for_save(", "write_data(", "self.mark_clean()"] {
             assert!(body.find(later).unwrap() > cap, "{later} runs before the compression cap");
         }
     }

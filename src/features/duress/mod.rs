@@ -406,8 +406,12 @@ pub fn decoy_settings(base: &crate::settings::Settings) -> crate::settings::Sett
 }
 
 /// The note text of a new decoy holding `text` in one tab, as a save
-/// writes it (settings header, payload, compression).
-pub fn decoy_body(base: &crate::settings::Settings, text: &str) -> Zeroizing<String> {
+/// writes it (settings header, payload, compression). Refused, as a save
+/// is, over the compression cap (written, it could not be read back).
+pub fn decoy_body(
+    base: &crate::settings::Settings,
+    text: &str,
+) -> Result<Zeroizing<String>, crate::features::compression::CompressError> {
     let tabs = vec![crate::features::tabs::NoteTab::with_content(crate::features::payload::DEFAULT_TAB_NAME, text, None)];
     let note = Zeroizing::new(crate::features::payload::compose(
         &tabs,
@@ -418,7 +422,7 @@ pub fn decoy_body(base: &crate::settings::Settings, text: &str) -> Zeroizing<Str
     ));
     let settings = decoy_settings(base);
     let combined = Zeroizing::new(settings.serialize(&note));
-    Zeroizing::new(crate::features::compression::compress(&combined))
+    crate::features::compression::compress(&combined).map(Zeroizing::new)
 }
 
 /// True when `password` opens the other slot: a new password that would

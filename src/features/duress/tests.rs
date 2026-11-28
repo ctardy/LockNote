@@ -439,8 +439,8 @@ fn a_new_decoy_carries_no_secret_of_the_real_notes() {
     assert_eq!(s.duress, DuressRole::None);
     assert_eq!(s.active_tab, 0);
 
-    let body = decoy_body(&base, "milk\r\neggs");
-    let text = crate::features::compression::decompress(&body);
+    let body = decoy_body(&base, "milk\r\neggs").unwrap();
+    let text = crate::features::compression::decompress(&body).unwrap();
     assert!(!text.contains("JBSWY3DPEHPK3PXP") && !text.contains("GEZDGNBVGY3TQOJQ") && !text.contains("Banque"));
     let (parsed_settings, note) = Settings::parse(&text);
     assert_eq!(parsed_settings.duress, DuressRole::None);
@@ -495,8 +495,40 @@ fn an_opened_text_keeps_the_claim_only_with_two_slots() {
     assert_eq!(parse_opened(&settings.serialize(""), Some(&ctx)).0.duress, DuressRole::Disabled);
 }
 
+/// Either slot of a two-slot file goes through the strict decompression:
+/// a slot that cannot be decompressed (over the cap, damaged) is an error
+/// for its password, never an empty note with default settings that a save
+/// would write over that slot; a sound slot reads with its claim
+/// reconciled with the slots of the file.
+#[test]
+fn decode_opened_refuses_a_slot_that_cannot_be_decompressed() {
+    use crate::features::compression::{compress, DecompressError};
+    let mut real = crate::settings::Settings::default();
+    real.duress = DuressRole::Enabled;
+    real.totp_2fa = true;
+    real.totp_2fa_secret = "JBSWY3DPEHPK3PXP".into();
+    let body = compress(&real.serialize("the real notes")).unwrap();
+    let (payload, _) = enable(&body, REAL_PW, "LNGZ:!!!not-valid-base64!!!", DECOY_PW, None, FAST).unwrap();
+
+    let opened = open(&payload, DECOY_PW).unwrap();
+    assert!(opened.slots.is_some());
+    assert_eq!(decode_opened(&opened.text, opened.slots.as_ref()).map(|_| ()), Err(DecompressError::Corrupt("base64")));
+
+    let opened = open(&payload, REAL_PW).unwrap();
+    let (settings, note) = decode_opened(&opened.text, opened.slots.as_ref()).unwrap();
+    assert_eq!(note.as_str(), "the real notes");
+    assert_eq!(settings.duress, DuressRole::Enabled, "the claim holds in a two-slot file");
+    assert!(settings.totp_2fa, "the 2FA check is kept");
+
+    // The same claim in a single blob is reset, as `parse_opened` does.
+    let (settings, _) = decode_opened(&body, None).unwrap();
+    assert_eq!(settings.duress, DuressRole::None);
+}
+
 /// The unlock dialog and the three places that read an opened payload are
-/// wired to the rules above, and to nothing else.
+/// wired to the rules above, and to nothing else. Each reads it through
+/// `decode_opened`: the strict decompression (a note that cannot be read
+/// is refused, never opened empty), then `parse_opened`.
 #[test]
 fn the_unlock_paths_are_wired_to_expect_at_and_parse_opened() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -512,17 +544,29 @@ fn the_unlock_paths_are_wired_to_expect_at_and_parse_opened() {
     let lock_ops = crate::read_source(root.join("ui/editor/lock_ops.rs"));
     assert!(lock_ops.contains("crate::features::duress::open_expecting(&encrypted, pw.as_str(), crate::features::duress::expect_at(crate::features::duress::UnlockAt::Locked(own)))"));
     assert!(!lock_ops.contains("Expect::"));
-    for (file, count, text) in [
-        ("ui/editor/lock_ops.rs", 1, "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref())"),
-        ("ui/editor/lock_ops.rs", 1, "crate::features::duress::parse_opened(&plaintext, slots.as_ref())"),
-        ("ui/mod.rs", 1, "crate::features::duress::parse_opened(&decrypted_text, slots.as_ref())"),
-    ] {
+    const DECODE: &str = "crate::features::duress::decode_opened(&opened.text, slots.as_ref())";
+    // unlock_from_disk (the unlock window after a lock), the lock screen
+    // (unlock_flow) and the startup (startup_flow).
+    for file in ["ui/editor/lock_ops.rs", "ui/editor/unlock_flow.rs", "ui/startup_flow.rs"] {
         let src = crate::read_source(root.join(file));
-        assert_eq!(src.matches(text).count(), count, "{file}: {text}");
-        assert!(!src.contains("duress::reconcile("), "{file} reconciles through parse_opened only");
+        let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+        assert_eq!(code.matches(DECODE).count(), 1, "{file}: {DECODE}");
+        assert!(!code.contains("duress::reconcile("), "{file} reconciles through parse_opened only");
+        assert!(!code.contains("parse_opened("), "{file} reads through decode_opened only");
+        assert!(!code.contains("Settings::parse(") && !code.contains("compression::decompress("), "{file} decodes through decode_opened only");
     }
-    let lock_ops_parse = lock_ops.matches("Settings::parse(").count();
-    assert_eq!(lock_ops_parse, 0, "lock_ops reads an opened payload through parse_opened only");
+    let lock_ops_code = &lock_ops[..lock_ops.find("#[cfg(test)]").unwrap_or(lock_ops.len())];
+    assert!(lock_ops_code.contains("unlock_flow::apply_decrypted(&mut unlock_flow::FormUnlock { form: self }, pw, opened, &self.exe_path);"));
+    let ui = crate::read_source(root.join("ui/mod.rs"));
+    let session = &ui[ui.find("fn run_session(").expect("run_session")..];
+    let session = &session[..session.find("\n}\n").or_else(|| session.find("\r\n}\r\n")).expect("end of run_session")];
+    assert!(session.contains("startup_flow::open_decrypted("), "the startup decodes through the flow");
+    assert!(!session.contains("parse_opened(") && !session.contains("decode_opened(") && !session.contains("compression::decompress("));
+    let decode = crate::read_source(root.join("features/duress/mod.rs"));
+    let decode = &decode[decode.find("pub fn decode_opened(").expect("decode_opened")..];
+    let decode = &decode[..decode.find("\n}\n").expect("end of decode_opened")];
+    assert!(decode.contains("crate::features::compression::decompress(decrypted)?"), "{decode}");
+    assert!(decode.contains("parse_opened(&text, slots)"), "{decode}");
 }
 
 /// Refuter pass 2 (minor): resized side panels of the real notes are a
