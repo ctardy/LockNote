@@ -208,11 +208,22 @@ pub(super) fn stage_request(
     pending: &mut Option<SlotChange>,
     request: DuressRequest,
 ) -> Result<DuressRole, String> {
+    stage_request_bounded(settings, pending, request, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES)
+}
+
+/// `stage_request` with the compression cap as a parameter (tests use a
+/// small one, as `compress_for_save_bounded` does).
+pub(super) fn stage_request_bounded(
+    settings: &mut crate::settings::Settings,
+    pending: &mut Option<SlotChange>,
+    request: DuressRequest,
+    limit: usize,
+) -> Result<DuressRole, String> {
     let previous = settings.duress;
     let change = match request {
         DuressRequest::Set { password, text } => {
             settings.duress = DuressRole::Enabled;
-            match duress::decoy_body(settings, &text) {
+            match duress::decoy_body(settings, &text, limit) {
                 Ok(body) => SlotChange::Enable { body, password },
                 Err(e) => {
                     settings.duress = previous;
@@ -675,6 +686,42 @@ mod tests {
         let (real, note, _) = open_settings(&replaced, REAL_PW);
         assert_eq!(real.duress, DuressRole::Enabled);
         assert!(!note.is_empty());
+    }
+
+    /// A decoy over the compression cap (a small one here) is refused with
+    /// the message of a save refused for its size, and nothing is changed:
+    /// the claim keeps its previous value (a replace keeps Enabled and the
+    /// old decoy, never a false success) and nothing is staged.
+    #[test]
+    fn a_decoy_over_the_cap_is_refused_and_nothing_is_staged() {
+        let _g = crate::features::i18n::test_support::lang_guard();
+        crate::features::i18n::set_language(crate::features::i18n::Language::English);
+        const MIB: usize = 1024 * 1024;
+        let big = || DuressRequest::Set {
+            password: Zeroizing::new(DECOY_PW.into()),
+            text: Zeroizing::new("x".repeat(MIB + 1)),
+        };
+        for before in [DuressRole::None, DuressRole::Enabled, DuressRole::Disabled] {
+            let mut settings = crate::settings::Settings::default();
+            settings.duress = before;
+            let mut pending = None;
+            let refused = stage_request_bounded(&mut settings, &mut pending, big(), MIB);
+            let Err(message) = refused else { panic!("{before:?}: a decoy over the cap was staged") };
+            let expected = t("save.error.too_large").replace("{size}", "2").replace("{limit}", "1");
+            assert_eq!(message, expected, "{before:?}");
+            assert_eq!(settings.duress, before, "the claim is restored");
+            assert!(pending.is_none(), "{before:?}: nothing staged");
+        }
+        // Under the cap, the same request is staged.
+        let mut settings = crate::settings::Settings::default();
+        let mut pending = None;
+        assert_eq!(stage_request_bounded(&mut settings, &mut pending, set_request(), MIB), Ok(DuressRole::None));
+        assert!(matches!(pending, Some(SlotChange::Enable { .. })));
+        // The production stage is the bounded one with the save's cap.
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor/duress_ops.rs"));
+        assert!(src.contains(
+            "    request: DuressRequest,\n) -> Result<DuressRole, String> {\n    stage_request_bounded(settings, pending, request, crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES)\n}"
+        ));
     }
 
     /// Refuter pass 1 (M15): a failed save is undone for real. A failed

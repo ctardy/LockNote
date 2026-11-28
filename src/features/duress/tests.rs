@@ -439,7 +439,7 @@ fn a_new_decoy_carries_no_secret_of_the_real_notes() {
     assert_eq!(s.duress, DuressRole::None);
     assert_eq!(s.active_tab, 0);
 
-    let body = decoy_body(&base, "milk\r\neggs").unwrap();
+    let body = decoy_body(&base, "milk\r\neggs", crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES).unwrap();
     let text = crate::features::compression::decompress(&body).unwrap();
     assert!(!text.contains("JBSWY3DPEHPK3PXP") && !text.contains("GEZDGNBVGY3TQOJQ") && !text.contains("Banque"));
     let (parsed_settings, note) = Settings::parse(&text);
@@ -606,7 +606,7 @@ fn a_new_decoy_carries_no_openbao_setting_of_the_real_notes() {
         ("", "", "", "")
     );
 
-    let body = decoy_body(&base, "milk").unwrap();
+    let body = decoy_body(&base, "milk", crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES).unwrap();
     let text = crate::features::compression::decompress(&body).unwrap();
     for needle in ["hvs.REAL-TEAM-TOKEN", "bao.example", "kv-team", "apps/prod", "openbao_"] {
         assert!(!text.contains(needle), "the decoy body holds {needle}");
