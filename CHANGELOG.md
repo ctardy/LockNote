@@ -152,9 +152,10 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   same window, title and menus. Saving with the duress password changes the
   decoy only; the real notes are kept byte for byte, and the reverse. Unlock
   always tries both, so the time does not tell which one opened (and takes
-  two key derivations). Enabling first writes a safety backup (no backup, no
-  change) and then saves the note and the decoy in one atomic save; Disable
-  replaces the decoy by random data of the same size. Replace and Disable
+  two key derivations; the file grows by about the size of the notes).
+  Enabling first writes a safety backup (no backup, no change) and then
+  saves the note and the decoy in one atomic save; Disable replaces the
+  decoy by random data of the same size. Replace and Disable
   ask first, since the old decoy is not kept in any backup. The lock screen only
   reopens the content it locked. The decoy's session offers nothing that
   could overwrite the real notes. A new password that would open the other

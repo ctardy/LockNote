@@ -1056,12 +1056,14 @@ never the decoy.
   was. (Both contents would then open with one password, and LockNote would
   refuse to open either.)
 - The decoy starts with your language, theme and locks, without your
-  two-factor check, TOTP entries or vault categories.
+  two-factor check, TOTP entries or vault categories, and with side panels
+  at their default width.
 - A full backup or an export made in the decoy holds the decoy only. An
   import replaces the content that is open (the decoy in the decoy), never
   the other one.
 - Unlocking tries both contents every time, so it takes about twice as long
-  as before, whichever password you type.
+  as before, whichever password you type. The file also grows by about the
+  size of your notes: the decoy is padded to their size.
 - Once set (even after **Disable**), the file can no longer be opened by
   LockNote 2.2 or older: their unlock window shows a cryptographic error
   (invalid Argon2 parameters), not counted as an attempt; in rare cases it
@@ -1087,7 +1089,8 @@ never the decoy.
   File > Safety backups window if they could betray you; keep a copy
   elsewhere.
 - Someone in the decoy who knows LockNote may notice the missing
-  **Duress password...** button.
+  **Duress password...** button, and the Security window that is shorter
+  for lack of it.
 - In the decoy, Change password can test guesses at your real password:
   "This password cannot be used for this note" answers a guess that opens
   your notes (one key derivation per try, no attempt limit). A copy of the
@@ -1099,7 +1102,7 @@ never the decoy.
 - The decoy and your notes share the safety backups folder and its
   retention: periodic backups made in the decoy can push the automatic
   backups of your notes out of the newest ones kept (the safety backup of
-  the setup is manual, never purged). A password change in the decoy offers
+  the setup is manual: the retention never purges it). A password change in the decoy offers
   to delete every safety backup, those of your notes included.
 - `import.log`, written in clear next to the backups, records a manual
   safety backup at the moment the duress password is set.
