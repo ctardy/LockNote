@@ -176,6 +176,90 @@ mod tests {
         }
     }
 
+    /// The window, with the slots it was handed recorded.
+    #[derive(Default)]
+    struct SlotsFake {
+        restored: Option<(String, crate::settings::DuressRole, String, Option<crate::features::duress::SlotContext>)>,
+    }
+
+    impl UnlockSteps for SlotsFake {
+        fn restore(
+            &mut self,
+            password: Zeroizing<String>,
+            settings: crate::settings::Settings,
+            note_text: Zeroizing<String>,
+            slots: Option<crate::features::duress::SlotContext>,
+        ) {
+            assert!(self.restored.is_none(), "restored twice");
+            self.restored = Some((password.to_string(), settings.duress, note_text.to_string(), slots));
+        }
+        fn refuse(&mut self, message: &str) {
+            panic!("refused: {message}");
+        }
+    }
+
+    const FAST: crate::features::duress::Kdf = (8, 1, 1);
+    const REAL_PW: &str = "real password 1";
+    const DECOY_PW: &str = "groceries-2026";
+
+    /// The slots of the content that opened reach the restored editor, its
+    /// own slot and the other one as read: without them a duress session
+    /// would save a single blob under its password over the whole file, the
+    /// real notes lost (`seal_with_change` with no slots).
+    #[test]
+    fn the_slots_of_the_slot_that_opened_reach_the_restored_editor() {
+        use crate::features::{compression, duress};
+        use crate::settings::DuressRole;
+        let mut real = crate::settings::Settings::default();
+        real.duress = DuressRole::Enabled;
+        let real_body = compression::compress(&real.serialize("the real notes")).unwrap();
+        let decoy_body = compression::compress(&crate::settings::Settings::default().serialize("milk")).unwrap();
+        let (payload, ctx) = duress::enable(&real_body, REAL_PW, &decoy_body, DECOY_PW, None, FAST).unwrap();
+        let [first, second] = duress::split(&payload).unwrap();
+        for (password, own, note, claim) in
+            [(REAL_PW, ctx.own(), "the real notes", DuressRole::Enabled), (DECOY_PW, 1 - ctx.own(), "milk", DuressRole::None)]
+        {
+            let opened = duress::open(&payload, password).unwrap();
+            let mut f = SlotsFake::default();
+            assert!(apply_decrypted(&mut f, Zeroizing::new(password.into()), opened, &exe()), "{password}");
+            let (pw, role, text, slots) = f.restored.expect("restored");
+            let slots = slots.unwrap_or_else(|| panic!("{password}: the editor got no slots"));
+            assert_eq!(slots.own(), own, "{password}");
+            assert_eq!(slots.other(), if own == 0 { second } else { first }, "{password}: the other slot as read");
+            assert_eq!((pw.as_str(), text.as_str()), (password, note));
+            assert_eq!(role, claim, "{password}: the claim, reconciled with the file");
+        }
+    }
+
+    /// Wiring (what a fake cannot see): each of the three unlocks installs
+    /// the slots it was handed, those of the content that opened, once and
+    /// before the note is loaded. Without that line a duress session keeps
+    /// no slots, and its next save writes a single blob over the file.
+    #[test]
+    fn every_unlock_installs_the_slots_that_opened() {
+        let editor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let lock = crate::read_source(editor.join("lock_ops.rs"));
+        let mod_rs = crate::read_source(editor.join("mod.rs"));
+        let body = |src: &str, head: &str| -> String {
+            let start = src.find(head).unwrap_or_else(|| panic!("{head}"));
+            src[start..start + src[start..].find("\n    }\n").unwrap_or_else(|| panic!("end of {head}"))].to_string()
+        };
+        for (fun, install) in [
+            (body(&lock, "    pub(super) fn unlock_from_disk(&self) -> bool {"), "*self.slots.borrow_mut() = slots;"),
+            (body(&lock, "    pub(super) fn restore_after_unlock("), "*self.slots.borrow_mut() = slots;"),
+            (body(&mod_rs, "    pub fn run("), "*form.slots.borrow_mut() = slots;"),
+        ] {
+            assert_eq!(fun.matches(install).count(), 1, "{fun}");
+            assert_eq!(fun.matches("slots.borrow_mut()").count(), 1, "a second write of the slots: {fun}");
+            assert_eq!(fun.matches("let slots").count(), if fun.contains("unlock_from_disk") { 1 } else { 0 }, "{fun}");
+            let at = fun.find(install).unwrap();
+            assert!(at < fun.find("load_payload(").expect("load_payload"), "{fun}");
+        }
+        let disk = body(&lock, "    pub(super) fn unlock_from_disk(&self) -> bool {");
+        let taken = disk.find("let slots = opened.slots;\n").expect("slots taken from what opened");
+        assert!(taken < disk.find("*self.slots.borrow_mut() = slots;").unwrap(), "{disk}");
+    }
+
     /// Wiring (what a fake cannot see): the inline unlock hands the
     /// decrypted text to `apply_decrypted` on the real window, and the
     /// window's refusal only shows the error on the lock card.

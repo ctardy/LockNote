@@ -115,6 +115,56 @@ mod tests {
         assert!(f.opened.is_none());
     }
 
+    /// A real two-slot file: the real notes (with their claim on the other
+    /// slot) under `REAL_PW`, a decoy under `DECOY_PW`, both compressed as a
+    /// save writes them. Returns the payload and the real session's slots.
+    fn two_slot_file() -> (Vec<u8>, crate::features::duress::SlotContext) {
+        use crate::features::{compression, duress};
+        let mut real = crate::settings::Settings::default();
+        real.duress = crate::settings::DuressRole::Enabled;
+        let real_body = compression::compress(&real.serialize("the real notes")).unwrap();
+        let decoy_body = compression::compress(&crate::settings::Settings::default().serialize("milk")).unwrap();
+        duress::enable(&real_body, REAL_PW, &decoy_body, DECOY_PW, None, FAST).unwrap()
+    }
+    const FAST: crate::features::duress::Kdf = (8, 1, 1);
+    const REAL_PW: &str = "real password 1";
+    const DECOY_PW: &str = "groceries-2026";
+
+    /// The cases of `two_slot_file`: password, slot that opens, note, claim.
+    fn two_slot_cases(
+        ctx: &crate::features::duress::SlotContext,
+    ) -> [(&'static str, usize, &'static str, crate::settings::DuressRole); 2] {
+        use crate::settings::DuressRole;
+        [(REAL_PW, ctx.own(), "the real notes", DuressRole::Enabled), (DECOY_PW, 1 - ctx.own(), "milk", DuressRole::None)]
+    }
+
+    /// The slots of the content that opened reach the editor, its own slot
+    /// and the other one as read: without them a duress session would save
+    /// a single blob under its password over the whole file, the real notes
+    /// lost (`seal_with_change` with no slots).
+    #[test]
+    fn the_slots_of_the_slot_that_opened_reach_the_editor_at_startup() {
+        let (payload, ctx) = two_slot_file();
+        let [first, second] = crate::features::duress::split(&payload).unwrap();
+        for (password, own, note, claim) in two_slot_cases(&ctx) {
+            let opened = crate::features::duress::open(&payload, password).unwrap();
+            let mut got = None;
+            let ok = open_decrypted(
+                opened,
+                r"X:\notes\LockNote.exe",
+                |settings, note_text, slots| got = Some((settings.duress, note_text.to_string(), slots)),
+                |log, _| panic!("{password}: refused {log}"),
+            );
+            assert!(ok, "{password}");
+            let (role, text, slots) = got.expect("opened");
+            let slots = slots.unwrap_or_else(|| panic!("{password}: the editor got no slots"));
+            assert_eq!(slots.own(), own, "{password}");
+            assert_eq!(slots.other(), if own == 0 { second } else { first }, "{password}: the other slot as read");
+            assert_eq!(text, note, "{password}");
+            assert_eq!(role, claim, "{password}: the claim, reconciled with the file");
+        }
+    }
+
     /// A sound note (compressed, or legacy plain text without the prefix)
     /// is opened once with its own settings, the 2FA kept.
     #[test]
