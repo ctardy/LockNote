@@ -654,6 +654,9 @@ fn build_en() -> Dict {
     m.insert("audit.skip.ssh", "SSH key");
     m.insert("audit.skip.otpauth", "otpauth:// link");
     m.insert("audit.open", "Open in vault");
+    m.insert("audit.section.old", "Unchanged for more than a year ({n})");
+    m.insert("audit.old.age", "value changed {days} days ago");
+    m.insert("audit.summary.old", "{old} unchanged for more than a year.");
     // OpenBao sync (Tools > Sync with OpenBao...)
     m.insert("menu.tools.openbao", "Sync with &OpenBao...");
     m.insert("openbao.title", "Sync with OpenBao");
@@ -1528,6 +1531,9 @@ fn build_fr() -> Dict {
     m.insert("audit.skip.ssh", "cl\u{00e9} SSH");
     m.insert("audit.skip.otpauth", "lien otpauth://");
     m.insert("audit.open", "Ouvrir dans le coffre");
+    m.insert("audit.section.old", "Inchang\u{00e9}s depuis plus d'un an ({n})");
+    m.insert("audit.old.age", "valeur modifi\u{00e9}e il y a {days} jours");
+    m.insert("audit.summary.old", "{old} inchang\u{00e9}s depuis plus d'un an.");
     // OpenBao sync (Tools > Sync with OpenBao...)
     m.insert("menu.tools.openbao", "Synchroniser avec &OpenBao...");
     m.insert("openbao.title", "Synchroniser avec OpenBao");
@@ -2395,6 +2401,9 @@ fn build_es() -> Dict {
     m.insert("audit.skip.ssh", "clave SSH");
     m.insert("audit.skip.otpauth", "enlace otpauth://");
     m.insert("audit.open", "Abrir en la b\u{00f3}veda");
+    m.insert("audit.section.old", "Sin cambios desde hace m\u{00e1}s de un a\u{00f1}o ({n})");
+    m.insert("audit.old.age", "valor cambiado hace {days} d\u{00ed}as");
+    m.insert("audit.summary.old", "{old} sin cambios desde hace m\u{00e1}s de un a\u{00f1}o.");
     // OpenBao sync (Tools > Sync with OpenBao...)
     m.insert("menu.tools.openbao", "Sincronizar con &OpenBao...");
     m.insert("openbao.title", "Sincronizar con OpenBao");
@@ -3263,6 +3272,9 @@ fn build_de() -> Dict {
     m.insert("audit.skip.ssh", "SSH-Schl\u{00fc}ssel");
     m.insert("audit.skip.otpauth", "otpauth://-Link");
     m.insert("audit.open", "Im Tresor \u{00f6}ffnen");
+    m.insert("audit.section.old", "Seit mehr als einem Jahr unver\u{00e4}ndert ({n})");
+    m.insert("audit.old.age", "Wert vor {days} Tagen ge\u{00e4}ndert");
+    m.insert("audit.summary.old", "{old} seit mehr als einem Jahr unver\u{00e4}ndert.");
     // OpenBao sync (Tools > Sync with OpenBao...)
     m.insert("menu.tools.openbao", "Mit &OpenBao synchronisieren...");
     m.insert("openbao.title", "Mit OpenBao synchronisieren");

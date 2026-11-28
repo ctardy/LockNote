@@ -77,6 +77,13 @@ pub(crate) fn rows(report: &Report, t: &dyn Fn(&str) -> String) -> Vec<Row> {
             out.push(Row { text: format!("    {}: {}", label(&w.item), reasons.join(", ")), target: Some(w.item.clone()) });
         }
     }
+    if !report.old.is_empty() {
+        out.push(heading(t("audit.section.old").replace("{n}", &report.old.len().to_string())));
+        for o in &report.old {
+            let age = t("audit.old.age").replace("{days}", &o.days.to_string());
+            out.push(Row { text: format!("    {}: {}", label(&o.item), age), target: Some(o.item.clone()) });
+        }
+    }
     if !report.skipped.is_empty() {
         out.push(heading(t("audit.section.skipped").replace("{n}", &report.skipped.len().to_string())));
         for s in &report.skipped {
@@ -86,18 +93,25 @@ pub(crate) fn rows(report: &Report, t: &dyn Fn(&str) -> String) -> Vec<Row> {
     out
 }
 
-/// The line above the list.
+/// The line above the list: the duplicates and weak values, then the
+/// passwords unchanged for more than a year when there are some.
 pub(crate) fn summary(report: &Report, t: &dyn Fn(&str) -> String) -> String {
     if report.total == 0 {
         return t("audit.summary.empty");
     }
-    if report.duplicates.is_empty() && report.weak.is_empty() {
-        return t("audit.summary.clean").replace("{total}", &report.total.to_string());
+    let mut out = if report.duplicates.is_empty() && report.weak.is_empty() {
+        t("audit.summary.clean").replace("{total}", &report.total.to_string())
+    } else {
+        t("audit.summary.found")
+            .replace("{total}", &report.total.to_string())
+            .replace("{dup}", &report.duplicate_count().to_string())
+            .replace("{weak}", &report.weak.len().to_string())
+    };
+    if !report.old.is_empty() {
+        out.push(' ');
+        out.push_str(&t("audit.summary.old").replace("{old}", &report.old.len().to_string()));
     }
-    t("audit.summary.found")
-        .replace("{total}", &report.total.to_string())
-        .replace("{dup}", &report.duplicate_count().to_string())
-        .replace("{weak}", &report.weak.len().to_string())
+    out
 }
 
 pub struct VaultAuditDialog;
@@ -201,7 +215,7 @@ impl VaultAuditDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::vault::audit::{audit, Skipped, Weak};
+    use crate::features::vault::audit::{audit, audit_at, Old, Skipped, Weak, OLD_AFTER_SECS};
     use crate::features::vault::SecretEntry;
 
     fn tr(key: &str) -> String {
@@ -222,6 +236,7 @@ mod tests {
             duplicates: vec![vec![item(0, "A"), item(2, "B")]],
             weak: vec![Weak { item: item(1, "W"), reasons: vec![WeakReason::TooShort, WeakReason::Common] }],
             skipped: vec![Skipped { item: item(3, "K"), why: Skip::SshKey }],
+            old: vec![Old { item: item(4, "O"), days: 400 }],
         };
         let r = rows(&report, &tr);
         let texts: Vec<&str> = r.iter().map(|r| r.text.as_str()).collect();
@@ -234,12 +249,14 @@ mod tests {
                 "        B (C)",
                 "<audit.section.weak>",
                 "    W (C): <audit.reason.short>, <audit.reason.common>",
+                "<audit.section.old>",
+                "    O (C): <audit.old.age>",
                 "<audit.section.skipped>",
                 "    K (C): <audit.skip.ssh>",
             ]
         );
         let targets: Vec<Option<usize>> = r.iter().map(|r| r.target.as_ref().map(|i| i.index)).collect();
-        assert_eq!(targets, [None, None, Some(0), Some(2), None, Some(1), None, Some(3)]);
+        assert_eq!(targets, [None, None, Some(0), Some(2), None, Some(1), None, Some(4), None, Some(3)]);
     }
 
     /// A name or category holding a placeholder is shown as it is: the row
@@ -273,6 +290,12 @@ mod tests {
         let weak_only = audit(&[SecretEntry::in_category("A", "aaaa", "General")]);
         assert!(weak_only.duplicates.is_empty() && !weak_only.weak.is_empty(), "{weak_only:?}");
         assert_eq!(summary(&weak_only, &tr), "<audit.summary.found>");
+        // Old passwords alone: the clean line, then the old one.
+        let now = 1_800_000_000;
+        let old_only = audit_at(&[SecretEntry::in_category("A", "t7#Kq9!vWz2@Lp", "General").with_history(None, Some(now - OLD_AFTER_SECS - 1))], Some(now));
+        assert!(old_only.duplicates.is_empty() && old_only.weak.is_empty() && old_only.old.len() == 1, "{old_only:?}");
+        assert_eq!(summary(&old_only, &tr), "<audit.summary.clean> <audit.summary.old>");
+        assert_eq!(rows(&old_only, &tr).len(), 2);
     }
 
     #[test]
@@ -289,16 +312,23 @@ mod tests {
     fn the_texts_exist_in_every_language_with_their_placeholders() {
         use crate::features::i18n::{get, set_language, Language};
         let _g = crate::features::i18n::test_support::lang_guard();
-        let report = audit(&[
-            SecretEntry::in_category("A", "same-Value-42!x", "General"),
-            SecretEntry::in_category("B", "same-Value-42!x", "General"),
-            SecretEntry::in_category("C", "aaaa", "General"),
-        ]);
+        let now = 1_800_000_000;
+        let report = audit_at(
+            &[
+                SecretEntry::in_category("A", "same-Value-42!x", "General"),
+                SecretEntry::in_category("B", "same-Value-42!x", "General"),
+                SecretEntry::in_category("C", "aaaa", "General"),
+                SecretEntry::in_category("D", "t7#Kq9!vWz2@Lp", "General").with_history(None, Some(now - 500 * 86_400)),
+            ],
+            Some(now),
+        );
+        assert_eq!(report.old.len(), 1);
         for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
             set_language(lang);
             let tr = |k: &str| get(k).to_string();
             let s = summary(&report, &tr);
-            assert!(s.contains('3') && s.contains('2') && s.contains('1') && !s.contains('{'), "{lang:?}: {s}");
+            assert!(s.contains('4') && s.contains('2') && s.contains('1') && !s.contains('{'), "{lang:?}: {s}");
+            assert!(rows(&report, &tr).iter().any(|r| r.text.contains("500")), "{lang:?}: the age in days");
             for row in rows(&report, &tr) {
                 assert!(!row.text.contains('{') && !row.text.contains("audit."), "{lang:?}: {}", row.text);
             }
@@ -306,6 +336,7 @@ mod tests {
                 "audit.reason.short", "audit.reason.oneclass", "audit.reason.sequence", "audit.reason.repetition",
                 "audit.reason.common", "audit.skip.empty", "audit.skip.multiline", "audit.skip.ssh",
                 "audit.skip.otpauth", "audit.title", "audit.open", "audit.section.skipped",
+                "audit.section.old", "audit.old.age", "audit.summary.old",
             ] {
                 assert!(!get(key).starts_with('['), "{key} missing for {lang:?}");
             }

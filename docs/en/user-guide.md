@@ -843,6 +843,9 @@ a read-only window:
   (only lower case, only digits...), a sequence (abc, 321), a repetition (aaa,
   abab) or a very common password (password, azerty, 123456..., also with
   digits or symbols after it, such as "Password123!" or "123456!!");
+- **Unchanged for more than a year**: passwords whose value last changed more
+  than a year ago, with their age in days (secrets saved before LockNote kept
+  the date of change are not listed here);
 - **Not checked: not a password**: SSH keys, otpauth:// links, values on
   several lines and empty values. They are not judged on strength, but still
   compared for duplicates.
@@ -874,7 +877,9 @@ server, and nothing is deleted from the vault.
    `<secret>/<field>`.
 
 Secrets with the same name in another category are never touched; a secret
-removed from the server stays in the vault. Skipped and counted in the
+removed from the server stays in the vault. A value replaced by the import is
+kept as the secret's previous value, and the change is dated, as when you
+edit it. Skipped and counted in the
 preview: sub-folders, deleted secrets, names that are invalid (brackets,
 invisible characters, more than 200 characters) and values holding a NUL
 character or larger than 256 KiB. A path whose secrets add up to more than

@@ -10,7 +10,7 @@
 // `AuditSteps`, driven by a recording fake in the tests below.
 //
 // Logs: counts only (`vault_audit: report total=.. duplicates=.. weak=..
-// skipped=..`), never a name or a value.
+// skipped=.. old=..`), never a name or a value.
 
 #[allow(unused_imports)]
 use super::*;
@@ -38,12 +38,13 @@ pub(super) fn run<S: AuditSteps>(s: &S) {
     let epoch = s.epoch();
     let report = s.collect_report();
     eprintln!(
-        "INFO vault_audit: report total={} duplicate_groups={} duplicates={} weak={} skipped={}",
+        "INFO vault_audit: report total={} duplicate_groups={} duplicates={} weak={} skipped={} old={}",
         report.total,
         report.duplicates.len(),
         report.duplicate_count(),
         report.weak.len(),
-        report.skipped.len()
+        report.skipped.len(),
+        report.old.len()
     );
     let Some(item) = s.show_dialog(report) else { return };
     // A lock (curtain) while the window was open: the choice is dropped.
@@ -71,7 +72,8 @@ impl AuditSteps for FormAuditSteps<'_> {
         self.form.still_valid(epoch)
     }
     fn collect_report(&self) -> Report {
-        self.form.vault_panel.audit()
+        // An unreadable clock is logged (vault_now) and lists nothing as old.
+        self.form.vault_panel.audit(self.form.vault_now())
     }
     fn show_dialog(&self, report: Report) -> Option<Item> {
         crate::ui::dialogs::vault_audit::VaultAuditDialog::show(report, Some(self.form.window.handle))
@@ -220,12 +222,12 @@ mod tests {
         let code = &ops[..ops.find("#[cfg(test)]").expect("test module")];
         assert!(code.contains("self.form.still_valid(epoch)"));
         assert!(code.contains("self.form.input_blocked()"));
-        assert!(code.contains("self.form.vault_panel.audit()"));
+        assert!(code.contains("self.form.vault_panel.audit(self.form.vault_now())"), "the audit is made at the window's clock");
         assert!(code.contains("run(&FormAuditSteps { form: self })"));
         let table = crate::read_source(dir.join("editor").join("palette_ops.rs"));
         assert!(table.contains("VaultAudit => &self.menu_tools_vault_audit,"));
         assert!(table.contains("VaultAudit => self.on_vault_audit(),"));
         let panel = crate::read_source(dir.join("vault_panel.rs"));
-        assert!(panel.contains("crate::features::vault::audit::audit(&self.secrets.borrow())"));
+        assert!(panel.contains("crate::features::vault::audit::audit_at(&self.secrets.borrow(), now)"));
     }
 }

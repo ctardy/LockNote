@@ -19,13 +19,21 @@
 //   or followed by digits and symbols ("Password123!");
 // - duplicate: the same value, exactly (case and spaces count), as at least
 //   one other secret, empty values excepted. Values not checked for strength
-//   are still compared: the same key stored twice is reported.
+//   are still compared: the same key stored twice is reported;
+// - old: a password (checked for strength) whose value last changed more
+//   than a year ago (`OLD_AFTER_SECS`), from the date of change kept with
+//   each secret. A secret without a date (written before dates were kept)
+//   or a clock that cannot be read flags nothing: no age is guessed.
 
 use super::SecretEntry;
 use zeroize::Zeroizing;
 
 /// Values shorter than this (in characters) are weak.
 pub const MIN_LENGTH: usize = 12;
+
+/// A password whose value is older than this (365 days, in seconds) is
+/// listed as unchanged for more than a year.
+pub const OLD_AFTER_SECS: u64 = 365 * 24 * 60 * 60;
 
 /// The short built-in list of very common passwords (lower case). Small on
 /// purpose: it catches the obvious, it is not a dictionary.
@@ -75,6 +83,14 @@ pub struct Skipped {
     pub why: Skip,
 }
 
+/// A password unchanged for more than `OLD_AFTER_SECS`: its age in whole
+/// days (its date of change is shown by the vault panel).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Old {
+    pub item: Item,
+    pub days: u64,
+}
+
 /// What the audit found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
@@ -87,6 +103,8 @@ pub struct Report {
     pub weak: Vec<Weak>,
     /// Values not checked for strength, by index.
     pub skipped: Vec<Skipped>,
+    /// Passwords unchanged for more than a year, by index.
+    pub old: Vec<Old>,
 }
 
 impl Report {
@@ -96,9 +114,25 @@ impl Report {
     }
 }
 
-/// Audit the vault. No log here: the flow (`vault_audit_ops`) logs the
-/// counts, never a name or a value.
+/// `audit_at` without a clock: nothing is listed as old.
+#[cfg(test)]
 pub fn audit(secrets: &[SecretEntry]) -> Report {
+    audit_at(secrets, None)
+}
+
+/// The age in whole days of a value changed at `modified`, when it is
+/// older than a year at `now`. Unknown either way (no date kept, clock
+/// unreadable): not old. A date in the future (clock moved back): not old.
+pub fn is_old(modified: Option<u64>, now: Option<u64>) -> Option<u64> {
+    let (m, n) = (modified?, now?);
+    let age = n.checked_sub(m)?;
+    (age > OLD_AFTER_SECS).then_some(age / 86_400)
+}
+
+/// Audit the vault at `now` (Unix seconds UTC, `None`: clock unreadable).
+/// No log here: the flow (`vault_audit_ops`) logs the counts, never a name
+/// or a value.
+pub fn audit_at(secrets: &[SecretEntry], now: Option<u64>) -> Report {
     let item = |i: usize| Item { index: i, name: secrets[i].name.clone(), category: secrets[i].category.clone() };
 
     // Duplicates: indexes of the non-empty values, sorted by the borrowed
@@ -121,6 +155,7 @@ pub fn audit(secrets: &[SecretEntry]) -> Report {
 
     let mut weak = Vec::new();
     let mut skipped = Vec::new();
+    let mut old = Vec::new();
     for (i, entry) in secrets.iter().enumerate() {
         if let Some(why) = not_a_password(&entry.value, &entry.category) {
             skipped.push(Skipped { item: item(i), why });
@@ -130,8 +165,11 @@ pub fn audit(secrets: &[SecretEntry]) -> Report {
         if !reasons.is_empty() {
             weak.push(Weak { item: item(i), reasons });
         }
+        if let Some(days) = is_old(entry.modified, now) {
+            old.push(Old { item: item(i), days });
+        }
     }
-    Report { total: secrets.len(), duplicates, weak, skipped }
+    Report { total: secrets.len(), duplicates, weak, skipped, old }
 }
 
 /// Why `value` is not a password to check, if it is not one.
@@ -257,6 +295,37 @@ mod tests {
 
     fn names(items: &[Item]) -> Vec<&str> {
         items.iter().map(|i| i.name.as_str()).collect()
+    }
+
+    #[test]
+    fn a_password_unchanged_for_more_than_a_year_is_old() {
+        const NOW: u64 = 1_800_000_000;
+        const DAY: u64 = 86_400;
+        let dated = |name: &str, value: &str, modified: Option<u64>| s(name, value, "General").with_history(None, modified);
+        let secrets = [
+            dated("fresh", "t7#Kq9!vWz2@Lp", Some(NOW - 10 * DAY)),
+            dated("year", "x9#Kq9!vWz2@Lp", Some(NOW - OLD_AFTER_SECS)),
+            dated("older", "y8#Kq9!vWz2@Lp", Some(NOW - OLD_AFTER_SECS - 1)),
+            dated("ancient weak", "abc", Some(NOW - 800 * DAY)),
+            dated("undated", "z7#Kq9!vWz2@Lp", None),
+            dated("future", "w6#Kq9!vWz2@Lp", Some(NOW + DAY)),
+            dated("old key", "ssh-ed25519 AAAA x", Some(NOW - 800 * DAY)),
+            dated("old empty", "", Some(NOW - 800 * DAY)),
+        ];
+        let r = audit_at(&secrets, Some(NOW));
+        let old: Vec<(&str, u64)> = r.old.iter().map(|o| (o.item.name.as_str(), o.days)).collect();
+        // Exactly a year is not more than a year; a weak one is listed in
+        // both sections; a key or an empty value is not a password to renew.
+        assert_eq!(old, [("older", 365), ("ancient weak", 800)]);
+        assert_eq!(r.old[0].item, Item { index: 2, name: "older".into(), category: "General".into() });
+        assert_eq!(r.weak.iter().map(|w| w.item.name.as_str()).collect::<Vec<_>>(), ["ancient weak"]);
+        // No clock, no age: nothing is old.
+        assert!(audit_at(&secrets, None).old.is_empty());
+        assert!(audit(&secrets).old.is_empty());
+        assert_eq!(is_old(Some(0), Some(OLD_AFTER_SECS + 1)), Some(365));
+        assert_eq!(is_old(None, Some(NOW)), None);
+        assert_eq!(is_old(Some(NOW), None), None);
+        assert_eq!(is_old(Some(NOW + 1), Some(NOW)), None);
     }
 
     #[test]

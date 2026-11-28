@@ -939,6 +939,10 @@ commandes) liste, dans une fenêtre en lecture seule :
   une répétition (aaa, abab) ou un mot de passe très courant (password,
   azerty, 123456..., y compris suivi de chiffres ou de symboles, comme
   « Password123! » ou « 123456!! ») ;
+- **Inchangés depuis plus d'un an** : les mots de passe dont la valeur a été
+  modifiée il y a plus d'un an, avec leur âge en jours (les secrets
+  enregistrés avant que LockNote garde la date de modification n'y figurent
+  pas) ;
 - **Non vérifiés : pas un mot de passe** : les clés SSH, les liens
   otpauth://, les valeurs sur plusieurs lignes et les valeurs vides. Leur
   solidité n'est pas jugée, mais les doublons sont quand même cherchés.
@@ -972,7 +976,9 @@ jamais envoyé au serveur, et rien n'est supprimé du coffre.
    secret du coffre nommé `<secret>/<champ>`.
 
 Les secrets de même nom dans une autre catégorie ne sont jamais touchés ; un
-secret retiré du serveur reste dans le coffre. Ignorés et comptés dans
+secret retiré du serveur reste dans le coffre. Une valeur remplacée par
+l'import est gardée comme valeur précédente du secret, et la modification
+est datée, comme quand vous la modifiez vous-même. Ignorés et comptés dans
 l'aperçu : les sous-dossiers, les secrets supprimés, les noms invalides
 (crochets, caractères invisibles, plus de 200 caractères) et les valeurs qui
 contiennent un caractère NUL ou dépassent 256 Kio. Un chemin dont les

@@ -140,8 +140,8 @@ impl VaultPanel {
     /// The audit of the secrets (Tools > Vault Audit...), made on the
     /// panel's own borrow: no value is copied or handed out, the report
     /// holds names, categories and indexes only.
-    pub fn audit(&self) -> crate::features::vault::audit::Report {
-        crate::features::vault::audit::audit(&self.secrets.borrow())
+    pub fn audit(&self, now: Option<u64>) -> crate::features::vault::audit::Report {
+        crate::features::vault::audit::audit_at(&self.secrets.borrow(), now)
     }
 
     /// Get a secret by global index.

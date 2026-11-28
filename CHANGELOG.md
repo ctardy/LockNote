@@ -27,7 +27,10 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   checked for strength (still compared for duplicates). Names and categories
   only, never a value; everything runs on this computer, nothing is sent.
   Double click (or Open in vault) opens the vault panel on the secret. A lock
-  closes the window.
+  closes the window. With the date of change kept for each secret, it also
+  lists the passwords whose value has not changed for more than a year (with
+  their age in days); a secret saved before dates were kept is never listed
+  there.
 
 ### Changed
 - **Housekeeping** (no change in behaviour): the unused Settings dialog
@@ -132,8 +135,9 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   field becomes a secret `<secret>/<field>` in the category **OpenBao**
   (created on the first import). Before anything changes, a preview lists the
   secrets to add and those whose value would be replaced (names only) and
-  asks; a local secret is never overwritten without that answer and never
-  deleted. HTTPS only (plain http only to 127.0.0.1 / localhost),
+  asks; a replaced value is kept as the secret's previous value and the
+  change dated, as an edit in the vault panel; a local secret is never
+  overwritten without that answer and never deleted. HTTPS only (plain http only to 127.0.0.1 / localhost),
   certificates checked against the Windows store, no redirect followed, 20 s
   timeout per request and 2 min for the whole fetch, 1 MiB per answer, 500
   keys per folder, 256 KiB per value (a larger one is skipped and counted),
