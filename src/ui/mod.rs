@@ -24,6 +24,7 @@ pub mod side_panel;
 pub mod capture_exclusion;
 pub mod high_contrast;
 pub mod accessibility;
+mod startup_flow;
 
 fn t(key: &str) -> String {
     crate::features::i18n::get(key).to_string()
@@ -315,58 +316,55 @@ fn run_session(exe_path: PathBuf) {
                     // The decrypted text (wrapped by `crypto::decrypt`, issue
                     // #42), its decompressed form and the note read from it
                     // are in wrappers, wiped on drop on every way out (#41).
-                    // Decompress after decryption, then read the settings
-                    // and the note (duress: the claim on a second slot holds
-                    // only in a file that has one, `parse_opened` reconciles
-                    // it). A note that cannot be decompressed is not opened
-                    // (never an empty note with default settings, nor the
-                    // raw compressed text, that a save would write over the
-                    // real one): shown, logged, then the same way out as a
-                    // cancel, nothing written.
-                    let slots = opened.slots;
-                    let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());
-                    drop(opened.text);
-                    let (mut settings, mut note_text) = match decoded {
-                        Ok(read) => read,
-                        Err(e) => {
-                            eprintln!("ERROR startup: refused stage=decompress reason={} err={}", e.reason(), e);
-                            crate::storage::log_swap_event(&format!(
-                                "startup stopped (decompress): exe={} reason={} err={}",
-                                exe_path.display(),
-                                e.reason(),
-                                e
-                            ));
-                            startup_error("LockNote", &open_failed_message(&crate::ui::decompress_error_message(&e)));
-                            return;
-                        }
-                    };
+                    // Decompress after decryption, in startup_flow (tested
+                    // with fakes), through `duress::decode_opened` (the claim
+                    // on a second slot holds only in a file that has one). A
+                    // note that cannot be decompressed is not opened (never
+                    // an empty note with default settings, nor the raw
+                    // compressed text, that a save would write over the real
+                    // one): the refusal is logged and shown, then the session
+                    // ends as a cancel does, nothing written. Only the open
+                    // closure owns the password and opens the editor; nothing
+                    // follows the decision.
+                    let exe = exe_path.display().to_string();
+                    startup_flow::open_decrypted(
+                        opened,
+                        &exe,
+                        move |mut settings, mut note_text, slots| {
+                            // Initialize i18n language from saved settings (before any further dialogs)
+                            {
+                                let i18n_lang = match settings.language {
+                                    crate::settings::Language::En => crate::features::i18n::Language::English,
+                                    crate::settings::Language::Fr => crate::features::i18n::Language::French,
+                                    crate::settings::Language::Es => crate::features::i18n::Language::Spanish,
+                                    crate::settings::Language::De => crate::features::i18n::Language::German,
+                                };
+                                crate::features::i18n::set_language(i18n_lang);
+                            }
 
-                    // Initialize i18n language from saved settings (before any further dialogs)
-                    {
-                        let i18n_lang = match settings.language {
-                            crate::settings::Language::En => crate::features::i18n::Language::English,
-                            crate::settings::Language::Fr => crate::features::i18n::Language::French,
-                            crate::settings::Language::Es => crate::features::i18n::Language::Spanish,
-                            crate::settings::Language::De => crate::features::i18n::Language::German,
-                        };
-                        crate::features::i18n::set_language(i18n_lang);
-                    }
+                            // TOTP 2FA verification
+                            if settings.totp_2fa && !settings.totp_2fa_secret.is_empty() {
+                                if !dialogs::totp_verify::TotpVerifyDialog::show(&settings.totp_2fa_secret) {
+                                    // The TOTP entries wipe themselves on drop; the
+                                    // 2FA secret is a plain String (issue #41).
+                                    zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);
+                                    return; // TOTP verification failed
+                                }
+                            }
 
-                    // TOTP 2FA verification
-                    if settings.totp_2fa && !settings.totp_2fa_secret.is_empty() {
-                        if !dialogs::totp_verify::TotpVerifyDialog::show(&settings.totp_2fa_secret) {
-                            // The TOTP entries wipe themselves on drop; the
-                            // 2FA secret is a plain String (issue #41).
-                            zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);
-                            return; // TOTP verification failed
-                        }
-                    }
+                            // Apply theme from settings
+                            crate::theme::set_mode(crate::theme::mode_for_choice(settings.theme));
 
-                    // Apply theme from settings
-                    crate::theme::set_mode(crate::theme::mode_for_choice(settings.theme));
-
-                    // The editor owns the note from here: moved, not copied.
-                    editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);
+                            // The editor owns the note from here: moved, not copied.
+                            editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);
+                        },
+                        |log, message| {
+                            // eprintln! is lost in release (windows subsystem):
+                            // the persistent log keeps the reason.
+                            crate::storage::log_swap_event(log);
+                            startup_error("LockNote", message);
+                        },
+                    );
                 }
                 None => {
                     // Unlock failed or cancelled

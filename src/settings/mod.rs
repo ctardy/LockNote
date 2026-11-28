@@ -1793,8 +1793,9 @@ exclude_from_capture={v}
         assert!(in_order(
             &body,
             "Some((password, opened)) => {",
-            "let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());\n                    drop(opened.text);\n                    let (mut settings, mut note_text) = match decoded {"
+            "startup_flow::open_decrypted(\n                        opened,"
         ));
+        assert!(in_order(&body, "opened,", "move |mut settings, mut note_text, slots| {"));
         assert!(body.contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);"));
         assert!(in_order(&body, "zeroize::Zeroize::zeroize(&mut settings.totp_2fa_secret);", "return; // TOTP verification failed"));
         assert!(!body.contains(".clone())"), "a copy before a wrap");
@@ -1861,10 +1862,21 @@ exclude_from_capture={v}
     /// restore); a note over the cap is never written.
     #[test]
     fn r2_no_note_is_opened_or_saved_over_a_compression_failure() {
+        // The startup decodes through startup_flow::open_decrypted (its
+        // refusal tested with fakes there). The refusal only logs and
+        // shows: the editor is opened by the other closure alone, which
+        // owns the password, and nothing follows the call.
         let startup = source_region("src/ui/mod.rs", "fn run_session(", "\n}\n");
-        assert!(in_order(&startup, "let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());", "Err(e) => {"));
-        assert!(in_order(&startup, "startup_error(\"LockNote\", &open_failed_message(&crate::ui::decompress_error_message(&e)));", "return;"));
-        assert!(!startup.contains("compression::decompress("), "a decompression outside decode_opened");
+        let call = startup.find("startup_flow::open_decrypted(").expect("the startup decodes through the flow");
+        let open = startup[call..].find("move |mut settings, mut note_text, slots| {").expect("open closure") + call;
+        let refuse = startup[open..].find("|log, message| {").expect("refuse closure") + open;
+        let end = startup[refuse..].find("\n                    );\n").expect("end of the call") + refuse;
+        let refused = &startup[refuse..end];
+        assert!(refused.contains("crate::storage::log_swap_event(log);") && refused.contains("startup_error(\"LockNote\", message);"), "{}", refused);
+        assert!(!refused.contains("EditorForm") && !refused.contains("Settings::") && !refused.contains("password"), "{}", refused);
+        assert!(startup[open..refuse].contains("editor::EditorForm::run(exe_path, password, std::mem::take(&mut *note_text), settings, slots);"));
+        assert!(startup[end..].starts_with("\n                    );\n                }\n                None => {"), "something runs after the decision");
+        assert!(!startup.contains("decode_opened(") && !startup.contains("compression::decompress("), "a decode outside the flow");
 
         let disk = source_region("src/ui/editor/lock_ops.rs", "    pub(super) fn unlock_from_disk(", "\n    }\n");
         let decode = disk.find("let decoded = crate::features::duress::decode_opened(&opened.text, slots.as_ref());").expect("unlock_from_disk decodes");
