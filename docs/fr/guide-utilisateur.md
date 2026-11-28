@@ -29,6 +29,7 @@ ajoutés à certains messages d'erreur restent en anglais.
 10. [Prompts](#10-prompts)
 11. [Gestionnaire TOTP](#11-gestionnaire-totp)
 12. [Authentification à deux facteurs au déverrouillage](#12-authentification-à-deux-facteurs-au-déverrouillage)
+    - [12a. Mot de passe de contrainte](#12a-mot-de-passe-de-contrainte)
 13. [Pièces jointes](#13-pièces-jointes)
 14. [Stéganographie](#14-stéganographie)
 15. [Clés SSH et ssh-agent](#15-clés-ssh-et-ssh-agent)
@@ -1120,6 +1121,90 @@ Un mauvais code laisse l'option active.
 - Importer une sauvegarde complète ou un autre LockNote remplace ce réglage par
   celui des données importées.
 
+## 12a. Mot de passe de contrainte
+
+**Ce que ça fait.** Un second mot de passe qui ouvre un leurre anodin au lieu
+de vos notes. Si l'on vous force à ouvrir LockNote, vous tapez le mot de passe
+de contrainte : LockNote s'ouvre normalement et montre le leurre. Même
+fenêtre, même titre, mêmes menus.
+
+**Où c'est.** Fichier > Paramètres... > Sécurité... > **Mot de passe de
+contrainte...**
+
+**Le définir.**
+
+1. Cliquez sur **Mot de passe de contrainte...** (les autres changements de
+   la fenêtre Sécurité s'appliquent comme avec OK).
+2. Retapez votre mot de passe.
+3. Tapez deux fois le mot de passe de contrainte et rédigez le contenu du
+   leurre (un onglet). Le mot de passe de contrainte doit différer de votre
+   mot de passe d'au moins 3 caractères et respecter la longueur minimale.
+4. Cliquez sur **Définir le leurre**. LockNote écrit d'abord une sauvegarde de
+   sécurité manuelle de vos notes (Fichier > Sauvegardes de sécurité),
+   puis enregistre la note et le leurre ensemble. Si la sauvegarde ou
+   l'enregistrement échoue, rien ne change.
+
+**L'utiliser.** Au démarrage, le mot de passe de contrainte ouvre le leurre,
+votre mot de passe ouvre vos notes. Tout ce que vous enregistrez avec le mot de
+passe de contrainte ne modifie que le leurre : vos notes restent exactement
+comme elles étaient.
+
+**Modifier le leurre.** Fermez LockNote, ouvrez-le avec le mot de passe de
+contrainte, modifiez le leurre et enregistrez. Ou, depuis vos notes, **Mot de
+passe de contrainte...** > **Remplacer le leurre** en écrit un nouveau
+(nouveau mot de passe de contrainte et nouveau texte).
+
+**Le désactiver.** **Mot de passe de contrainte...** > **Désactiver**. Le
+leurre est remplacé par des données aléatoires de même taille : le fichier
+garde sa taille et sa forme.
+
+**Règles.**
+
+- L'écran de verrouillage ne rouvre que le contenu qu'il a verrouillé : y
+  taper l'autre mot de passe est un mauvais mot de passe. Pour changer,
+  fermez LockNote.
+- Dans le leurre, la fenêtre Sécurité n'a pas de bouton **Mot de passe de
+  contrainte...** : rien de ce qui est fait dans le leurre ne peut écraser vos
+  notes.
+- Votre mot de passe ne peut pas devenir le mot de passe de contrainte (ni
+  l'inverse) : « Ce mot de passe ne peut pas être utilisé pour cette note. »
+- Le leurre reprend votre langue, votre thème et vos verrouillages, sans votre
+  double authentification, vos entrées TOTP ni vos catégories du coffre.
+- Une sauvegarde complète ou un export fait dans le leurre ne contient que le
+  leurre. Un import remplace le contenu ouvert (le leurre dans le leurre),
+  jamais l'autre.
+- Le déverrouillage essaie les deux contenus à chaque fois : il prend environ
+  deux fois plus de temps qu'avant, quel que soit le mot de passe tapé.
+- Une fois défini (même après **Désactiver**), le fichier ne s'ouvre plus avec
+  LockNote 2.2 ou plus ancien : ils répondent « mot de passe incorrect ».
+  Gardez une sauvegarde complète si vous pouvez avoir besoin d'une ancienne
+  version.
+- Si vous oubliez votre mot de passe, le leurre n'aide pas : les deux contenus
+  ne sont pas liés.
+
+**Ce qu'il ne protège pas.**
+
+- Le fichier montre qu'il contient deux emplacements de même nature. Il ne
+  montre pas si le second contient un leurre ou des données aléatoires (après
+  **Désactiver**), ni lequel contient vos notes. Mais quelqu'un qui connaît
+  LockNote peut voir que la fonction a été activée au moins une fois.
+- Tailles : quand le mot de passe de contrainte est défini, les deux
+  emplacements ont la même taille. Un emplacement grandit jusqu'à la taille de
+  l'autre à chaque enregistrement, mais le leurre ne grandit que quand vous
+  l'enregistrez : si vos notes grossissent beaucoup ensuite, l'emplacement
+  non ouvert est plus grand, ce qui est un indice. Enregistrez de nouveau le
+  leurre (ouvert avec le mot de passe de contrainte) pour les égaliser.
+- Les sauvegardes de sécurité faites avec votre mot de passe restent dans
+  `%LOCALAPPDATA%\LockNote\auto-backups`, listées aussi dans le leurre (elles
+  ne s'ouvrent pas avec le mot de passe de contrainte). Supprimez-les depuis
+  la fenêtre Fichier > Sauvegardes de sécurité du leurre si elles peuvent
+  vous trahir ; gardez-en une copie ailleurs.
+- Dans le leurre, quelqu'un qui connaît LockNote peut remarquer l'absence du
+  bouton **Mot de passe de contrainte...**.
+- Il ne résiste pas à une analyse forensique de l'ordinateur (mémoire,
+  fichier d'échange, fichiers temporaires d'un enregistrement antérieur,
+  copies de l'exe faites avant l'activation).
+
 ## 13. Pièces jointes
 
 **Ce que ça fait.** Range des fichiers dans la note chiffrée.
@@ -1650,6 +1735,7 @@ sur OK pour les appliquer, puis enregistrez la note.
 | Verrouillage auto : | Désactivé, 1, 5, 10, 15, 30, 60 min | 15 min | tout de suite |
 | Effacement presse-papiers : | Désactivé, 10, 30, 60, 120 s | 30 s | au démarrage suivant |
 | Activer l'authentification TOTP à deux facteurs | oui / non | non | au démarrage suivant (après enregistrement) |
+| Mot de passe de contrainte... | applique les changements, puis ouvre la fenêtre du mot de passe de contrainte ([section 12a](#12a-mot-de-passe-de-contrainte)) ; absent dans le leurre | - | enregistré tout de suite |
 
 **Changer le mot de passe...** : « Password changed ✓ » s'affiche dans la
 fenêtre. Le nouveau mot de passe protège la note une fois OK cliqué et la note
@@ -1713,3 +1799,7 @@ LockNote n'écrit jamais vos notes en clair, sauf quand vous le demandez :
 
 Les fichiers d'attente, les sauvegardes de sécurité, les sauvegardes complètes
 et les images produites par la stéganographie sont chiffrés.
+
+Avec un mot de passe de contrainte, ce qu'un observateur des fichiers peut et
+ne peut pas apprendre est listé en [section 12a](#12a-mot-de-passe-de-contrainte)
+(« Ce qu'il ne protège pas »).

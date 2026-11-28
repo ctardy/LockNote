@@ -25,6 +25,7 @@ English labels of the application. The French labels are in the
 10. [Prompts](#10-prompts)
 11. [TOTP manager](#11-totp-manager)
 12. [Two-factor authentication at unlock](#12-two-factor-authentication-at-unlock)
+    - [12a. Duress password](#12a-duress-password)
 13. [Attachments](#13-attachments)
 14. [Steganography](#14-steganography)
 15. [SSH keys and ssh-agent](#15-ssh-keys-and-ssh-agent)
@@ -1007,6 +1008,81 @@ wrong code keeps the option on.
 - Importing a full backup or another LockNote replaces this setting with the
   one of the imported data.
 
+## 12a. Duress password
+
+**What it does.** A second password that opens a harmless decoy instead of
+your notes. If someone forces you to open LockNote, you type the duress
+password: LockNote opens normally and shows the decoy. Same window, same
+title, same menus.
+
+**Where it is.** File > Settings > Security... > **Duress password...**
+
+**Set it up.**
+
+1. Click **Duress password...** (the other changes of the Security window
+   apply as with OK).
+2. Type your password again.
+3. Type the duress password twice and write the decoy content (one tab).
+   The duress password must differ from your password by at least 3
+   characters and follow the minimum length.
+4. Click **Set the decoy**. LockNote first writes a safety backup of your
+   notes (a manual one, File > Safety backups), then saves the note and the
+   decoy together. If the backup or the save fails, nothing changes.
+
+**Use it.** At startup, the duress password opens the decoy, your password
+opens your notes. Everything you save with the duress password changes the
+decoy only: your notes are kept exactly as they were.
+
+**Change the decoy.** Close LockNote, open it with the duress password, edit
+the decoy and save. Or, from your notes, **Duress password...** >
+**Replace the decoy** writes a new one (new duress password and text).
+
+**Disable it.** **Duress password...** > **Disable**. The decoy is replaced by
+random data of the same size: the file keeps its size and its shape.
+
+**Rules.**
+
+- The lock screen only reopens the content it locked: typing the other
+  password there is a wrong password. To switch, close LockNote.
+- In the decoy, the Security window has no **Duress password...** button, so
+  nothing done in the decoy can overwrite your notes.
+- Your password cannot be changed to the duress password (and the reverse):
+  "This password cannot be used for this note."
+- The decoy starts with your language, theme and locks, without your
+  two-factor check, TOTP entries or vault categories.
+- A full backup or an export made in the decoy holds the decoy only. An
+  import replaces the content that is open (the decoy in the decoy), never
+  the other one.
+- Unlocking tries both contents every time, so it takes about twice as long
+  as before, whichever password you type.
+- Once set (even after **Disable**), the file can no longer be opened by
+  LockNote 2.2 or older: they answer "wrong password". Keep a full backup if
+  you may need an older version.
+- If you forget your password, the decoy does not help: the two contents are
+  not linked.
+
+**What it does not protect.**
+
+- The file shows that it holds two slots of the same kind. It does not show
+  whether the second one holds a decoy or random data (after **Disable**),
+  nor which one holds your notes. But someone who knows LockNote can tell
+  that the feature was set at least once.
+- Sizes: when the duress password is set, both slots have the same size. A
+  slot grows to the size of the other one at each save, but the decoy can
+  only grow when you save it: if your notes grow a lot after that, the slot
+  you did not open is larger, which is a hint. Save the decoy again (open
+  with the duress password) to even them out.
+- The safety backups made with your password stay in
+  `%LOCALAPPDATA%\LockNote\auto-backups`, listed in the decoy too (they do
+  not open with the duress password). Delete them from the decoy's
+  File > Safety backups window if they could betray you; keep a copy
+  elsewhere.
+- Someone in the decoy who knows LockNote may notice the missing
+  **Duress password...** button.
+- It does not resist a forensic analysis of the computer (memory, swap,
+  staging files of an earlier save, copies of the exe made before the
+  feature was set).
+
 ## 13. Attachments
 
 **What it does.** Stores files inside the encrypted note.
@@ -1489,6 +1565,7 @@ The settings are stored inside the encrypted note and travel in a full backup
 | Auto-lock: | Off, 1, 5, 10, 15, 30, 60 min | 15 min | at once |
 | Clipboard clear: | Off, 10, 30, 60, 120 sec | 30 sec | next start |
 | Enable TOTP two-factor authentication | on / off | off | next start (after saving) |
+| Duress password... | applies the changes, then opens the duress password window ([section 12a](#12a-duress-password)); not shown in the decoy | - | saved at once |
 
 **Change Password...**: "Password changed ✓" is shown in the window. The new
 password protects the note once you click OK and save. LockNote then offers to
@@ -1551,3 +1628,6 @@ LockNote never writes your notes in clear, except when you ask for it:
 
 The staging files, the safety backups, the full backups and the images made by
 the steganography are encrypted.
+
+With a duress password, what an observer of the files can and cannot learn is
+listed in [section 12a](#12a-duress-password) ("What it does not protect").

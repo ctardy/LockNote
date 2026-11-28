@@ -147,6 +147,20 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   one the note holds only if the import names the same server. Going back
   to 2.2.0 ignores the OpenBao settings and drops them at the next save (the
   token included).
+- **Duress password** (File > Settings > Security... > Duress password...):
+  a second password that opens a harmless decoy instead of the notes, the
+  same window, title and menus. Saving with the duress password changes the
+  decoy only; the real notes are kept byte for byte, and the reverse. Unlock
+  always tries both, so the time does not tell which one opened (and takes
+  two key derivations). Enabling first writes a safety backup (no backup, no
+  change) and then saves the note and the decoy in one atomic save; Disable
+  replaces the decoy by random data of the same size. The lock screen only
+  reopens the content it locked. The decoy's session offers nothing that
+  could overwrite the real notes. A new password that would open the other
+  content is refused. Export from the decoy carries the decoy only; an import
+  replaces the open content only. Notes without a duress password keep the
+  exact format of 2.2.0; a note with one cannot be opened by 2.2.0 or older.
+  Limits are listed in the user guide (section 12a).
 
 ## [2.2.0] - 2026-11-28
 

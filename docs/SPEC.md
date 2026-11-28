@@ -188,6 +188,35 @@ Offset  Size     Field
 64      variable Ciphertext (AES-256-CBC, PKCS7 padded)
 ```
 
+### Two-slot payload (duress password)
+
+Module: `src/features/duress/mod.rs`; flow in `src/ui/editor/duress_ops.rs`, dialog `src/ui/dialogs/duress_dialog.rs`. Menu: File > Settings > Security... > **Duress password...** (not shown in the session of the decoy).
+
+A note **without** a duress password keeps the wire format above byte for byte: `duress::seal_payload` with no slots is the same `crypto::encrypt` call as before (`the_save_of_a_single_blob_note_calls_crypto_encrypt_and_nothing_else`), and LockNote 2.2.0 reads such a note unchanged. Once the duress password is enabled, the encrypted payload (after the legacy hint, if any) becomes:
+
+```
+Offset    Size     Field
+0         8        MAGIC "LNSLOTS1"
+8         8        length of slot 0 (u64 LE)
+16        L0       slot 0: a complete wire blob (salt, iv, Argon2 params, HMAC, ciphertext)
+16+L0     rest     slot 1: a complete wire blob
+```
+
+- **Slot plaintext.** `LNSLOT1:<n>\n` + the n bytes of the note text (what the single blob held: settings header + blocks, compressed) + spaces up to the slot size. Read strictly (`unframe`): wrong tag, length, cut character or a non-space filler is an error, never a guess.
+- **Slot size.** Ciphertext = `SLACK` (64) + a multiple of `BUCKET` (4096); the compressed text is itself a multiple of 4 KiB, so one bucket plus the slack holds it. A session pads its slot to at least the size of the other one. Enabling writes both slots at the same size.
+- **Noise.** A slot that holds no decoy (duress password disabled) is random bytes shaped like a blob: random salt, iv, HMAC and ciphertext, and a valid Argon2 params field copied from the slot it replaces (`noise_slot`). Disabling keeps the size of the file.
+- **Which slot.** The slot of the real notes is drawn at random when the duress password is first enabled and kept afterwards. Nothing in clear says which slot is used or whether the other one holds anything.
+- **Unlock** (`duress::open`): a payload starting with `MAGIC` is split (a slot length past the end or a slot shorter than `MIN_PAYLOAD_SIZE` is an error that names it), then **both** slots are always decrypted, in order, before deciding (`unlock_always_tries_both_slots_before_deciding`): the time does not tell which slot opened. One opens: its text and the session's `SlotContext` (own index + the other slot's bytes). None opens: wrong password (`HmacMismatch`), unless a slot is structurally invalid. Both open: error (the passwords are kept different, see below). Unlock therefore costs two key derivations once the feature is set. A single blob starts with its random salt; the chance that it starts with the 8 magic bytes is 2^-64.
+- **Session.** The session keeps the other slot as read and writes it back verbatim at each save (`seal_payload`): saving with the duress password never changes the real notes, and saving the real notes never changes the decoy (`a_save_with_the_duress_password_keeps_the_real_slot_byte_for_byte`, `..._decoy_slot_byte_for_byte`). The lock screen and the unlock dialog after a lock accept only the session's own slot (`open_as`): the other password is a wrong one there, after the same work, so a lock never switches content and never skips the two-factor check of the real notes.
+- **Ownership** (`Settings::duress`, key `duress_slot`, written only when set: `on` = this note owns the second slot and it holds the decoy, `off` = it owns it and it holds noise). Only the real notes have it, inside their encrypted settings. `duress::entry`: a single blob offers the feature; the owner can replace the decoy, disable or enable it again; a session of a two-slot file without the key (the decoy) is offered nothing, so nothing done there can overwrite the real notes. A single blob whose settings claim a slot is reset (`reconcile`, logged `WARN slots: setting reset`).
+- **Enable / replace** (`run_duress`, sequence tests with a fake): the note's password again (`ConfirmPasswordDialog`), the dialog (duress password twice, decoy text; refused when empty, shorter than the minimum length, mismatched, equal to the password or at a Levenshtein distance under 3 from it, `duress::validate`), lock re-check (`still_valid`), a **safety backup** of the note as it is (`write_auto_backup(Kind::Manual)`: its name says nothing of the feature; no backup, no change), then one ordinary save that writes both slots (`seal_for_save` consumes the staged `SlotChange`; the new `SlotContext` is installed only once written; a failed save is unstaged). The decoy is one tab; its settings are the note's (language, theme, font, locks) without the 2FA check, TOTP entries, vault categories or `duress_slot` (`decoy_settings`).
+- **Disable**: same flow, the other slot replaced by noise of the same size, `duress_slot=off`.
+- **Password change** (both sessions): a new password that opens the other slot is refused ("This password cannot be used for this note."), one key derivation (`password_fits_slots`).
+- **Logs**: no log line names the duress password or tells which slot opened (a log is written in clear); only structural errors are logged (`WARN slots: invalid layout reason=...`).
+- **Downgrade**: LockNote 2.2.0 and older read a two-slot payload as a wrong password. Disabling keeps the two slots (so a disabled file looks like an enabled one); there is no way back to a single blob except a full backup restored into a new exe.
+- **Frozen fixture**: `src/features/backup/fixtures/v2_3_duress_exe_payload.bin` (fake program + marker + two-slot payload at the default Argon2 cost, written once by `write_frozen_duress_fixture`): password `fixture-duress-real` opens two tabs and a secret with `duress_slot=on`, `fixture-duress-decoy` opens one tab without it (`frozen_duress_exe_opens_each_content_with_its_password`). Never regenerated.
+- **Known limits** (user guide, section 12a "What it does not protect"): the two-slot layout shows that the feature was set at least once; a slot the session did not open can be larger than its own if the real notes grew after the decoy was last saved; the safety backups made with the real password stay in the backups folder; the missing button in the decoy can be noticed; no resistance to forensic analysis of the machine.
+
 ### Constant-Time Comparison
 
 ```
@@ -383,6 +412,7 @@ key=value
 | `exclude_from_capture` | bool | — | off | on, off; written only when on (after the panel widths, before the OpenBao keys), so a note that never turned it on keeps the header of earlier versions; hides every window from capture (§19 "Screen capture") |
 | `openbao_url`, `openbao_mount`, `openbao_path` | string | — | "" | OpenBao sync (§10e); written only once set; a value holding a line break or `[/LOCKNOTE_SETTINGS]` is never written (it would inject a key or end the block early) |
 | `openbao_token` | string | — | "" | OpenBao token, only when the user asks to remember it; tied to `openbao_url` (only sent to that server, kept by an import only for the same server); written only when not empty; redacted in Debug, wiped on drop and at lock; never in a full backup (§10d) |
+| `duress_slot` | enum | — | (unset) | `on`, `off`; written only once the duress password was enabled, in the real notes only (§4 *Two-slot payload*); file state, never in a backup |
 
 **Window geometry.** The `window_*` keys hold `WINDOWPLACEMENT.rcNormalPosition`: the *window* rect (frame included) in *workspace* coordinates, captured at close (`GetWindowPlacement`; closing while minimized keeps the maximized state via `WPF_RESTORETOMAXIMIZED`). At startup the window is created hidden and the rect is re-applied with `SetWindowPlacement` (same rect and coordinate space, so no drift), then shown normal or maximized. Rules (`src/ui/window_geometry.rs`): the saved position is ignored when at least 64 px of the title bar would not be on a current monitor (default 900×650 at 300,200, still maximized if it was — e.g. an unplugged second screen); the size is clamped to the chosen monitor's work area (portable exe on a smaller screen); corrupted values that overflow fall back to the default. Not saved when closing while locked or after answering *No* to the save prompt (settings live in the encrypted payload). Moving between monitors of different DPI does not rescale the window: `WM_DPICHANGED` only lays the controls out again (the tab strip and its buttons follow the new DPI, see §7), the suggested rect is not applied.
 
@@ -1027,6 +1057,7 @@ Verified by tests on every path: export (`to_json`), import (`parse_v1`), import
 | Attachments | yes | name + raw bytes |
 | Settings | yes | including TOTP seeds, the user's vault categories and the capture exclusion (`exclude_from_capture`; absent from older files = off) |
 | Window geometry, side panel widths, active tab | no | machine / session state (reset in `portable_settings`; an import keeps this machine's values) |
+| `duress_slot` (duress password) | no | file state: whether this note owns the second slot of ITS exe (reset in `portable_settings`; an import keeps the current value) |
 | Caret line, keys loaded in ssh-agent | no | session state; never part of a backup |
 | OpenBao token (`openbao_token`) | no | emptied by `portable_settings` (export, import from an exe) and dropped when read from a file; an import keeps the token of the current note only when the imported `openbao_url` names the same server (`keep_local_secrets`, `openbao::same_server`: same scheme, host and port); otherwise the token is dropped (`INFO openbao: stored token dropped reason=server_changed`), so a crafted backup cannot redirect it. The OpenBao URL, mount and path travel. |
 
@@ -1089,6 +1120,8 @@ Adding a field to `Settings` stops `every_settings_field_has_a_decision` from co
 
 Log lines: `backup: import ok tabs= snapshots= secrets= attachments= prompts=`, `backup: import refused reason=`, `backup: import cancelled reason=user`.
 
+**Duress password** (§4 *Two-slot payload*). An export (or a safety backup) carries what the open session holds: from the decoy's session, the decoy only. An import replaces the content of the open session only, in memory; the other slot is written back unchanged at the next save, and `duress_slot` keeps the current session's value (decision: an import never touches the slot it did not open, and a backup never claims a slot of another exe).
+
 Memory hygiene: the export copy is wiped and the JSON buffer is allocated once (a growing `String` would leave unwiped copies). On import the parsed JSON tree (`serde_json::Value`) cannot be wiped; the decoded stores take ownership of the strings and `Backup::wipe` clears the rest on the abort paths. Accepted limit.
 
 ### Tests
@@ -1098,6 +1131,8 @@ Memory hygiene: the export copy is wiped and the JSON buffer is allocated once (
 ### Import from another LockNote file
 
 File > Import from another LockNote... moves the data of an older LockNote exe into the running one, without any external tool. Replacing the exe by a release one loses the notes (they live inside the exe, after the marker), so this is the supported way to move to a new build.
+
+A source exe with a duress password: the cost of each slot is checked before any derivation, and the slot the given password opens is imported (`exe_payload_with_two_slots_imports_the_slot_of_the_password`).
 
 Flow: file dialog (`*.exe`) -> refuse the running file itself -> `storage::read_data` on the chosen file (same rule as at startup, §15: its pending staging file is read when it is the latest state, the exe otherwise, in particular while the two are in an unresolved conflict; when that staging file or its companion cannot be read, nothing is imported and the message "Cannot read the file: …" names it, since it may hold notes more recent than the exe; the source is only read, never modified) -> password of THAT data -> `backup::decode_exe_payload` (Argon2 cost ceilings first, then `crypto::decrypt`, `compression::decompress`, `Settings::parse`, `payload::parse_payload`) -> the same confirmation, lock re-check and `apply_backup` as a backup import. Window geometry, active tab, caret and ssh-agent keys are not carried over. After saving, the data is protected by the password of the running file, not the imported one.
 
@@ -1820,6 +1855,8 @@ ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
 
 The running `.exe` cannot overwrite itself. Every save writes the whole image (`[program][marker][payload]`) to a staging file, `%LOCALAPPDATA%\LockNote\{hash}.tmp`, and a helper moves that file over the `.exe` once the process has exited. **Until that move succeeds, the `.tmp` is the only copy of the latest save**: the `.exe` still holds the previous one, and copying the `.exe` elsewhere at that moment does not carry the latest notes. Nothing in LockNote deletes a `.tmp` on a guess (issue 055).
 
+The payload is opaque bytes for everything in this section: a two-slot payload (duress password, §4) is staged, decided and swapped like any other (`two_slot_payload_goes_through_staging_decision_and_swap_unchanged`).
+
 Whether a `.tmp` is the latest state is decided **by content, never by modification dates**: a file server, a clock change or a copy can put dates in any order. A companion file records which notes of the `.exe` the pending save was based on; as long as the `.exe` still holds them, nothing else has written it and the `.tmp` wins.
 
 Code: `src/storage/mod.rs` (staging, order of the pair, session, conflict, cleanup, swap lock), `src/storage/inventory.rs` (the pending `.tmp` files of the directory and who they belong to, deletion of an orphan asked by the user), `src/storage/decision.rs` (image format, companion, facts and decision; compiled into the helper too, which takes the decision again before renaming), `src/storage/swap_common.rs` (what the application and the helper share: names, log, swap lock), `src/bin/locknote_swap.rs` (the helper, embedded in the main binary as `assets/locknote-swap-embedded.exe`), `src/ui/mod.rs` (`run`, `settle_and_open`), `src/main.rs` (swap lock at startup).
@@ -2198,6 +2235,8 @@ Option `exclude_from_capture` (Preferences, off by default), `src/ui/capture_exc
 | File from 1.2.23 or older with an unescaped block header line in a text | Still cut at that line when read; escaped at the next save by this version (§5) |
 | Default single tab whose plain text the reading chain could take for a block (block header between line breaks, `\r` alone included; whole session block at its end; tabs header at its start) | Saved in the tabs block, escaped, instead of plain text (§5) |
 | No `"LNGZ:"` prefix | Treated as uncompressed |
+| Payload starting with `LNSLOTS1` (duress password set, §4) | Two slots, the one the password opens is read; LockNote 2.2.0 and older see a wrong password |
+| Note without a duress password | Single blob, byte for byte the format of 2.2.0 |
 | No tab color | Color = null (no tinting) |
 | Pro data opened in Public | First tab extracted, rest ignored |
 | Public data opened in Pro | Single tab created from content |
