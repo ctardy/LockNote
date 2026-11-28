@@ -735,7 +735,19 @@ pub(super) fn close_and_remember(
     index: usize,
 ) -> bool {
     let Some(mut tab) = tabs.remove_tab(index) else { return false };
-    // Moved, not copied: the text lives on in the stack only.
+    let entry = take_closed_tab(&mut tab, index);
+    closed.borrow_mut().push(entry);
+    true
+}
+
+/// What the stack keeps of a tab closed at `index`: its name, color and
+/// text are moved (not copied), so the text lives on in the stack only.
+/// What stays in `tab` is wiped, the last-saved text included (a secret
+/// too: `Tab` is not wiped on drop).
+pub(super) fn take_closed_tab(
+    tab: &mut crate::ui::tab_bar::Tab,
+    index: usize,
+) -> crate::features::tabs::closed::ClosedTab {
     let entry = crate::features::tabs::closed::ClosedTab {
         name: std::mem::take(&mut tab.name),
         color: tab.color.take(),
@@ -743,8 +755,7 @@ pub(super) fn close_and_remember(
         index,
     };
     tab.wipe_content();
-    closed.borrow_mut().push(entry);
-    true
+    entry
 }
 
 /// Reopen the most recently closed tab: the editor text goes to the active
@@ -1209,6 +1220,35 @@ mod tests {
         assert_eq!(names(&tabs), ["A", "C"]);
         assert_eq!(tabs.borrow().get_tab_content(0), "aaa", "nothing stored in the tab left");
         assert_eq!(closed.borrow().len(), 1, "the closed tab is still there");
+    }
+
+    /// Nothing of a closed tab stays behind in the `Tab` it came from: the
+    /// text moves to the stack, the last-saved text is wiped.
+    #[test]
+    fn closing_a_tab_wipes_its_last_saved_text() {
+        let mut tab = crate::ui::tab_bar::Tab::new("Bank");
+        tab.color = Some("red".to_string());
+        tab.content = "pin 1234".to_string();
+        tab.saved_content = "pin 0000".to_string();
+        let entry = take_closed_tab(&mut tab, 2);
+        assert_eq!(
+            (entry.name.as_str(), entry.color.as_deref(), entry.content.as_str(), entry.index),
+            ("Bank", Some("red"), "pin 1234", 2)
+        );
+        assert!(tab.saved_content.is_empty(), "the last-saved text of a closed tab is left unwiped");
+        assert!(tab.content.is_empty() && tab.name.is_empty() && tab.color.is_none());
+    }
+
+    /// The window closes a tab only through take_closed_tab.
+    #[test]
+    fn close_and_remember_goes_through_take_closed_tab() {
+        let ops = editor_source("tab_ops.rs");
+        let code = ops.split("#[cfg(test)]").next().expect("code part");
+        let start = code.find("pub(super) fn close_and_remember(").expect("close_and_remember");
+        let end = code[start..].find("\n}\n").expect("end of close_and_remember");
+        let close = &code[start..start + end];
+        assert!(close.contains("let entry = take_closed_tab(&mut tab, index);"), "{close}");
+        assert!(!close.contains("ClosedTab {"), "a closed tab is built some other way: {close}");
     }
 
     #[test]
