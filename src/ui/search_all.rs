@@ -241,7 +241,7 @@ pub fn hit_label(hit: &Hit, vault: &str, prompt: &str) -> String {
 
 /// `template` with each placeholder replaced by its value, in one pass over
 /// the template: a value holding "{name}" is not filled again.
-fn fill(template: &str, values: &[(&str, &str)]) -> String {
+pub(crate) fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     'scan: while let Some(open) = rest.find('{') {

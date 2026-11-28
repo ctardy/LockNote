@@ -101,6 +101,7 @@ mod tests {
         epoch: Cell<u64>,
         lock_in_dialog: bool,
         relock_in_dialog: bool,
+        curtain_in_dialog: bool,
         answer: Option<Item>,
     }
 
@@ -112,6 +113,7 @@ mod tests {
                 epoch: Cell::new(3),
                 lock_in_dialog: false,
                 relock_in_dialog: false,
+                curtain_in_dialog: false,
                 answer,
             }
         }
@@ -146,6 +148,10 @@ mod tests {
             if self.relock_in_dialog {
                 // Locked then unlocked while open: epoch moved, input free.
                 self.epoch.set(self.epoch.get() + 1);
+            }
+            if self.curtain_in_dialog {
+                // The curtain is up but the epoch has not moved yet.
+                self.blocked.set(true);
             }
             self.answer.clone()
         }
@@ -192,6 +198,14 @@ mod tests {
     fn a_lock_and_unlock_while_the_window_is_open_drops_the_choice() {
         let mut f = Fake::new(Some(item()));
         f.relock_in_dialog = true;
+        run(&f);
+        assert_eq!(f.log(), ["report", "dialog total=2"]);
+    }
+
+    #[test]
+    fn a_curtain_up_while_the_window_is_open_drops_the_choice() {
+        let mut f = Fake::new(Some(item()));
+        f.curtain_in_dialog = true;
         run(&f);
         assert_eq!(f.log(), ["report", "dialog total=2"]);
     }

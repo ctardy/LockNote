@@ -587,7 +587,7 @@ fn build_en() -> Dict {
     m.insert("audit.summary.empty", "The vault is empty: nothing to audit.");
     m.insert("audit.summary.clean", "{total} secrets checked on this computer (nothing is sent): no weak or reused value found.");
     m.insert("audit.summary.found", "{total} secrets checked on this computer (nothing is sent): {dup} share a value, {weak} weak.");
-    m.insert("audit.section.duplicates", "Same value as another secret ({n} groups)");
+    m.insert("audit.section.duplicates", "Same value as another secret (groups: {n})");
     m.insert("audit.section.weak", "Weak ({n})");
     m.insert("audit.section.skipped", "Not checked: not a password ({n})");
     m.insert("audit.group", "Group {n}");
@@ -1347,7 +1347,7 @@ fn build_fr() -> Dict {
     m.insert("audit.summary.empty", "Le coffre est vide : rien \u{00e0} v\u{00e9}rifier.");
     m.insert("audit.summary.clean", "{total} secrets v\u{00e9}rifi\u{00e9}s sur cet ordinateur (rien n'est envoy\u{00e9}) : aucune valeur faible ni r\u{00e9}utilis\u{00e9}e.");
     m.insert("audit.summary.found", "{total} secrets v\u{00e9}rifi\u{00e9}s sur cet ordinateur (rien n'est envoy\u{00e9}) : {dup} partagent une valeur, {weak} faibles.");
-    m.insert("audit.section.duplicates", "M\u{00ea}me valeur qu'un autre secret ({n} groupes)");
+    m.insert("audit.section.duplicates", "M\u{00ea}me valeur qu'un autre secret (groupes : {n})");
     m.insert("audit.section.weak", "Faibles ({n})");
     m.insert("audit.section.skipped", "Non v\u{00e9}rifi\u{00e9}s : pas un mot de passe ({n})");
     m.insert("audit.group", "Groupe {n}");
@@ -2100,7 +2100,7 @@ fn build_es() -> Dict {
     m.insert("audit.summary.empty", "La b\u{00f3}veda est\u{00e1} vac\u{00ed}a: nada que revisar.");
     m.insert("audit.summary.clean", "{total} secretos revisados en este equipo (no se env\u{00ed}a nada): ning\u{00fa}n valor d\u{00e9}bil ni repetido.");
     m.insert("audit.summary.found", "{total} secretos revisados en este equipo (no se env\u{00ed}a nada): {dup} comparten un valor, {weak} d\u{00e9}biles.");
-    m.insert("audit.section.duplicates", "Mismo valor que otro secreto ({n} grupos)");
+    m.insert("audit.section.duplicates", "Mismo valor que otro secreto (grupos: {n})");
     m.insert("audit.section.weak", "D\u{00e9}biles ({n})");
     m.insert("audit.section.skipped", "No revisados: no son contrase\u{00f1}as ({n})");
     m.insert("audit.group", "Grupo {n}");
@@ -2854,7 +2854,7 @@ fn build_de() -> Dict {
     m.insert("audit.summary.empty", "Der Tresor ist leer: nichts zu pr\u{00fc}fen.");
     m.insert("audit.summary.clean", "{total} Geheimnisse auf diesem Computer gepr\u{00fc}ft (nichts wird gesendet): kein schwacher oder mehrfach verwendeter Wert.");
     m.insert("audit.summary.found", "{total} Geheimnisse auf diesem Computer gepr\u{00fc}ft (nichts wird gesendet): {dup} teilen einen Wert, {weak} schwach.");
-    m.insert("audit.section.duplicates", "Gleicher Wert wie ein anderes Geheimnis ({n} Gruppen)");
+    m.insert("audit.section.duplicates", "Gleicher Wert wie ein anderes Geheimnis (Gruppen: {n})");
     m.insert("audit.section.weak", "Schwach ({n})");
     m.insert("audit.section.skipped", "Nicht gepr\u{00fc}ft: kein Passwort ({n})");
     m.insert("audit.group", "Gruppe {n}");

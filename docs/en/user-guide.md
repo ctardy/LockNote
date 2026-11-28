@@ -195,7 +195,7 @@ come back to the same tab and line.
 | Edit | Cut, Copy, Paste, Paste as Plain Text, Find..., Replace..., Search All Tabs..., Go to Line..., Go to Heading..., Duplicate Line, Delete Line, Lines (Sort Lines Ascending, Sort Lines Descending, Remove Duplicate Lines, Join Lines, Trim Trailing Whitespace), Convert Case (UPPERCASE, lowercase, Title Case), Select All, Insert Timestamp |
 | View | Always on Top, Word Wrap, Line Numbers |
 | Tab | New Tab, Close Tab, Rename Tab..., Next Tab, Previous Tab, Compare with Last Save... |
-| Tools | Vault Manager..., Prompts, TOTP Manager, Attachments, Password Generator..., Steganography (Hide in Image..., Extract from Image...), SSH Keys (Generate SSH Key..., Load into ssh-agent...) |
+| Tools | Vault Manager..., Vault Audit..., Prompts, TOTP Manager, Attachments, Password Generator..., Steganography (Hide in Image..., Extract from Image...), SSH Keys (Generate SSH Key..., Load into ssh-agent...) |
 | Help | Check for Updates..., About LockNote... |
 
 **Tab strip.** Your tabs, the **+** button (new tab) and, on the right, the
@@ -778,7 +778,7 @@ a read-only window:
 - **Weak**: values with fewer than 12 characters, one kind of character only
   (only lower case, only digits...), a sequence (abc, 321), a repetition (aaa,
   abab) or a very common password (password, azerty, 123456..., also with
-  digits or symbols after it, such as "Password123!");
+  digits or symbols after it, such as "Password123!" or "123456!!");
 - **Not checked: not a password**: SSH keys, otpauth:// links, values on
   several lines and empty values. They are not judged on strength, but still
   compared for duplicates.

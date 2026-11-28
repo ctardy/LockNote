@@ -156,8 +156,7 @@ pub fn not_a_password(value: &str, category: &str) -> Option<Skip> {
 /// The weak rules `value` breaks, in the order of `WeakReason` (empty:
 /// none).
 pub fn weak_reasons(value: &str) -> Vec<WeakReason> {
-    let chars: Vec<char> = value.chars().collect();
-    let chars = Zeroizing::new(chars);
+    let chars = working_chars(value);
     let mut reasons = Vec::new();
     if chars.len() < MIN_LENGTH {
         reasons.push(WeakReason::TooShort);
@@ -175,6 +174,25 @@ pub fn weak_reasons(value: &str) -> Vec<WeakReason> {
         reasons.push(WeakReason::Common);
     }
     reasons
+}
+
+/// The characters of `value`, wiped on drop. The buffer is allocated once
+/// at its final size: a buffer that grows leaves its old copy, unwiped, in
+/// freed memory.
+fn working_chars(value: &str) -> Zeroizing<Vec<char>> {
+    let mut chars = Zeroizing::new(Vec::with_capacity(value.chars().count()));
+    chars.extend(value.chars());
+    chars
+}
+
+/// `value` in lower case, character by character, wiped on drop. Allocated
+/// once at its final size, like `working_chars` (a lower case form can be
+/// longer than the value: "İ" gives "i̇").
+fn working_lower(value: &str) -> Zeroizing<String> {
+    let size = value.chars().flat_map(char::to_lowercase).map(char::len_utf8).sum();
+    let mut lower = Zeroizing::new(String::with_capacity(size));
+    lower.extend(value.chars().flat_map(char::to_lowercase));
+    lower
 }
 
 /// Number of kinds of character used: lower case, upper case, digits,
@@ -213,15 +231,20 @@ fn is_repetition(chars: &[char]) -> bool {
     (1..=n / 2).any(|p| n % p == 0 && chars.chunks(p).all(|c| c == &chars[..p]))
 }
 
-/// The value, lower case, is a password of `COMMON`, alone or followed by
-/// characters that are not letters ("Password123!").
+/// The value, lower case, is a password of `COMMON`, alone, followed by
+/// characters that are not letters ("Password123!"), or followed by
+/// characters that are neither letters nor digits ("123456!!", "abc123!").
+/// Something in front ("!password") is not looked for.
 fn is_common(value: &str) -> bool {
-    let lower = Zeroizing::new(value.to_lowercase());
+    let lower = working_lower(value);
     if COMMON.contains(&lower.as_str()) {
         return true;
     }
-    let base = lower.trim_end_matches(|c: char| !c.is_alphabetic());
-    !base.is_empty() && COMMON.contains(&base)
+    let keeps: [fn(char) -> bool; 2] = [char::is_alphabetic, char::is_alphanumeric];
+    keeps.iter().any(|keep| {
+        let base = lower.trim_end_matches(|c: char| !keep(c));
+        !base.is_empty() && COMMON.contains(&base)
+    })
 }
 
 #[cfg(test)]
@@ -316,6 +339,29 @@ mod tests {
         assert!(weak_reasons("éàüöçñœæßøåîôûë").contains(&WeakReason::OneClass));
     }
 
+    /// Digits are their own kind: digits with symbols are two kinds.
+    #[test]
+    fn digits_and_symbols_are_two_kinds() {
+        assert!(!weak_reasons("1234-5678-9012").contains(&WeakReason::OneClass));
+        assert!(!weak_reasons("9823/7461/9283").contains(&WeakReason::OneClass));
+        assert!(weak_reasons("98237461928374").contains(&WeakReason::OneClass));
+    }
+
+    /// The working copies are allocated once at their final size: a buffer
+    /// that grows leaves its old, unwiped copy of the secret in freed memory.
+    #[test]
+    fn working_copies_are_allocated_once_at_their_final_size() {
+        for value in ["Password123!", "t7#Kq9!vWz2@Lp", "éàüöçñœæßøåîôûë", "\u{130}\u{130}\u{130}\u{130}", "\u{23A}x\u{10FFFF}", ""] {
+            let chars = working_chars(value);
+            assert_eq!(chars.len(), value.chars().count(), "{value:?}");
+            assert_eq!(chars.capacity(), chars.len(), "chars of {value:?} grew");
+            let lower = working_lower(value);
+            let expected: String = value.chars().flat_map(char::to_lowercase).collect();
+            assert_eq!(lower.as_str(), expected, "{value:?}");
+            assert_eq!(lower.capacity(), lower.len(), "lower case of {value:?} grew");
+        }
+    }
+
     #[test]
     fn sequences_and_repetitions_are_weak() {
         assert!(weak_reasons("abcdefghijklmnop").contains(&WeakReason::Sequence));
@@ -335,6 +381,9 @@ mod tests {
         assert!(weak_reasons("AZERTY2024!!").contains(&WeakReason::Common));
         assert!(weak_reasons("123456").contains(&WeakReason::Common));
         assert!(weak_reasons("Contraseña1!").contains(&WeakReason::Common));
+        // A common password made of digits, followed by symbols.
+        assert!(weak_reasons("123456!!").contains(&WeakReason::Common));
+        assert!(weak_reasons("1234567890-*").contains(&WeakReason::Common));
         assert!(!weak_reasons("mypassword-is-long-42!").contains(&WeakReason::Common));
         assert!(COMMON.len() <= 50, "the list stays short");
     }

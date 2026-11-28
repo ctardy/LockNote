@@ -22,7 +22,7 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   and the weak ones, with the reasons: fewer than 12 characters, one kind of
   character only, a sequence (abc, 321), a repetition (aaa, abab), or a very
   common password from a short built-in list (also with digits or symbols
-  after it, "Password123!"). SSH keys, otpauth:// links, values on several
+  after it, "Password123!", "123456!!"). SSH keys, otpauth:// links, values on several
   lines and empty values are listed apart as "not a password" and not
   checked for strength (still compared for duplicates). Names and categories
   only, never a value; everything runs on this computer, nothing is sent.

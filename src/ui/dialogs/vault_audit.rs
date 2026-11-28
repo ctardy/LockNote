@@ -55,7 +55,10 @@ fn skip_text(s: Skip, t: &dyn Fn(&str) -> String) -> String {
 /// section per kind found (duplicates, weak, not checked), a heading row
 /// then one row per secret.
 pub(crate) fn rows(report: &Report, t: &dyn Fn(&str) -> String) -> Vec<Row> {
-    let label = |item: &Item| t("audit.row").replace("{name}", &item.name).replace("{category}", &item.category);
+    // One pass: a name holding "{category}" is shown as it is.
+    let label = |item: &Item| {
+        crate::ui::search_all::fill(&t("audit.row"), &[("{name}", &item.name), ("{category}", &item.category)])
+    };
     let heading = |text: String| Row { text, target: None };
     let mut out = Vec::new();
     if !report.duplicates.is_empty() {
@@ -237,6 +240,16 @@ mod tests {
         );
         let targets: Vec<Option<usize>> = r.iter().map(|r| r.target.as_ref().map(|i| i.index)).collect();
         assert_eq!(targets, [None, None, Some(0), Some(2), None, Some(1), None, Some(3)]);
+    }
+
+    /// A name or category holding a placeholder is shown as it is: the row
+    /// is filled in one pass.
+    #[test]
+    fn a_placeholder_in_a_name_is_not_filled_again() {
+        let odd = Item { index: 0, name: "x {category}".into(), category: "{name}".into() };
+        let report = Report { total: 1, weak: vec![Weak { item: odd, reasons: vec![WeakReason::TooShort] }], ..Report::default() };
+        let r = rows(&report, &tr);
+        assert_eq!(r[1].text, "    x {category} ({name}): <audit.reason.short>");
     }
 
     #[test]

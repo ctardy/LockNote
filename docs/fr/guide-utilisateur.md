@@ -212,7 +212,7 @@ passe.
 | Édition | Couper, Copier, Coller, Coller en texte brut, Rechercher..., Remplacer..., Rechercher dans tous les onglets..., Aller à la ligne..., Aller au titre..., Dupliquer la ligne, Supprimer la ligne, Lignes (Trier par ordre croissant, Trier par ordre décroissant, Supprimer les lignes en double, Joindre les lignes, Supprimer les espaces de fin), Convertir la casse (MAJUSCULES, minuscules, Première lettre des mots en majuscule), Tout sélectionner, Insérer un horodatage |
 | Affichage | Toujours au premier plan, Retour à la ligne, Numéros de ligne |
 | Onglet | Nouvel onglet, Fermer l'onglet, Renommer l'onglet..., Onglet suivant, Onglet précédent, Comparer avec le dernier enregistrement... |
-| Outils | Gestionnaire de coffre..., Prompts, Gestionnaire TOTP, Pièces jointes, Générateur de mots de passe..., Stéganographie (Cacher dans une image..., Extraire depuis une image...), Clés SSH (Générer une clé SSH..., Charger dans ssh-agent...) |
+| Outils | Gestionnaire de coffre..., Audit du coffre..., Prompts, Gestionnaire TOTP, Pièces jointes, Générateur de mots de passe..., Stéganographie (Cacher dans une image..., Extraire depuis une image...), Clés SSH (Générer une clé SSH..., Charger dans ssh-agent...) |
 | Aide | Vérifier les mises à jour..., À propos de LockNote... |
 
 **Barre d'onglets.** Vos onglets, le bouton **+** (nouvel onglet) et, à droite,
@@ -865,7 +865,7 @@ commandes) liste, dans une fenêtre en lecture seule :
   caractères (que des minuscules, que des chiffres...), une suite (abc, 321),
   une répétition (aaa, abab) ou un mot de passe très courant (password,
   azerty, 123456..., y compris suivi de chiffres ou de symboles, comme
-  « Password123! ») ;
+  « Password123! » ou « 123456!! ») ;
 - **Non vérifiés : pas un mot de passe** : les clés SSH, les liens
   otpauth://, les valeurs sur plusieurs lignes et les valeurs vides. Leur
   solidité n'est pas jugée, mais les doublons sont quand même cherchés.
