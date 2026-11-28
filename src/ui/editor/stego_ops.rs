@@ -164,7 +164,18 @@ impl EditorForm {
                 eprintln!("INFO stego: extract dropped, the note locked meanwhile");
             }
             StegoExtractOutcome::OpenRefused(e) => self.tell_unreadable("stego_open", &e),
-            outcome => eprintln!("INFO stego: extract outcome={:?}", outcome),
+            StegoExtractOutcome::ReadFailed(kind) => {
+                eprintln!("WARN stego: extract could not read the image kind={:?}", kind);
+            }
+            StegoExtractOutcome::ExtractFailed(error) => {
+                eprintln!("WARN stego: extract failed error={}", error);
+            }
+            // Named one by one, no catch-all: an outcome added to stego_flow
+            // or an arm removed here does not compile.
+            outcome @ (StegoExtractOutcome::Cancelled
+            | StegoExtractOutcome::NoData
+            | StegoExtractOutcome::DecryptFailed
+            | StegoExtractOutcome::Opened) => eprintln!("INFO stego: extract outcome={:?}", outcome),
         }
     }
 }

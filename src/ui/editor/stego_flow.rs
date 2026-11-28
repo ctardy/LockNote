@@ -387,8 +387,8 @@ mod tests {
     /// Tools > Steganography > Extract (menu and command palette) runs this
     /// flow, and no line of the window writes the extracted text into the
     /// tab that is open: the extraction and its steps never call
-    /// `set_content`. The steps read the count now and keep no tab bar
-    /// borrow, and apply nothing after a lock (wiring the fake cannot see).
+    /// `set_content`. The steps themselves are pinned by
+    /// `the_window_steps_feed_the_flow_unchanged`.
     #[test]
     fn the_menu_runs_the_flow_and_never_writes_the_active_tab() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
@@ -397,18 +397,79 @@ mod tests {
         let extract = &code[code.find("fn on_stego_extract").expect("on_stego_extract")..];
         assert!(!extract.contains("set_content("), "extract writes into the active tab at the tab limit");
         assert!(extract.contains("extract_from_image(&mut FormStegoExtractSteps"), "extract bypasses stego_flow");
-        let body = |name: &str| {
-            let at = extract.find(name).unwrap_or_else(|| panic!("{} not found", name));
-            let rest = &extract[at..];
-            rest[..rest.find("
-    }
-").expect("end of fn")].to_string()
-        };
-        assert!(body("fn tab_count(&self)").contains("self.form.tab_bar.borrow().count()"));
-        assert!(body("fn still_valid(&self, epoch: u64)").contains("self.form.still_valid(epoch)"));
-        assert!(body("fn lock_epoch(&self)").contains("self.form.lock_epoch()"));
-        assert!(body("fn inform(&mut self").contains("self.form.inform("));
         let palette = crate::read_source(dir.join("palette_ops.rs"));
         assert!(palette.contains("StegoExtract => self.on_stego_extract(),"));
+    }
+
+    /// The text of one `fn` of the window steps, from its signature line to
+    /// its closing brace, as written in stego_ops.rs.
+    fn window_step(name: &str) -> String {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let ops = crate::read_source(dir.join("stego_ops.rs"));
+        let code = ops.split("#[cfg(test)]").next().expect("code part").to_string();
+        let imp = &code[code.find("impl super::stego_flow::StegoExtractSteps for FormStegoExtractSteps").expect("steps impl")..];
+        let at = imp.find(&format!("    fn {}(", name)).unwrap_or_else(|| panic!("step {} not found", name));
+        let rest = &imp[at..];
+        let end = rest.find("\n    }\n").unwrap_or_else(|| panic!("end of step {}", name));
+        rest[..end + "\n    }".len()].to_string()
+    }
+
+    /// The fake cannot see the window's steps, and a step that bends what it
+    /// returns (a count capped below MAX_TABS, a lock check that always
+    /// passes, a tab added without being marked modified) defeats the flow.
+    /// Each step that feeds a decision or applies the text is pinned whole,
+    /// not by a substring that a wrapped call would still contain.
+    #[test]
+    fn the_window_steps_feed_the_flow_unchanged() {
+        assert_eq!(window_step("tab_count"), "    fn tab_count(&self) -> usize {\n        self.form.tab_bar.borrow().count()\n    }");
+        assert_eq!(window_step("lock_epoch"), "    fn lock_epoch(&self) -> u64 {\n        self.form.lock_epoch()\n    }");
+        assert_eq!(window_step("still_valid"), "    fn still_valid(&self, epoch: u64) -> bool {\n        self.form.still_valid(epoch)\n    }");
+        assert_eq!(window_step("has_hidden_data"), "    fn has_hidden_data(&self, data: &[u8]) -> bool {\n        crate::features::stego::has_hidden_data(data)\n    }");
+        assert_eq!(window_step("extract"), "    fn extract(&self, data: &[u8], password: &str) -> Result<Zeroizing<String>, crate::features::stego::StegoError> {\n        crate::features::stego::extract(data, password).map(Zeroizing::new)\n    }");
+        assert_eq!(window_step("inform"), "    fn inform(&mut self, title: &str, message: &str) {\n        self.form.inform(title, message);\n    }");
+        assert_eq!(
+            window_step("open_in_new_tab"),
+            "    fn open_in_new_tab(&mut self, name: &str, text: &str) -> Result<(), EditorTextError> {\n\
+             \x20       // Save current tab content, switch to the new tab\n\
+             \x20       super::tab_ops::switch_editor_tab(&self.form.editor, &self.form.tab_bar, |tb| {\n\
+             \x20           let idx = tb.add_tab(name);\n\
+             \x20           tb.set_tab_content(idx, text);\n\
+             \x20           tb.set_active(idx);\n\
+             \x20       })?;\n\
+             \x20       self.form.mark_modified();\n\
+             \x20       self.form.update_title();\n\
+             \x20       self.form.update_status_bar();\n\
+             \x20       self.form.paint_tab_bar();\n\
+             \x20       self.form.layout_controls();\n\
+             \x20       Ok(())\n\
+             \x20   }"
+        );
+    }
+
+    /// on_stego_extract handles every outcome by name: no catch-all arm can
+    /// swallow a new or removed one (an `OpenRefused` logged at INFO with no
+    /// message would be a silent failure), so dropping an arm does not
+    /// compile. A refused open goes to tell_unreadable (WARN + message).
+    #[test]
+    fn every_outcome_is_handled_by_name() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
+        let ops = crate::read_source(dir.join("stego_ops.rs"));
+        let start = ops.find("    pub(super) fn on_stego_extract(&self) {").expect("on_stego_extract");
+        let rest = &ops[start..];
+        let body = &rest[..rest.find("\n    }\n").expect("end of on_stego_extract")];
+        assert!(
+            body.contains("StegoExtractOutcome::OpenRefused(e) => self.tell_unreadable(\"stego_open\", &e),"),
+            "a refused open must reach tell_unreadable"
+        );
+        // Every arm names the variants it takes: `x =>` or `_ =>` would let
+        // a forgotten outcome through without a compile error.
+        for line in body.lines().filter(|l| l.contains(" => ")) {
+            let pattern = &line[..line.find(" => ").expect("arm")];
+            assert!(
+                pattern.contains("StegoExtractOutcome::") || pattern.contains("LimitStage::"),
+                "catch-all arm in on_stego_extract: {}",
+                line
+            );
+        }
     }
 }
