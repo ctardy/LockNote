@@ -54,6 +54,36 @@ pub(super) enum QrOutcome {
     Shown { version: i16 },
 }
 
+/// The i18n key of the warning asked before showing `source`.
+pub(super) fn confirm_key(source: QrSource) -> &'static str {
+    match source {
+        QrSource::Totp(_) => "qr.confirm.totp",
+        QrSource::Secret(_) => "qr.confirm.secret",
+    }
+}
+
+/// The i18n key of the caption above the code.
+pub(super) fn caption_key(source: QrSource) -> &'static str {
+    match source {
+        QrSource::Totp(_) => "qr.caption.totp",
+        QrSource::Secret(_) => "qr.caption.secret",
+    }
+}
+
+/// The log line of a run: the kind and the result, never the name, the
+/// value, its length, or the QR version of a vault secret (the version
+/// tells roughly how long the secret is).
+pub(super) fn outcome_line(source: QrSource, out: &QrOutcome) -> String {
+    let kind = source.kind();
+    match (out, source) {
+        (QrOutcome::Shown { version }, QrSource::Totp(_)) => format!("INFO qr: shown kind={kind} version={version}"),
+        (QrOutcome::Shown { .. }, QrSource::Secret(_)) => format!("INFO qr: shown kind={kind}"),
+        (QrOutcome::Declined, _) => format!("INFO qr: declined kind={kind}"),
+        (QrOutcome::Refused(e), _) => format!("WARN qr: refused kind={kind} reason={}", e.code()),
+        (QrOutcome::NoEntry, _) => format!("ERROR qr: entry not found kind={kind}"),
+    }
+}
+
 pub(super) fn show_qr<S: QrSteps>(s: &mut S, source: QrSource) -> QrOutcome {
     let Some((name, secret)) = s.entry(source) else {
         return QrOutcome::NoEntry;
@@ -170,6 +200,37 @@ mod tests {
         assert!(f.log.is_empty());
     }
 
+    #[test]
+    fn each_source_has_its_own_warning_and_caption() {
+        assert_eq!(confirm_key(QrSource::Totp(0)), "qr.confirm.totp");
+        assert_eq!(confirm_key(QrSource::Secret(0)), "qr.confirm.secret");
+        assert_eq!(caption_key(QrSource::Totp(2)), "qr.caption.totp");
+        assert_eq!(caption_key(QrSource::Secret(2)), "qr.caption.secret");
+        // The two warnings say different things in every language, and the
+        // secret one says the code shows it in plain text.
+        use crate::features::i18n::{get, set_language, Language};
+        let _g = crate::features::i18n::test_support::lang_guard();
+        for lang in [Language::English, Language::French, Language::Spanish, Language::German] {
+            set_language(lang);
+            assert_ne!(get("qr.confirm.totp"), get("qr.confirm.secret"), "{:?}", lang);
+            assert!(get("qr.confirm.totp").contains("{name}") && get("qr.confirm.secret").contains("{name}"), "{:?}", lang);
+        }
+        set_language(Language::English);
+    }
+
+    #[test]
+    fn the_log_line_never_tells_the_length_of_a_secret() {
+        let shown = QrOutcome::Shown { version: 7 };
+        assert_eq!(outcome_line(QrSource::Secret(4), &shown), "INFO qr: shown kind=secret");
+        assert_eq!(outcome_line(QrSource::Totp(1), &shown), "INFO qr: shown kind=totp version=7");
+        assert_eq!(outcome_line(QrSource::Secret(4), &QrOutcome::Declined), "INFO qr: declined kind=secret");
+        assert_eq!(
+            outcome_line(QrSource::Secret(4), &QrOutcome::Refused(QrError::TooLong { bytes: 900 })),
+            "WARN qr: refused kind=secret reason=too_long"
+        );
+        assert_eq!(outcome_line(QrSource::Totp(9), &QrOutcome::NoEntry), "ERROR qr: entry not found kind=totp");
+    }
+
     /// Wiring the fakes cannot see: the buttons and the menu reach the flow,
     /// the steps go through confirm() / inform() and the modal guard.
     #[test]
@@ -187,6 +248,9 @@ mod tests {
         assert!(steps.contains("self.form.inform(&t(\"qr.err.title\")"), "{}", steps);
         assert!(steps.contains("let _modal = self.form.modal();"), "{}", steps);
         assert!(steps.contains("QrCodeDialog::show("), "{}", steps);
+        assert!(steps.contains("content: &t(super::qr_flow::confirm_key(source)).replace(\"{name}\", name),"), "{}", steps);
+        assert!(steps.contains("let caption = t(super::qr_flow::caption_key(source));"), "{}", steps);
+        assert!(ops.contains("eprintln!(\"{}\", super::qr_flow::outcome_line(source, out));"), "log line");
         assert!(ops.contains("super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Totp(idx))"));
         assert!(ops.contains("super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Secret(index))"));
         let layout = read("layout.rs");

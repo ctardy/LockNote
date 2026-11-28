@@ -817,7 +817,8 @@ values.
   screen). A phone's camera or any QR scanner reads it. The window has only
   **Close**, is kept out of screenshots and screen sharing, and closes when
   LockNote locks. A value over 666 bytes is refused (too dense to scan from
-  the screen).
+  the screen). Accented letters and other non-ASCII characters are encoded as
+  UTF-8, which most scanners read; an old scanner may show them wrongly.
 
 Rules: 1 to 40 characters, no `:`, `[` or `]`, names unique (ignoring case and
 accents), 50 categories at most. **General** always exists and cannot be renamed
@@ -929,8 +930,8 @@ warning. The window shows a standard `otpauth://totp/` QR code: scan it with
 Google Authenticator, Aegis or another authenticator app, which then gives the
 same codes as LockNote. Anyone who sees the screen can scan it too: close the
 window once scanned. It is kept out of screenshots and screen sharing, and it
-closes when LockNote locks. A key that is not valid Base32, or an entry
-without a name, is refused with the reason.
+closes when LockNote locks. A key that is not valid Base32 (LockNote shows no
+code for it either), or an entry without a name, is refused with the reason.
 
 **Warnings.** A TOTP code you copy is not cleared by the clipboard auto-clear.
 The keys are saved with the note and travel in a full backup.

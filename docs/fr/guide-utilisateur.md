@@ -909,7 +909,9 @@ des accents. La recherche ne porte jamais sur les valeurs.
   L'appareil photo d'un téléphone ou tout lecteur de QR code le lit. La
   fenêtre n'a que **Fermer**, est exclue des captures et du partage d'écran,
   et se ferme quand LockNote se verrouille. Une valeur de plus de 666 octets
-  est refusée (trop dense pour être scannée à l'écran).
+  est refusée (trop dense pour être scannée à l'écran). Les lettres accentuées
+  et autres caractères non ASCII sont codés en UTF-8, que la plupart des
+  lecteurs lisent ; un lecteur ancien peut les afficher de travers.
 
 Règles : 1 à 40 caractères, ni `:`, ni `[`, ni `]`, noms uniques (sans tenir
 compte de la casse ni des accents), 50 catégories au plus. **General** existe
@@ -1034,8 +1036,9 @@ action est irréversible. »).
 application d'authentification, qui donne ensuite les mêmes codes que LockNote.
 Quiconque voit l'écran peut aussi le scanner : fermez la fenêtre une fois le
 code scanné. Elle est exclue des captures et du partage d'écran, et se ferme
-quand LockNote se verrouille. Une clé qui n'est pas du Base32 valide, ou une
-entrée sans nom, est refusée avec la raison.
+quand LockNote se verrouille. Une clé qui n'est pas du Base32 valide (LockNote
+n'affiche pas de code pour elle non plus), ou une entrée sans nom, est refusée
+avec la raison.
 
 **Attention.** Un code TOTP copié n'est pas effacé par l'effacement automatique
 du presse-papiers. Les clés sont enregistrées avec la note et font partie d'une

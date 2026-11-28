@@ -115,7 +115,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   shows the selected key as a standard `otpauth://totp/<name>?secret=<KEY>`
   link, which Google Authenticator, Aegis and other authenticator apps scan;
   a right click on a vault secret > **Show as QR code...** shows its value as
-  plain text. A warning is asked first (anyone who sees the screen can scan
+  plain text (UTF-8, always in byte mode so that every scanner reads the same
+  characters). A warning is asked first (anyone who sees the screen can scan
   it). The window has only Close (no image copy, no PNG file), is kept out of
   screen captures and screen sharing, and is closed by the lock. Error
   correction M, at most version 20 (97 modules, a module at least 3 pixels

@@ -29,6 +29,11 @@ const QR_PAINT_HANDLER_ID: usize = 0x40111;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_PAINT: u32 = 0x000F;
 
+/// The display affinity of the window: kept out of screen captures and
+/// shares (the phone scans the screen itself).
+const CAPTURE_AFFINITY: windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY =
+    windows::Win32::UI::WindowsAndMessaging::WDA_EXCLUDEFROMCAPTURE;
+
 pub struct QrCodeDialog;
 
 impl QrCodeDialog {
@@ -125,12 +130,12 @@ impl QrCodeDialog {
 /// A refusal (older Windows) is logged; the window still shows: the
 /// warning asked before opening it is the protection.
 fn exclude_from_capture(handle: &nwg::ControlHandle) {
-    use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+    use windows::Win32::UI::WindowsAndMessaging::SetWindowDisplayAffinity;
     let Some(h) = handle.hwnd() else {
         eprintln!("WARN qr_code: no window handle, capture exclusion not applied");
         return;
     };
-    if let Err(e) = unsafe { SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(h as *mut _), WDA_EXCLUDEFROMCAPTURE) } {
+    if let Err(e) = unsafe { SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(h as *mut _), CAPTURE_AFFINITY) } {
         eprintln!("WARN qr_code: capture exclusion refused err={e:?}");
     }
 }
@@ -194,5 +199,28 @@ mod tests {
         // Only a Close button in v1: no file, no clipboard.
         assert_eq!(show.matches("nwg::Button::builder()").count(), 1);
         assert!(!show.contains("clipboard") && !show.contains("File"));
+    }
+
+    /// The owner is disabled for the whole loop (no second QR window, no
+    /// edit of the note behind it) and enabled again after.
+    #[test]
+    fn the_owner_is_disabled_while_the_code_is_shown() {
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/qr_code.rs"));
+        let show = &src[src.find("pub fn show(").unwrap()..src.find("fn exclude_from_capture(").unwrap()];
+        let disable = show.find("let owner_disabled = super::disable_owner(owner, true);").expect("owner disabled");
+        let dispatch = show.find("nwg::dispatch_thread_events();").unwrap();
+        let enable = show.find("drop(owner_disabled);").expect("owner enabled again");
+        assert!(disable < dispatch && dispatch < enable);
+    }
+
+    /// The affinity really is "exclude from capture" (0x11), not WDA_NONE
+    /// (0) or WDA_MONITOR (1, a black box that still shows the window's
+    /// place), and it is the value passed to Windows.
+    #[test]
+    fn the_capture_affinity_is_exclude_from_capture() {
+        assert_eq!(super::CAPTURE_AFFINITY.0, 0x0000_0011);
+        let src = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/dialogs/qr_code.rs"));
+        let body = &src[src.find("fn exclude_from_capture(").unwrap()..src.find("fn paint(").unwrap()];
+        assert!(body.contains("SetWindowDisplayAffinity(windows::Win32::Foundation::HWND(h as *mut _), CAPTURE_AFFINITY)"), "{}", body);
     }
 }

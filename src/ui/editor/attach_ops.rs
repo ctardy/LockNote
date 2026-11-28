@@ -529,15 +529,10 @@ impl EditorForm {
 
 use super::qr_flow::{QrOutcome, QrSource};
 
-/// One line per QR request: the kind and the result, never the name, the
-/// value or its length.
+/// One line per QR request (`qr_flow::outcome_line`): the kind and the
+/// result, never the name, the value or its length.
 fn log_qr_outcome(source: QrSource, out: &QrOutcome) {
-    match out {
-        QrOutcome::Shown { version } => eprintln!("INFO qr: shown kind={} version={}", source.kind(), version),
-        QrOutcome::Declined => eprintln!("INFO qr: declined kind={}", source.kind()),
-        QrOutcome::Refused(e) => eprintln!("WARN qr: refused kind={} reason={}", source.kind(), e.code()),
-        QrOutcome::NoEntry => eprintln!("ERROR qr: entry not found kind={}", source.kind()),
-    }
+    eprintln!("{}", super::qr_flow::outcome_line(source, out));
 }
 
 /// The steps of `qr_flow` on the window. Every borrow is dropped before a
@@ -558,13 +553,9 @@ impl super::qr_flow::QrSteps for FormQrSteps<'_> {
         }
     }
     fn confirm(&mut self, source: QrSource, name: &str) -> bool {
-        let key = match source {
-            QrSource::Totp(_) => "qr.confirm.totp",
-            QrSource::Secret(_) => "qr.confirm.secret",
-        };
         self.form.confirm(&nwg::MessageParams {
             title: &t("qr.confirm.title"),
-            content: &t(key).replace("{name}", name),
+            content: &t(super::qr_flow::confirm_key(source)).replace("{name}", name),
             buttons: nwg::MessageButtons::YesNo,
             icons: nwg::MessageIcons::Warning,
         })
@@ -573,10 +564,7 @@ impl super::qr_flow::QrSteps for FormQrSteps<'_> {
         self.form.inform(&t("qr.err.title"), &crate::features::qr_export::error_text(error));
     }
     fn show(&mut self, source: QrSource, name: &str, matrix: crate::features::qr_export::QrMatrix) {
-        let caption = match source {
-            QrSource::Totp(_) => t("qr.caption.totp"),
-            QrSource::Secret(_) => t("qr.caption.secret"),
-        };
+        let caption = t(super::qr_flow::caption_key(source));
         let shown = {
             let _modal = self.form.modal();
             crate::ui::dialogs::qr_code::QrCodeDialog::show(
