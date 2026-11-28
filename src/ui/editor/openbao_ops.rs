@@ -88,6 +88,10 @@ impl OpenBaoSteps for FormOpenBaoSteps<'_> {
         self.form.mark_modified();
     }
 
+    fn now(&self) -> Option<u64> {
+        self.form.vault_now()
+    }
+
     fn store_settings(&mut self, config: &SyncConfig, token: Option<&str>) {
         // The borrow ends with the statement (nothing shown meanwhile).
         crate::features::openbao::store_in_settings(&mut self.form.settings.borrow_mut(), config, token);

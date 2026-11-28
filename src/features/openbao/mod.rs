@@ -729,14 +729,21 @@ pub fn plan_import(existing: &[SecretEntry], category: &str, fetched: Vec<Remote
 /// The plan was made before a confirmation box, so the vault is checked
 /// again here: an update whose entry is gone or now ambiguous is dropped,
 /// an add whose name appeared meanwhile too (never a duplicate, never a
-/// blind overwrite). The replaced value is wiped.
-pub fn apply_plan(secrets: &mut Vec<SecretEntry>, category: &str, plan: &ImportPlan) -> (usize, usize) {
+/// blind overwrite).
+///
+/// A value change follows the rule of every other one in the vault
+/// (`SecretEntry::edited`): the replaced value becomes the previous value
+/// (the one it held before is wiped), and the change is dated `now` (Unix
+/// seconds UTC, `None`: clock unreadable, date unknown); an add is dated
+/// `now` too, as a secret created in the vault panel.
+pub fn apply_plan(secrets: &mut Vec<SecretEntry>, category: &str, plan: &ImportPlan, now: Option<u64>) -> (usize, usize) {
     let mut updated = 0;
     for remote in &plan.updates {
         let mut idx = secrets.iter().enumerate().filter(|(_, e)| e.category == category && e.name == remote.name).map(|(i, _)| i);
         if let (Some(i), None) = (idx.next(), idx.next()) {
-            let mut value = Zeroizing::new(remote.value.clone());
-            std::mem::swap(&mut secrets[i].value, &mut *value);
+            let changed = secrets[i].edited(&secrets[i].name, &remote.value, &secrets[i].category, now);
+            // The entry replaced is wiped on drop (ZeroizeOnDrop).
+            secrets[i] = changed;
             updated += 1;
         }
     }
@@ -745,7 +752,7 @@ pub fn apply_plan(secrets: &mut Vec<SecretEntry>, category: &str, plan: &ImportP
         if secrets.iter().any(|e| e.category == category && e.name == remote.name) {
             continue;
         }
-        secrets.push(SecretEntry::in_category(&remote.name, &remote.value, category));
+        secrets.push(SecretEntry::in_category(&remote.name, &remote.value, category).with_history(None, now));
         added += 1;
     }
     (added, updated)
@@ -1104,14 +1111,18 @@ mod tests {
         assert_eq!(plan.ambiguous, ["twice"]);
 
         let mut secrets = existing.clone();
-        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan), (1, 1));
+        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan, Some(1_800_000_000)), (1, 1));
         assert_eq!(secrets.len(), existing.len() + 1);
         assert_eq!(secrets[0].value, "new");
+        // A replaced value is kept as the previous one and the change dated,
+        // as an edit in the vault panel does.
+        assert_eq!((secrets[0].previous.as_deref(), secrets[0].modified), (Some("old"), Some(1_800_000_000)));
+        assert_eq!((secrets[0].name.as_str(), secrets[0].category.as_str()), ("db/password", VAULT_CATEGORY));
         assert_eq!(secrets[2], existing[2], "same name in another category untouched");
         assert_eq!(secrets[3].value, "1");
         assert_eq!(secrets[4].value, "2");
         assert_eq!(secrets[5], existing[5], "a secret gone from the server is kept");
-        assert_eq!(secrets[6], SecretEntry::in_category("api/key", "theirs", VAULT_CATEGORY));
+        assert_eq!(secrets[6], SecretEntry::in_category("api/key", "theirs", VAULT_CATEGORY).with_history(None, Some(1_800_000_000)));
     }
 
     #[test]
@@ -1120,7 +1131,7 @@ mod tests {
         let plan = plan_import(&existing, VAULT_CATEGORY, vec![remote("a", "1")]);
         assert!(plan.is_empty());
         let mut secrets = existing.clone();
-        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan), (0, 0));
+        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan, Some(1)), (0, 0));
         assert_eq!(secrets, existing);
     }
 
@@ -1129,7 +1140,7 @@ mod tests {
         let existing = vec![SecretEntry::in_category("a", "1", VAULT_CATEGORY)];
         let plan = plan_import(&existing, VAULT_CATEGORY, vec![remote("a", "2")]);
         let mut secrets = Vec::new(); // emptied meanwhile
-        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan), (0, 0));
+        assert_eq!(apply_plan(&mut secrets, VAULT_CATEGORY, &plan, Some(1)), (0, 0));
         assert!(secrets.is_empty());
     }
 
@@ -1193,7 +1204,7 @@ mod tests {
         assert_eq!(r.skipped_too_large, 1);
         let mut secrets = vec![SecretEntry::in_category("before", "1", VAULT_CATEGORY)];
         let plan = plan_import(&secrets, VAULT_CATEGORY, r.secrets.clone());
-        apply_plan(&mut secrets, VAULT_CATEGORY, &plan);
+        apply_plan(&mut secrets, VAULT_CATEGORY, &plan, None);
         secrets.push(SecretEntry::in_category("after", "2", VAULT_CATEGORY));
         let known = vec![VAULT_CATEGORY.to_string()];
         let (back, _) = crate::features::vault::parse_with_categories(&crate::features::vault::serialize(&secrets), &known);

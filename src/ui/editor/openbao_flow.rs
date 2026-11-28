@@ -50,6 +50,9 @@ pub(super) trait OpenBaoSteps {
     fn confirm(&mut self, text: &str) -> bool;
     /// Replace the vault's secrets (refresh, mark modified).
     fn set_secrets(&mut self, secrets: Vec<SecretEntry>);
+    /// Now, for the date of a change of value (`None`: clock unreadable,
+    /// logged by the window).
+    fn now(&self) -> Option<u64>;
     /// Store the configuration; `token` None forgets the stored one.
     fn store_settings(&mut self, config: &SyncConfig, token: Option<&str>);
     fn inform(&mut self, text: &str);
@@ -124,7 +127,7 @@ pub(super) fn run<S: OpenBaoSteps>(s: &mut S, epoch: u64) -> Outcome {
         },
     };
     let mut secrets = s.secrets();
-    let (added, updated) = apply_plan(&mut secrets, &category, &plan);
+    let (added, updated) = apply_plan(&mut secrets, &category, &plan, s.now());
     s.set_secrets(secrets);
     s.store_settings(&config, token_to_store);
     eprintln!("INFO openbao: imported added={} updated={} token_remembered={}", added, updated, remember);
@@ -202,6 +205,8 @@ mod tests {
         crate::features::i18n::get(key).to_string()
     }
 
+    const FAKE_NOW: u64 = 1_800_000_000;
+
     #[derive(Default)]
     struct Fake {
         log: Vec<String>,
@@ -253,6 +258,9 @@ mod tests {
         fn set_secrets(&mut self, secrets: Vec<SecretEntry>) {
             self.log.push(format!("set_secrets {}", secrets.len()));
             self.secrets = secrets;
+        }
+        fn now(&self) -> Option<u64> {
+            Some(FAKE_NOW)
         }
         fn store_settings(&mut self, config: &SyncConfig, token: Option<&str>) {
             self.log.push("store".into());
@@ -336,7 +344,10 @@ mod tests {
         assert_eq!(run(&mut f, 1), Outcome::Imported { added: 0, updated: 1 });
         assert_eq!(f.log, ["dialog https://h token=false", "confirm", "set_secrets 2", "store", "inform"], "no category created");
         assert_eq!(f.secrets[0].value, "NEWVALUE");
+        // Dated with the window's clock, the replaced value kept as previous.
+        assert_eq!((f.secrets[0].previous.as_deref(), f.secrets[0].modified), (Some("OLDVALUE"), Some(FAKE_NOW)));
         assert_eq!(f.secrets[1].value, "mine");
+        assert_eq!(f.secrets[1].modified, None, "same name in another category untouched");
         assert!(f.confirm_text.contains("db/pw") && !f.confirm_text.contains("NEWVALUE") && !f.confirm_text.contains("OLDVALUE"), "{}", f.confirm_text);
         assert_eq!(f.stored.clone().unwrap().1, None, "not remembered: the stored token is forgotten");
     }
@@ -378,6 +389,7 @@ mod tests {
                 self.0.confirm(text)
             }
             fn set_secrets(&mut self, s: Vec<SecretEntry>) { self.0.set_secrets(s) }
+            fn now(&self) -> Option<u64> { self.0.now() }
             fn store_settings(&mut self, c: &SyncConfig, t: Option<&str>) { self.0.store_settings(c, t) }
             fn inform(&mut self, text: &str) { self.0.inform(text) }
         }
