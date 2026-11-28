@@ -216,7 +216,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
     let mut history_of: Option<usize> = None;
     // Inside a `[SECRET_PREVIOUS]` block: its text so far.
     let mut previous: Option<WipingString> = None;
-    // Lines of `previous` starting with ` `, counted like `escaped_lines`
+    // Lines of `previous` starting with `\x00`, counted like `escaped_lines`
     // for a value: the bound is on the previous value as read.
     let mut previous_escaped_lines = 0usize;
     // Lines of `current_value` starting with `\x00`: unescaping removes one
@@ -249,7 +249,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
                     text.push('\n');
                 }
                 text.push_str(line);
-                if line.starts_with(' ') {
+                if line.starts_with('\x00') {
                     previous_escaped_lines += 1;
                 }
                 // As for a value: the ceiling is on the text as read, not on
@@ -1086,17 +1086,12 @@ mod tests {
     }
 
     // The previous value (vault history) is written like a value, so a line
-    // starting with ` ` is escaped there too (issue 058) and its ceiling
+    // starting with `\x00` is escaped there too (issue 058) and its ceiling
     // is on the text as read: a previous value under 1 MiB made of such
     // lines keeps the secrets after it.
     #[test]
     fn previous_value_keeps_lines_starting_with_nul() {
-        let text = "a
- b
-  c
- [/SECRET_PREVIOUS]
- [SECRET:x]
- ";
+        let text = "a\n\x00b\n\x00\x00c\n\x00[/SECRET_PREVIOUS]\n\x00[SECRET:x]\n\x00";
         let secrets = vec![with("k", "now", Some(text), Some(7)), with("after", "keep", None, None)];
         let (parsed, rest) = parse(&serialize(&secrets));
         assert_eq!(rest, "");
@@ -1105,9 +1100,8 @@ mod tests {
 
     #[test]
     fn previous_value_of_nul_lines_under_the_limit_keeps_the_vault() {
-        let mut big = " 
-".repeat(MAX_SECRET_VALUE / 2 - 1);
-        big.push_str(" x");
+        let mut big = "\x00\n".repeat(MAX_SECRET_VALUE / 2 - 1);
+        big.push_str("\x00x");
         assert_eq!(big.len(), MAX_SECRET_VALUE);
         let secrets = vec![with("big", "now", Some(&big), Some(7)), with("after", "keep", Some("old"), None)];
         let (parsed, _) = parse(&serialize(&secrets));
@@ -1118,20 +1112,9 @@ mod tests {
 
     #[test]
     fn previous_value_over_the_limit_still_stops_reading() {
-        let mut input = String::from("[LOCKNOTE_VAULT]
-[SECRET:a]
-keep
-[/SECRET]
-[SECRET_PREVIOUS]
-");
-        input.push_str(&"  
-".repeat(MAX_SECRET_VALUE / 2 + 1));
-        input.push_str("[/SECRET_PREVIOUS]
-[SECRET:b]
-lost
-[/SECRET]
-[/LOCKNOTE_VAULT]
-");
+        let mut input = String::from("[LOCKNOTE_VAULT]\n[SECRET:a]\nkeep\n[/SECRET]\n[SECRET_PREVIOUS]\n");
+        input.push_str(&"\x00\x00\n".repeat(MAX_SECRET_VALUE / 2 + 1));
+        input.push_str("[/SECRET_PREVIOUS]\n[SECRET:b]\nlost\n[/SECRET]\n[/LOCKNOTE_VAULT]\n");
         let (parsed, _) = parse(&input);
         assert_eq!(parsed, vec![SecretEntry::new("a", "keep", "General")]);
     }
