@@ -191,6 +191,18 @@ fn refuse(err: DecompressError, input_len: usize) -> Result<String, DecompressEr
     Err(err)
 }
 
+/// What a read error of the inflate loop means. An allocation failure
+/// (`OutOfMemory`, raised by the fallible growth of the buffer) is a memory
+/// shortage on sound data, never reported as a damaged note; any other
+/// error comes from the gzip stream itself.
+fn read_error(e: &std::io::Error) -> DecompressError {
+    if e.kind() == std::io::ErrorKind::OutOfMemory {
+        DecompressError::OutOfMemory
+    } else {
+        DecompressError::Corrupt("gzip")
+    }
+}
+
 /// `decompress` with the cap on the inflated size as a parameter (tests use
 /// a small one).
 fn inflate_bounded(input: &str, max_size: u64) -> Result<String, DecompressError> {
@@ -240,12 +252,8 @@ fn inflate_bounded(input: &str, max_size: u64) -> Result<String, DecompressError
         }
     };
     // `inflated` wipes itself on drop on every way out below.
-    match result {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => {
-            return refuse(DecompressError::OutOfMemory, input.len());
-        }
-        Err(_) => return refuse(DecompressError::Corrupt("gzip"), input.len()),
+    if let Err(e) = result {
+        return refuse(read_error(&e), input.len());
     }
 
     // The cap first: the Take cuts the stream at max_size + 1 bytes, maybe
@@ -752,5 +760,23 @@ mod tests {
         assert_eq!(DecompressError::Corrupt("gzip").reason(), "corrupt");
         assert!(DecompressError::Corrupt("gzip").to_string().contains("gzip"));
         assert!(CompressError::TooLarge { size: 9, limit: 8 }.to_string().contains("9"));
+    }
+
+    /// A memory shortage while inflating is OutOfMemory (its own message:
+    /// the data is sound), never Corrupt; the inflate loop maps every read
+    /// error through `read_error`.
+    #[test]
+    fn r2_out_of_memory_is_not_a_damaged_note() {
+        use std::io::{Error, ErrorKind};
+        // Built as the loop builds it, from a failed fallible reservation.
+        let oom = Error::new(ErrorKind::OutOfMemory, Vec::<u8>::new().try_reserve(usize::MAX).unwrap_err());
+        assert_eq!(read_error(&oom), DecompressError::OutOfMemory);
+        for kind in [ErrorKind::InvalidData, ErrorKind::InvalidInput, ErrorKind::UnexpectedEof, ErrorKind::Other] {
+            assert_eq!(read_error(&Error::new(kind, "x")), DecompressError::Corrupt("gzip"), "{kind:?}");
+        }
+        let src = crate::read_source("src/features/compression/mod.rs");
+        let inflate = issue42_fn_body(&src, "fn inflate_bounded(");
+        assert!(inflate.contains("    if let Err(e) = result {\n        return refuse(read_error(&e), input.len());\n    }"), "{inflate}");
+        assert!(!inflate.contains("Corrupt(\"gzip\")") && !inflate.contains("DecompressError::OutOfMemory"), "a read error mapped outside read_error");
     }
 }
