@@ -135,6 +135,8 @@ mod tests {
     /// settings, which would also drop the 2FA).
     #[test]
     fn a_note_that_cannot_be_decoded_stays_locked_with_an_error() {
+        // Both messages come from t(): hold the language still.
+        let _g = crate::features::i18n::test_support::lang_guard();
         for (bad, err) in [
             ("LNGZ:H4sIAAAAAAAA/!!!!", DecompressError::Corrupt("base64")),
             ("LNGZ:", DecompressError::Corrupt("gzip")),

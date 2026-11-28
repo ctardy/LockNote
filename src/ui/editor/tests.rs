@@ -2107,6 +2107,8 @@
     /// then opened as an empty note. At the cap it compresses and reads back.
     #[test]
     fn the_save_refuses_a_note_over_the_cap() {
+        // Both messages come from t(): hold the language still.
+        let _g = crate::features::i18n::test_support::lang_guard();
         use crate::features::compression::CompressError;
         let over = file_ops::compress_for_save_bounded("abcdef", 5);
         assert_eq!(
