@@ -45,3 +45,9 @@ The updater only offers the latest release. If a published release is bad,
 mark it as a pre-release (`gh release edit vX.Y.Z --prerelease`) so the
 previous one becomes "Latest" again, then publish a fixed `X.Y.Z+1`. Never
 move or reuse a published tag.
+
+## Code signing provider
+
+The exe is signed with Azure Artifact Signing. Moving to the SignPath
+Foundation's free open source programme was studied, without any change to
+the workflow: see [signpath-study.md](signpath-study.md).

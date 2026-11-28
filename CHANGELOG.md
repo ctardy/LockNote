@@ -6,6 +6,16 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Changed
+- **Housekeeping** (no change in behaviour): the unused Settings dialog
+  (opened only by the screenshot tool; File > Settings opens Preferences and
+  Security) is deleted, with the two translation keys only it used. The
+  crate's homepage is now the GitHub repository. `docs/SPEC.md` Appendix A
+  matches the code (window size remembered, key derived with Argon2id) and
+  Appendix B is marked as the historical C# graph. New
+  `docs/signpath-study.md`: what signing through the SignPath Foundation
+  would take; the release still signs with Azure Artifact Signing.
+
 ## [2.2.0] - 2026-11-28
 
 ### Added

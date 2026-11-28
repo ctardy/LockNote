@@ -14,6 +14,9 @@ mod features;
 #[cfg(test)]
 mod integration_tests;
 
+#[cfg(test)]
+mod housekeeping_tests;
+
 /// Text of a source file of this crate, line endings turned into `\n`, for
 /// the tests that check the code as text. A Windows checkout with
 /// `core.autocrlf=true` (the CI runner) has CRLF where the repository has LF,

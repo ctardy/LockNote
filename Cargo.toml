@@ -5,7 +5,7 @@ edition = "2021"
 description = "Self-contained encrypted notepad for Windows"
 authors = ["Christophe Tardy"]
 license = "GPL-3.0-or-later"
-homepage = "https://uitguard.com"
+homepage = "https://github.com/ctardy/LockNote"
 repository = "https://github.com/ctardy/LockNote"
 default-run = "locknote"
 

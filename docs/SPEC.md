@@ -1292,6 +1292,8 @@ File > Print (Ctrl+P): password confirmation (`confirmpwd.print`), then the Wind
 - Global hotkey (read-only field + Clear button, captures key combos)
 - 2FA section: enable checkbox, Setup button, status label
 
+**Rust**: there is no SettingsDialog. The File > Settings submenu opens two dialogs (and Temporary files..., below): Preferences (`ui/dialogs/preferences_dialog.rs`: appearance, language, font, close behaviour, save key, tray, auto-save, hotkey) and Security (`ui/dialogs/security_dialog.rs`: minimum password length, auto-lock, clipboard clearing, 2FA). The former `settings_dialog.rs`, opened only by the snapshot tool, was deleted (lane l07, with its capture and the keys `settings.title` and `settings.section.security` that nothing else used).
+
 #### TempFilesDialog (File > Settings > Temporary files...)
 
 `src/ui/dialogs/temp_files_dialog.rs`, issue 057. What the staging directory of §15 is, how to reach it, and what can be done with it:
@@ -1546,7 +1548,7 @@ Lang.Get("menu.file.save")  // → "Enregistrer"
 | Search | `search.find`, `.replace`, `.next`, `.btn.replace`, `.btn.replaceall`, `.close`, `.notfound`, `.title`, `.replaceall.title`, `.replaceall.msg` |
 | Go to line | `goto.title`, `.label`, `.ok`, `.cancel`, `.invalid` |
 | Rename | `rename.title`, `.label`, `.ok`, `.cancel`, `.empty` |
-| Settings | `settings.title`, `.onclose`, `.ask`, `.always`, `.never`, `.theme`, `.dark`, `.light`, `.language`, `.minpwdlen`, `.font`, `.ok`, `.cancel`, `.hotkey`, `.2fa`, `.2fa.enable`, `.2fa.setup`, `.2fa.status.*` |
+| Settings | (dialog titles `preferences.title`, `security.title`; `settings.title` and `settings.section.security`, used only by the deleted SettingsDialog, were removed) `settings.onclose`, `.ask`, `.always`, `.never`, `.theme`, `.dark`, `.light`, `.language`, `.minpwdlen`, `.font`, `.ok`, `.cancel`, `.hotkey`, `.2fa`, `.2fa.enable`, `.2fa.setup`, `.2fa.status.*` |
 | Update | `update.fail`, `.norelease`, `.uptodate`, `.available`, `.success`, `.error` |
 | TOTP | `totp.empty`, `.add`, `.add.title`, `.add.name`, `.add.secret`, `.add.invalid`, `.remove`, `.remove.confirm`, `.copied` |
 | Export | `export.prompt`, `.btn`, `.warning`, `.dlg.title`, `.dlg.filter`, `.fail`, `.success.encoding` |
@@ -2196,15 +2198,19 @@ The Rust binary **MUST** read data written by the C# binary and vice versa. This
 
 ## Appendix A: Open Issues / Planned Features
 
+Checked against the Rust code on 2026-11-28 (lane l07). The numbers are those of the list kept since the C# codebase: the same numbers in comments of the Rust code name other issues (issue #27 there is the close prompt's "Remember my choice", issue #28 the crypto line of the About box).
+
 | # | Feature | Status | Notes |
 |---|---------|--------|-------|
-| 10 | Remember window size | To-do | Persist window bounds in settings |
-| 15 | ~~Password hint~~ | Removed | Removed — security risk (hints leak info) |
-| 16 | Configurable PBKDF2 iterations | Thinking | Format impact (need to store iteration count) |
-| 27 | OpenBao sync | Thinking | REST API to external vault server |
+| 10 | Remember window size | Done | `window_x`, `window_y`, `window_width`, `window_height`, `window_maximized` (section 6), captured by `GetWindowPlacement` when the window closes (`ui/editor/close_flow.rs`) |
+| 15 | ~~Password hint~~ | Removed | Removed — security risk (hints leak info); a stored `password_hint` is ignored when read (`settings/mod.rs`) |
+| 16 | Configurable key derivation cost | Open, not scheduled | The key is derived with Argon2id, not PBKDF2 (section 4). The format impact is already solved: every payload stores `m_cost`, `t_cost`, `p_lanes` and `decrypt` uses the stored values; LockNote always encrypts with `DEFAULT_M_COST` / `DEFAULT_T_COST` / `DEFAULT_P_LANES` and offers no setting. A stored `pbkdf2_iterations` (C# era) is ignored when read |
+| 27 | OpenBao sync | Thinking | REST API to external vault server; nothing in the Rust code |
 | 28 | Version history | Replaced | Snapshots removed; whole-note safety backups instead (section 10d) |
 
 ## Appendix B: File-Level Dependency Graph
+
+**Historical**: this is the graph of the C#/.NET 4.8 files of the original codebase (up to 1.2.x), kept for reference. It does not describe the Rust code: see section 2 and the module layout under `src/` (for example, `SettingsDialog.cs` and `AboutDialog.cs` have no Rust counterpart; the File > Settings submenu opens `preferences_dialog.rs` and `security_dialog.rs`, Help > About is a message box).
 
 ```
 Program.cs
