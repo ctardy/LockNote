@@ -816,9 +816,7 @@ mod tests {
     fn strip_metrics_come_from_the_dpi_of_the_main_window() {
         let ops = editor_source("tab_ops.rs");
         let start = ops.find("fn strip_metrics(").expect("strip_metrics");
-        let body = &ops[start..start + ops[start..].find("
-    }
-").expect("end of strip_metrics")];
+        let body = &ops[start..start + ops[start..].find("\n    }\n").expect("end of strip_metrics")];
         assert!(body.contains("lock_card::window_dpi("), "strip_metrics does not ask Windows for the DPI");
         assert!(body.contains("StripMetrics::for_dpi("), "strip_metrics does not scale");
         // The measurer uses the font the painter draws with.
@@ -826,6 +824,42 @@ mod tests {
         let paint = editor_source("tab_paint.rs");
         assert_eq!(paint.matches("m.font_height, 0, 0, 0,").count(), 2, "regular and bold tab fonts at the DPI");
         assert!(!paint.contains("-15,"), "a 96-DPI font height is left in the painter");
+    }
+
+    #[test]
+    fn the_measurer_creates_the_font_the_painter_draws_tab_names_with() {
+        // Widths measured with a smaller font than the painted one cut
+        // every name: the measurer's CreateFontW takes the height it is
+        // given (m.font_height, see above), bold like the painter's
+        // active-tab font, never a 96-DPI literal.
+        let ops = editor_source("tab_ops.rs");
+        let start = ops.find("    pub(super) fn new(font_height: i32) -> Self {").expect("TabTextMeasurer::new");
+        let body = &ops[start..start + ops[start..].find("\n    }\n").expect("end of TabTextMeasurer::new")];
+        let font = body.find("CreateFontW(").expect("the measurer creates a font");
+        let args: String = body[font + "CreateFontW(".len()..].split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(args.starts_with("font_height, 0, 0, 0, FW_BOLD.0 as i32,"), "the measurer font is not the painted one: {args}");
+        let paint = editor_source("tab_paint.rs");
+        let flat: String = paint.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(flat.contains("m.font_height, 0, 0, 0, FW_BOLD.0 as i32,"), "the painter's bold font is not at the DPI");
+        assert_eq!(body.matches("CreateFontW(").count(), 1, "one font in the measurer");
+    }
+
+    #[test]
+    fn toolbar_buttons_are_sized_from_the_strip_metrics() {
+        // layout_controls places Prompts/Vault/TOTP/Attach/Lock with the
+        // height and top StripMetrics gives at the window DPI (the same
+        // values the tests of tab_layout check), not the 96-DPI 24 px.
+        let layout = editor_source("layout.rs");
+        let start = layout.find("toolbar_slots(w as i32, &toolbar_buttons(), &strip)").expect("toolbar placement");
+        let before = &layout[..start];
+        let block = &before[before.rfind("{\n").expect("toolbar block")..];
+        assert!(block.contains("let btn_h: i32 = strip.toolbar_btn_h;"), "toolbar height not from StripMetrics");
+        assert!(block.contains("let btn_y: i32 = strip.toolbar_btn_y();"), "toolbar top not from StripMetrics");
+        let after = &layout[start..start + layout[start..].find("\n                }\n").expect("end of toolbar loop")];
+        assert!(after.contains("ctl.set_position(slot.x, btn_y);"), "toolbar buttons not placed at btn_y");
+        assert!(after.contains("ctl.set_size(slot.w as u32, btn_h as u32);"), "toolbar buttons not sized with btn_h");
+        let s = crate::ui::tab_layout::StripMetrics::for_dpi(192);
+        assert!(s.toolbar_btn_h > 24 && s.toolbar_btn_y() >= 0 && s.toolbar_btn_y() + s.toolbar_btn_h <= s.strip_h);
     }
 
     #[test]
