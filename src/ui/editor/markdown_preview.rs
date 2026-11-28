@@ -25,6 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
 
 /// What the toggle needs from the window (a fake in the sequence tests).
 pub(super) trait PreviewSteps {
+    /// Locked or under the curtain: nothing of the note may be read or shown.
+    fn blocked(&self) -> bool;
     fn is_open(&self) -> bool;
     /// The active tab's text, for display only.
     fn source(&mut self) -> Result<Zeroizing<String>, EditorTextError>;
@@ -42,6 +44,8 @@ pub(super) trait PreviewSteps {
 /// How a toggle ended (logged by the caller).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PreviewOutcome {
+    /// Locked or under the curtain: nothing read, nothing shown or closed.
+    Blocked,
     Opened { units: usize, runs: usize, links: usize },
     Closed,
     Refused(RenderError),
@@ -55,7 +59,12 @@ fn t(key: &str) -> String {
 }
 
 /// Open the preview of the active tab, or close it when it is open.
+/// Locked or under the curtain, it does nothing: the lock screen already
+/// closed the preview, and the note must not be read or shown above it.
 pub(super) fn toggle_preview<S: PreviewSteps>(s: &mut S) -> PreviewOutcome {
+    if s.blocked() {
+        return PreviewOutcome::Blocked;
+    }
     if s.is_open() {
         s.close();
         return PreviewOutcome::Closed;
@@ -104,6 +113,46 @@ pub(super) fn preview_closing_key(vk: u32, ctrl: bool, alt: bool) -> bool {
     // Shift, Ctrl, Alt (either side) and the Windows keys.
     let modifier = matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5);
     !modifier && (vk == 0x1B || ctrl || alt || (0x70..=0x87).contains(&vk))
+}
+
+/// What the preview does with a key (WM_KEYDOWN).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PreviewKey {
+    /// Locked or under the curtain: the key is swallowed, nothing runs.
+    Blocked,
+    /// Ctrl+C, Ctrl+A, Ctrl+Insert: the read-only control copies or
+    /// selects all itself (native copy of the shown text).
+    Native,
+    /// Esc and the other shortcuts: `handle_shortcut`, which leaves the
+    /// preview before acting.
+    Shortcut,
+    /// Plain keys: they scroll or move in the read-only text.
+    Scroll,
+}
+
+/// The decision for a key of the preview (`bind_markdown_preview`).
+pub(super) fn preview_key(vk: u32, ctrl: bool, shift: bool, alt: bool, blocked: bool) -> PreviewKey {
+    if blocked {
+        PreviewKey::Blocked
+    } else if ctrl && !shift && !alt && matches!(vk, 0x43 | 0x41 | 0x2D) {
+        PreviewKey::Native
+    } else if preview_closing_key(vk, ctrl, alt) {
+        PreviewKey::Shortcut
+    } else {
+        PreviewKey::Scroll
+    }
+}
+
+/// The URL of the link at RichEdit position `pos` (EN_LINK), the list
+/// kept as it was for the next click.
+pub(super) fn link_in(links: &Cell<Vec<markdown::Link>>, pos: i32) -> Option<Zeroizing<String>> {
+    let list = links.take();
+    let url = usize::try_from(pos)
+        .ok()
+        .and_then(|p| markdown::link_at(&list, p))
+        .map(|url| Zeroizing::new(url.to_string()));
+    links.set(list);
+    url
 }
 
 // ── Win32 ──
@@ -311,16 +360,15 @@ pub(super) fn install(preview: &nwg::RichTextBox) {
 
 impl EditorForm {
     /// View > Markdown Preview / Ctrl+Shift+M: open or close the preview.
+    /// Locked or under the curtain: `toggle_preview` does nothing.
     pub(super) fn on_toggle_markdown_preview(&self) {
-        if self.input_blocked() {
-            return;
-        }
         let tab = self.tab_bar.borrow().active_index();
         match toggle_preview(&mut FormPreviewSteps { form: self }) {
             PreviewOutcome::Opened { units, runs, links } => {
                 eprintln!("INFO markdown_preview: opened tab={} units={} runs={} links={}", tab, units, runs, links)
             }
             PreviewOutcome::Closed => {}
+            PreviewOutcome::Blocked => eprintln!("INFO markdown_preview: ignored tab={} reason=locked_or_curtain", tab),
             PreviewOutcome::Refused(e) => eprintln!("WARN markdown_preview: refused tab={} err={:?}", tab, e),
             PreviewOutcome::Unreadable(e) => eprintln!("WARN markdown_preview: tab={} unreadable err={:?}", tab, e),
             PreviewOutcome::Failed(e) => eprintln!("ERROR markdown_preview: not shown tab={} err={}", tab, e),
@@ -352,16 +400,11 @@ impl EditorForm {
 
     /// The URL of the preview link at RichEdit position `pos` (EN_LINK).
     pub(super) fn markdown_preview_link(&self, pos: i32) -> Option<Zeroizing<String>> {
-        let links = self.markdown_preview_links.take();
-        let url = usize::try_from(pos)
-            .ok()
-            .and_then(|p| markdown::link_at(&links, p))
-            .map(|url| Zeroizing::new(url.to_string()));
-        self.markdown_preview_links.set(links);
-        url
+        link_in(&self.markdown_preview_links, pos)
     }
 
-    /// Keys of the preview: Ctrl+C, Ctrl+A and Ctrl+Insert stay its own
+    /// Keys of the preview (`preview_key`): swallowed while locked or
+    /// under the curtain; Ctrl+C, Ctrl+A and Ctrl+Insert stay its own
     /// (copy, select all); Esc and the other shortcuts go to
     /// `handle_shortcut`, which leaves the preview first; plain keys
     /// scroll the read-only text.
@@ -374,18 +417,15 @@ impl EditorForm {
                 0x0087 => return Some(0x8F),
                 // WM_KEYDOWN
                 0x0100 => {
-                    if f.input_blocked() {
-                        return Some(0);
-                    }
                     let vk = w as u32;
                     let key = |k: i32| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(k) } < 0;
-                    let (ctrl, shift, alt) = (key(0x11), key(0x10), key(0x12));
-                    if ctrl && !shift && !alt && matches!(vk, 0x43 | 0x41 | 0x2D) {
-                        return None;
-                    }
-                    if preview_closing_key(vk, ctrl, alt) {
-                        f.handle_shortcut(vk);
-                        return Some(0);
+                    match preview_key(vk, key(0x11), key(0x10), key(0x12), f.input_blocked()) {
+                        PreviewKey::Blocked => return Some(0),
+                        PreviewKey::Native | PreviewKey::Scroll => {}
+                        PreviewKey::Shortcut => {
+                            f.handle_shortcut(vk);
+                            return Some(0);
+                        }
                     }
                 }
                 _ => {}
@@ -405,6 +445,10 @@ struct FormPreviewSteps<'a> {
 }
 
 impl PreviewSteps for FormPreviewSteps<'_> {
+    fn blocked(&self) -> bool {
+        self.form.input_blocked()
+    }
+
     fn is_open(&self) -> bool {
         self.form.markdown_preview_open.get()
     }
@@ -489,8 +533,9 @@ impl PreviewWindow for FormPreviewWindow<'_> {
     }
 
     fn empty_preview(&mut self) {
-        if let Some(h) = self.hwnd {
-            empty_preview(h);
+        match self.hwnd {
+            Some(h) => empty_preview(h),
+            None => eprintln!("WARN markdown_preview: no window handle, nothing to empty"),
         }
     }
 
@@ -523,13 +568,16 @@ impl PreviewWindow for FormPreviewWindow<'_> {
 
     fn post_gutter_repaint(&mut self) {
         if let nwg::ControlHandle::Hwnd(win) = self.form.window.handle {
-            unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+            let posted = unsafe {
+                windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                     Some(HWND(win as *mut _)),
                     0x8003, // WM_APP+3: deferred gutter repaint
                     WPARAM(0),
                     LPARAM(0),
-                );
+                )
+            };
+            if let Err(e) = posted {
+                eprintln!("WARN markdown_preview: gutter repaint not posted err={e:?}, shown at the next layout");
             }
         }
     }
@@ -549,15 +597,19 @@ mod tests {
         log: Vec<String>,
         shown: Option<String>,
         refuse: Option<String>,
+        blocked: bool,
     }
 
     impl Fake {
         fn new(open: bool, text: &str) -> Self {
-            Fake { open, text: Ok(text.to_string()), log: Vec::new(), shown: None, refuse: None }
+            Fake { open, text: Ok(text.to_string()), log: Vec::new(), shown: None, refuse: None, blocked: false }
         }
     }
 
     impl PreviewSteps for Fake {
+        fn blocked(&self) -> bool {
+            self.blocked
+        }
         fn is_open(&self) -> bool {
             self.open
         }
@@ -666,6 +718,86 @@ mod tests {
         for vk in [0x10, 0x11, 0x12, 0xA2, 0xA3, 0x5B] {
             assert!(!preview_closing_key(vk, true, false), "modifier {vk:#x}");
         }
+    }
+
+    #[test]
+    fn locked_or_curtained_the_toggle_reads_and_shows_nothing() {
+        for open in [false, true] {
+            let mut f = Fake::new(open, "# secret");
+            f.blocked = true;
+            assert_eq!(toggle_preview(&mut f), PreviewOutcome::Blocked, "open={open}");
+            assert!(f.log.is_empty(), "open={open}: {:?}", f.log);
+            assert_eq!(f.shown, None);
+            assert_eq!(f.open, open);
+        }
+    }
+
+    #[test]
+    fn copy_and_select_all_stay_in_the_preview() {
+        for vk in [0x43, 0x41, 0x2D] {
+            assert_eq!(preview_key(vk, true, false, false, false), PreviewKey::Native, "Ctrl+{vk:#x}");
+        }
+        // Other Ctrl keys, or Ctrl+C with Shift or Alt, are shortcuts.
+        assert_eq!(preview_key(0x56, true, false, false, false), PreviewKey::Shortcut, "Ctrl+V");
+        assert_eq!(preview_key(0x43, true, true, false, false), PreviewKey::Shortcut, "Ctrl+Shift+C");
+        assert_eq!(preview_key(0x41, true, false, true, false), PreviewKey::Shortcut, "Ctrl+Alt+A");
+        assert_eq!(preview_key(0x4D, true, true, false, false), PreviewKey::Shortcut, "Ctrl+Shift+M");
+        assert_eq!(preview_key(0x1B, false, false, false, false), PreviewKey::Shortcut, "Esc");
+        assert_eq!(preview_key(0x74, false, false, false, false), PreviewKey::Shortcut, "F5");
+        // Without Ctrl, C and A are plain keys.
+        for vk in [0x43, 0x41, 0x2D, 0x28, 0x22] {
+            assert_eq!(preview_key(vk, false, false, false, false), PreviewKey::Scroll, "plain {vk:#x}");
+        }
+        assert_eq!(preview_key(0x11, true, false, false, false), PreviewKey::Scroll, "Ctrl alone");
+    }
+
+    #[test]
+    fn locked_or_curtained_every_key_of_the_preview_is_swallowed() {
+        for (vk, ctrl, shift, alt) in [
+            (0x43, true, false, false),
+            (0x41, true, false, false),
+            (0x53, true, false, false),
+            (0x4D, true, true, false),
+            (0x1B, false, false, false),
+            (0x74, false, false, false),
+            (0x28, false, false, false),
+        ] {
+            assert_eq!(preview_key(vk, ctrl, shift, alt, true), PreviewKey::Blocked, "{vk:#x}");
+        }
+    }
+
+    #[test]
+    fn a_link_click_keeps_the_links_for_the_next_one() {
+        let links = Cell::new(rendered("[a](https://a.com) and [b](http://b.org)").links.clone());
+        let before = links.take();
+        links.set(before.clone());
+        assert_eq!(link_in(&links, 0).as_deref().map(String::as_str), Some("https://a.com"));
+        assert_eq!(link_in(&links, 0).as_deref().map(String::as_str), Some("https://a.com"), "second click");
+        let b = before[1].start as i32;
+        assert_eq!(link_in(&links, b).as_deref().map(String::as_str), Some("http://b.org"));
+        assert_eq!(link_in(&links, 2), None, "between the links");
+        assert_eq!(link_in(&links, -1), None, "negative position");
+        assert_eq!(link_in(&links, i32::MAX), None, "past the end");
+        assert_eq!(links.take(), before, "the list is unchanged");
+    }
+
+    #[test]
+    fn the_guards_and_the_link_lookup_are_wired() {
+        let me = source("markdown_preview.rs");
+        let steps = &me[me.find("impl PreviewSteps for FormPreviewSteps").expect("steps")..];
+        assert!(body(steps, "    fn blocked(&self").contains("self.form.input_blocked()"));
+        let toggle = body(&me, "    pub(super) fn on_toggle_markdown_preview(");
+        assert!(toggle.contains("toggle_preview(&mut FormPreviewSteps { form: self })"), "{toggle}");
+        let link = body(&me, "    pub(super) fn markdown_preview_link(");
+        assert!(link.contains("link_in(&self.markdown_preview_links, pos)"), "{link}");
+        let keys = body(&me, "    pub(super) fn bind_markdown_preview(");
+        assert!(keys.contains("match preview_key(vk, key(0x11), key(0x10), key(0x12), f.input_blocked()) {"), "{keys}");
+        assert!(keys.contains("PreviewKey::Blocked => return Some(0),"), "{keys}");
+        assert!(keys.contains("PreviewKey::Native | PreviewKey::Scroll => {}"), "{keys}");
+        assert!(keys.contains("PreviewKey::Shortcut => {
+                            f.handle_shortcut(vk);
+                            return Some(0);"), "{keys}");
+        assert_eq!(keys.matches("handle_shortcut").count(), 1, "only the Shortcut arm runs a shortcut");
     }
 
     // ── Open and close steps (a fake window, see CONTRIBUTING) ──
@@ -823,7 +955,7 @@ mod tests {
         step("    fn mark_closed(&mut self", "self.form.markdown_preview_open.replace(false)");
         step("    fn preview_has_focus(&self", "GetFocus() } == h");
         step("    fn hide_preview(&mut self", "self.form.markdown_preview.set_visible(false);");
-        step("    fn empty_preview(&mut self", "empty_preview(h);");
+        step("    fn empty_preview(&mut self", "Some(h) => empty_preview(h),");
         step("    fn forget_links(&mut self", "drop(self.form.markdown_preview_links.take());");
         step("    fn show_editor(&mut self", "self.form.editor.set_visible(true);");
         step("    fn restore_gutter(&mut self", "SW_SHOWNA");
