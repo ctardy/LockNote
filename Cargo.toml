@@ -68,6 +68,11 @@ ssh-key = { version = "0.6.7", default-features = false, features = ["std", "ed2
 # ssh-agent ADD_IDENTITY layout, and ssh-key does not re-export it.
 ssh-encoding = { version = "0.2", default-features = false, features = ["alloc"] }
 
+# QR code export (issue 031): the matrix only, drawn with GDI by the
+# dialog. No default features ("image", "svg", "pic", "eps"): no image
+# crate in the binary.
+qrcode = { version = "0.15", default-features = false, features = ["std"] }
+
 # Windows API
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -117,6 +122,11 @@ windows = { version = "0.62", features = [
 # #[implement] (IAccessible server) expands to `::windows_core` paths: the
 # crate `windows` already builds on, at the same version.
 windows-core = "0.62"
+
+[dev-dependencies]
+# Tests only: decodes the QR codes of features/qr_export back to their
+# text (round trip). No "img" (default): no image crate.
+rqrr = { version = "0.11", default-features = false }
 
 [build-dependencies]
 winres = "0.1"

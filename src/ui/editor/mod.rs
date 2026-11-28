@@ -276,6 +276,8 @@ pub struct EditorForm {
     totp_btn_copy: nwg::Button,
     totp_btn_add: nwg::Button,
     totp_btn_remove: nwg::Button,
+    /// Show the selected key as an `otpauth://` QR code (issue 031).
+    totp_btn_qr: nwg::Button,
     totp_lbl_status: nwg::Label,
     totp_timer: nwg::AnimationTimer,
 
@@ -540,6 +542,7 @@ mod palette_ops;
 mod heading_flow;
 mod compare_flow;
 mod previous_flow;
+mod qr_flow;
 mod line_ops;
 mod case_ops;
 mod zoom;

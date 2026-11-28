@@ -19,6 +19,7 @@
 7. [Tab System](#7-tab-system)
 8. [Vault System](#8-vault-system)
 9. [TOTP / 2FA](#9-totp--2fa)
+9a. [Show as QR code](#9a-show-as-qr-code)
 10. [Compression](#10-compression)
 10b. [Steganography](#10b-steganography)
 10c. [SSH Keys](#10c-ssh-keys)
@@ -567,6 +568,7 @@ If no secrets, only tab data is returned.
 - **Sort**: names compared with `CompareStringEx` (user locale, case- and accent-insensitive), ties kept in storage order. Display only: the stored order and the saved payload are unchanged (compatible with v1.2.14)
 - **Always expanded**: the tree is rebuilt fully expanded after load, unlock, Add, Edit and Delete; the expanded state is not saved
 - **Buttons** (below the tree): Add always enabled; Edit, Delete, Copy, Reveal enabled only when a secret (leaf) is selected
+- **Show as QR code…** (issue 031): in the right-click menu, after a separator, only on a secret (leaf): its value as a plain-text QR code, see 9a
 - **Selecting a secret copies its value** (clipboard guard applies); selecting a category copies nothing. The Copy button does the same on demand. Double-click and F2 do nothing (`TVS_EDITLABELS` removed). Reverses decision (t) of issue 048 (user request, 2026-10-02)
 - **"Copied" indicator**: after a copy, a line under the tree reads "Copied: <name>" (i18n `vault.copied.named`, name only, never the value) for 2 seconds, then clears
 - **Open at launch**: the panel is opened when the app starts (not remembered; close with Ctrl+B or the toolbar button)
@@ -815,6 +817,7 @@ Stored in settings as `totp_entry=Name|BASE32SECRET` (one line per entry).
 - Progress bar: red text when ≤5 seconds remaining
 - Selecting entry auto-copies code to clipboard (triggers clipboard guard)
 - Buttons: + (add entry), − (remove selected entry)
+- Side panel (`ui/totp_panel.rs`): Copy Code, Add Key, Remove, **QR** (issue 031, `totp.qr`): the selected key as an `otpauth://` QR code, see 9a; no selection shows `totp.select_first`
 
 ### TOTP Setup Dialog
 
@@ -831,6 +834,27 @@ When `totp_2fa` is enabled:
 - After correct master password, a TOTP code prompt appears
 - Uses `totp_2fa_secret` as the shared secret
 - Must verify before access is granted
+
+---
+
+## 9a. Show as QR code
+
+Issue 031, v1 scope. There is no LockNote on mobile, so the encrypted `locknote://` payload of the issue (and its password, multi-part codes, PNG export) is not built: a phone could not read it. v1 shows a code any standard scanner reads.
+
+**What is encoded.**
+
+| Source | Entry point | Text encoded |
+|--------|-------------|--------------|
+| TOTP entry | TOTP panel, **QR** button (selected entry) | `otpauth://totp/{name}?secret={KEY}` (`qr_export::totp_uri`, built by `totp::build_uri`, no `issuer`: LockNote stores none). The stored key is checked: whitespace removed, uppercased, trailing `=` removed, only `A-Z2-7`, decodes to at least one byte; otherwise `InvalidTotpSecret`. A name that is empty or spaces gives `EmptyTotpLabel`. The name is percent-encoded as `build_uri` does (`:` kept: `Issuer:account` keeps its meaning) |
+| Vault secret | Vault tree, right click on a secret > **Show as QR code…** (`vault.menu.qr`) | The value, as it is (UTF-8, byte mode) |
+
+**Matrix** (`features/qr_export`, crate `qrcode` 0.15 without default features: no image crate). Error correction M; smallest version that holds the text; refused above `MAX_VERSION` = 20 (97 × 97 modules) with `TooLong` (any text up to `MAX_BYTES` = 666 bytes fits; digits and capitals go further in their denser modes). A larger code is refused, never shrunk below 3 pixels per module. Empty text: `Empty`. The modules are kept in a `Zeroizing<Vec<u8>>` (`QrMatrix`, `Debug` shows only width and version); the encoder's own module buffer is overwritten (volatile writes) once copied.
+
+**Sequence** (`ui/editor/qr_flow.rs`, trait `QrSteps`, sequence tests with a fake): copy the entry (name + `Zeroizing` copy of the secret, no borrow kept) → build the text and the matrix; a refusal shows `inform(qr.err.title, qr.err.*)` before any question → `confirm()` with a warning (`qr.confirm.totp` / `qr.confirm.secret`: anyone who sees the screen can scan it; Yes only, no lock meanwhile) → the dialog. The text and the copy of the secret are wiped before the question; the matrix when the dialog closes. Log, one line, never the name, the value or its length: `INFO qr: shown kind=totp|secret version=N`, `INFO qr: declined kind=...`, `WARN qr: refused kind=... reason=empty|too_long|invalid_totp_secret|empty_totp_label|encoder`, `ERROR qr: entry not found kind=...`, `ERROR qr: dialog failed kind=... err=...` (then `qr.err.dialog`).
+
+**Dialog** (`ui/dialogs/qr_code.rs`). Title `qr.title` (`{name}`), a caption (`qr.caption.totp` / `qr.caption.secret`), a 320 × 320 frame (scaled with the DPI by the shared dialog pass), **Close** (`qr.close`; Enter and Esc close too). Painting: the whole frame white (quiet zone included, whatever the theme: a scanner needs dark on light), then one black `FillRect` per run of dark modules on a row (`qr_export::dark_rects`); the module size is `min(w, h) / (modules + 8)` whole pixels, the code centred (`qr_export::layout`, recomputed at every paint from the real frame size). An area too small for one pixel per module paints white and logs `ERROR qr_code: area too small`. The window is excluded from screen captures and sharing (`SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; refused on Windows before 10 2004: `WARN qr_code: capture exclusion refused`, the window still shows). Registered by `apply_dialog_theme`: closed by the lock like every LockNote dialog (lock rule, section 13). The owner is disabled while it is open. No copy of the image and no file in v1 (the code holds a secret in plain text).
+
+**Tests.** `features::qr_export::tests`: round trip through a real decoder (`rqrr`, dev-dependency only) of a TOTP link, of a secret with any character and of the largest code painted at 3 px per module; exact `otpauth://` link; refusals; capacity (666 bytes → version 20, 667 and 5000 refused); layout and rectangles; `Debug` redacted; messages in the 4 languages. `ui::editor::qr_flow::tests`: the sequence (refusal before any question, No shows nothing, missing entry asks nothing) and the wiring. `ui::dialogs::qr_code::tests`: registration, capture exclusion, matrix taken after the loop.
 
 ---
 

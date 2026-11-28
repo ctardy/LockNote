@@ -505,4 +505,90 @@ impl EditorForm {
             self.totp_lbl_status.set_text(&t("totp.select_first"));
         }
     }
+
+    // =====================================================================
+    // Show as QR code (issue 031)
+    // =====================================================================
+
+    /// QR button of the TOTP panel: the selected key as an `otpauth://` link.
+    pub(super) fn on_totp_qr(&self) {
+        let Some(idx) = self.totp_list.selection() else {
+            self.totp_lbl_status.set_text(&t("totp.select_first"));
+            return;
+        };
+        let out = super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Totp(idx));
+        log_qr_outcome(QrSource::Totp(idx), &out);
+    }
+
+    /// Vault tree menu, on a secret: its value as a plain-text QR code.
+    pub(super) fn on_vault_secret_qr(&self, index: usize) {
+        let out = super::qr_flow::show_qr(&mut FormQrSteps { form: self }, QrSource::Secret(index));
+        log_qr_outcome(QrSource::Secret(index), &out);
+    }
+}
+
+use super::qr_flow::{QrOutcome, QrSource};
+
+/// One line per QR request: the kind and the result, never the name, the
+/// value or its length.
+fn log_qr_outcome(source: QrSource, out: &QrOutcome) {
+    match out {
+        QrOutcome::Shown { version } => eprintln!("INFO qr: shown kind={} version={}", source.kind(), version),
+        QrOutcome::Declined => eprintln!("INFO qr: declined kind={}", source.kind()),
+        QrOutcome::Refused(e) => eprintln!("WARN qr: refused kind={} reason={}", source.kind(), e.code()),
+        QrOutcome::NoEntry => eprintln!("ERROR qr: entry not found kind={}", source.kind()),
+    }
+}
+
+/// The steps of `qr_flow` on the window. Every borrow is dropped before a
+/// box or the dialog opens.
+struct FormQrSteps<'a> {
+    form: &'a EditorForm,
+}
+
+impl super::qr_flow::QrSteps for FormQrSteps<'_> {
+    fn entry(&self, source: QrSource) -> Option<(String, Zeroizing<String>)> {
+        match source {
+            QrSource::Totp(i) => {
+                let settings = self.form.settings.borrow();
+                settings.totp_entries.get(i).map(|e| (e.name.clone(), Zeroizing::new(e.secret.clone())))
+            }
+            // The cloned entry wipes its value when dropped.
+            QrSource::Secret(i) => self.form.vault_panel.get_secret(i).map(|e| (e.name.clone(), Zeroizing::new(e.value.clone()))),
+        }
+    }
+    fn confirm(&mut self, source: QrSource, name: &str) -> bool {
+        let key = match source {
+            QrSource::Totp(_) => "qr.confirm.totp",
+            QrSource::Secret(_) => "qr.confirm.secret",
+        };
+        self.form.confirm(&nwg::MessageParams {
+            title: &t("qr.confirm.title"),
+            content: &t(key).replace("{name}", name),
+            buttons: nwg::MessageButtons::YesNo,
+            icons: nwg::MessageIcons::Warning,
+        })
+    }
+    fn refuse(&mut self, error: &crate::features::qr_export::QrError) {
+        self.form.inform(&t("qr.err.title"), &crate::features::qr_export::error_text(error));
+    }
+    fn show(&mut self, source: QrSource, name: &str, matrix: crate::features::qr_export::QrMatrix) {
+        let caption = match source {
+            QrSource::Totp(_) => t("qr.caption.totp"),
+            QrSource::Secret(_) => t("qr.caption.secret"),
+        };
+        let shown = {
+            let _modal = self.form.modal();
+            crate::ui::dialogs::qr_code::QrCodeDialog::show(
+                Some(self.form.window.handle),
+                &t("qr.title").replace("{name}", name),
+                &caption,
+                matrix,
+            )
+        };
+        if let Err(e) = shown {
+            eprintln!("ERROR qr: dialog failed kind={} err={}", source.kind(), e);
+            self.form.inform(&t("qr.err.title"), &t("qr.err.dialog"));
+        }
+    }
 }

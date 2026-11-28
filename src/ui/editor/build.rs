@@ -1288,6 +1288,15 @@ impl EditorForm {
             .build(&mut totp_btn_remove)
             .expect("Failed to build TOTP Remove button");
 
+        let mut totp_btn_qr = nwg::Button::default();
+        nwg::Button::builder()
+            .text(&t("totp.qr"))
+            .parent(&totp_frame)
+            .position((194, 440))
+            .size((58, 26))
+            .build(&mut totp_btn_qr)
+            .expect("Failed to build TOTP QR button");
+
         let mut totp_lbl_status = nwg::Label::default();
         nwg::Label::builder()
             .text("")
@@ -1648,6 +1657,7 @@ impl EditorForm {
             totp_btn_copy,
             totp_btn_add,
             totp_btn_remove,
+            totp_btn_qr,
             totp_lbl_status,
             totp_timer,
             // Attachments panel

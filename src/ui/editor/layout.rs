@@ -176,6 +176,7 @@ impl EditorForm {
                 self.totp_btn_copy.set_position(8, btn_y);
                 self.totp_btn_add.set_position(70, btn_y);
                 self.totp_btn_remove.set_position(132, btn_y);
+                self.totp_btn_qr.set_position(194, btn_y);
                 // Status label below buttons
                 self.totp_lbl_status.set_position(8, btn_y + 30);
                 self.totp_lbl_status.set_size(inner_w, 18);

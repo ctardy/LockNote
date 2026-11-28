@@ -811,7 +811,13 @@ values.
 **Categories.** Right click in the tree:
 
 - **New category…** (anywhere);
-- **Rename…** and **Delete** (on a category).
+- **Rename…** and **Delete** (on a category);
+- **Show as QR code...** (on a secret): its value as a QR code, after a
+  warning (the code shows the secret in plain text to anyone who sees the
+  screen). A phone's camera or any QR scanner reads it. The window has only
+  **Close**, is kept out of screenshots and screen sharing, and closes when
+  LockNote locks. A value over 666 bytes is refused (too dense to scan from
+  the screen).
 
 Rules: 1 to 40 characters, no `:`, `[` or `]`, names unique (ignoring case and
 accents), 50 categories at most. **General** always exists and cannot be renamed
@@ -891,7 +897,8 @@ period) of the TOTP keys stored in the note.
 **Where it is.** The **TOTP** button of the tab strip, or Tools > TOTP Manager.
 
 **The panel.** A list "Name — code", refreshed every second, and the time
-left before the next code. Buttons: **Copy Code**, **Add Key**, **Remove**.
+left before the next code. Buttons: **Copy Code**, **Add Key**, **Remove**,
+**QR**.
 
 **Copy a code.** Select an entry, then **Copy Code** ("Code copied to
 clipboard."). If Windows refuses the copy (another application holds the
@@ -916,6 +923,14 @@ The same rule applies to every Copy button of LockNote.
 4. Enter the code LockNote then shows in the panel where the site asks for it.
 
 **Remove a key.** Select it, **Remove**, then confirm ("This cannot be undone.").
+
+**Move a key to a phone.** Select it, **QR**, then answer **Yes** to the
+warning. The window shows a standard `otpauth://totp/` QR code: scan it with
+Google Authenticator, Aegis or another authenticator app, which then gives the
+same codes as LockNote. Anyone who sees the screen can scan it too: close the
+window once scanned. It is kept out of screenshots and screen sharing, and it
+closes when LockNote locks. A key that is not valid Base32, or an entry
+without a name, is refused with the reason.
 
 **Warnings.** A TOTP code you copy is not cleared by the clipboard auto-clear.
 The keys are saved with the note and travel in a full backup.

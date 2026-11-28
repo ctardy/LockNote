@@ -23,6 +23,10 @@ pub mod prompts;
 
 pub mod totp;
 
+// Show a TOTP key or a vault secret as a QR code (issue 031): matrix,
+// layout and the rectangles the dialog paints.
+pub mod qr_export;
+
 pub mod compression;
 
 pub mod i18n;

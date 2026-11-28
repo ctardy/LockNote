@@ -31,6 +31,9 @@ pub mod totp_verify;
 
 pub mod totp_manager;
 
+// Show as QR code (issue 031): paints a features::qr_export matrix.
+pub mod qr_code;
+
 pub mod backups_dialog;
 
 pub mod export_encoding;

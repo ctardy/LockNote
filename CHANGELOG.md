@@ -111,6 +111,19 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   saved, and the preview is emptied when it closes. Tabs over 512 KB, or
   needing more than 50000 formatted parts or 1000 links, are not previewed
   (a message says so).
+- **Show as QR code** (issue 031, v1): the **QR** button of the TOTP panel
+  shows the selected key as a standard `otpauth://totp/<name>?secret=<KEY>`
+  link, which Google Authenticator, Aegis and other authenticator apps scan;
+  a right click on a vault secret > **Show as QR code...** shows its value as
+  plain text. A warning is asked first (anyone who sees the screen can scan
+  it). The window has only Close (no image copy, no PNG file), is kept out of
+  screen captures and screen sharing, and is closed by the lock. Error
+  correction M, at most version 20 (97 modules, a module at least 3 pixels
+  wide at 96 DPI): a text over 666 bytes, an empty value, a TOTP key that is
+  not Base32 or a TOTP entry without a name is refused with the reason. No
+  encrypted `locknote://` code: there is no LockNote on mobile to read it.
+  New dependency `qrcode` 0.15 (matrix only, no default features); `rqrr`
+  0.11 for the tests only (decodes the codes back).
 
 ## [2.2.0] - 2026-11-28
 

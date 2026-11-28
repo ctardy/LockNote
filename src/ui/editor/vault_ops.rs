@@ -328,7 +328,8 @@ impl EditorForm {
     }
 
     /// Right click in the vault tree (issue 052): New category everywhere;
-    /// Rename / Delete on a category node (greyed for General).
+    /// Rename / Delete on a category node (greyed for General); Show as QR
+    /// code on a secret (issue 031).
     pub(super) fn on_vault_tree_context_menu(&self) {
         use crate::ui::vault_panel::TreeSel;
         use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
@@ -359,8 +360,7 @@ impl EditorForm {
         let categories = self.vault_categories();
         let (target, leaf): (Option<String>, Option<usize>) = match self.vault_tree_selection() {
             Ok(TreeSel::Category(k)) => (categories.get(k).cloned(), None),
-            Ok(TreeSel::Leaf(i)) => (None, Some(i)),
-            Ok(TreeSel::Nothing) => (None, None),
+            Ok(sel) => (None, crate::ui::vault_panel::secret_index(&sel)),
             Err(e) => {
                 eprintln!("vault: selection unreadable err={:?}", e);
                 (None, None)
@@ -373,14 +373,16 @@ impl EditorForm {
         const CMD_NEW: usize = 1;
         const CMD_RENAME: usize = 2;
         const CMD_DELETE: usize = 3;
-        const CMD_PREV_REVEAL: usize = 4;
-        const CMD_PREV_COPY: usize = 5;
-        const CMD_PREV_RESTORE: usize = 6;
-        const CMD_PREV_CLEAR: usize = 7;
+        const CMD_QR: usize = 4;
+        const CMD_PREV_REVEAL: usize = 5;
+        const CMD_PREV_COPY: usize = 6;
+        const CMD_PREV_RESTORE: usize = 7;
+        const CMD_PREV_CLEAR: usize = 8;
         let wide = |s: String| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
         let new_label = wide(t("vault.cat.menu.new"));
         let rename_label = wide(t("vault.cat.menu.rename"));
         let delete_label = wide(t("vault.cat.menu.delete"));
+        let qr_label = wide(t("vault.menu.qr"));
         let prev_labels = [
             (CMD_PREV_REVEAL, wide(t("vault.prev.menu.reveal"))),
             (CMD_PREV_COPY, wide(t("vault.prev.menu.copy"))),
@@ -405,6 +407,8 @@ impl EditorForm {
                 let _ = AppendMenuW(menu, flags, CMD_DELETE, windows::core::PCWSTR(delete_label.as_ptr()));
             }
             if leaf.is_some() {
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
+                let _ = AppendMenuW(menu, MF_STRING, CMD_QR, windows::core::PCWSTR(qr_label.as_ptr()));
                 let flags = if has_previous { MF_STRING } else { MF_STRING | MF_GRAYED };
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
                 for (id, label) in &prev_labels {
@@ -429,6 +433,7 @@ impl EditorForm {
             (CMD_PREV_COPY, _, Some(i)) => self.on_vault_previous_copy(i),
             (CMD_PREV_RESTORE, _, Some(i)) => self.on_vault_previous(i, PreviousAction::Restore),
             (CMD_PREV_CLEAR, _, Some(i)) => self.on_vault_previous(i, PreviousAction::Clear),
+            (CMD_QR, _, Some(index)) => self.on_vault_secret_qr(index),
             _ => {}
         }
     }

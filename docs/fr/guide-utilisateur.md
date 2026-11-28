@@ -903,7 +903,13 @@ des accents. La recherche ne porte jamais sur les valeurs.
 **Catégories.** Clic droit dans l'arborescence :
 
 - **Nouvelle catégorie…** (n'importe où) ;
-- **Renommer…** et **Supprimer** (sur une catégorie).
+- **Renommer…** et **Supprimer** (sur une catégorie) ;
+- **Afficher en QR code…** (sur un secret) : sa valeur en code QR, après un
+  avertissement (le code montre le secret en clair à quiconque voit l'écran).
+  L'appareil photo d'un téléphone ou tout lecteur de QR code le lit. La
+  fenêtre n'a que **Fermer**, est exclue des captures et du partage d'écran,
+  et se ferme quand LockNote se verrouille. Une valeur de plus de 666 octets
+  est refusée (trop dense pour être scannée à l'écran).
 
 Règles : 1 à 40 caractères, ni `:`, ni `[`, ni `]`, noms uniques (sans tenir
 compte de la casse ni des accents), 50 catégories au plus. **General** existe
@@ -993,7 +999,7 @@ Gestionnaire TOTP.
 
 **Le panneau.** Une liste « Nom — code », rafraîchie chaque seconde, et le temps
 restant avant le code suivant (« Prochain code dans N s »). Boutons : **Copier le
-code**, **Ajouter une clé**, **Supprimer**.
+code**, **Ajouter une clé**, **Supprimer**, **QR**.
 
 **Copier un code.** Sélectionnez une entrée, puis **Copier le code** (« Code
 copié dans le presse-papiers. »). Si Windows refuse la copie (une autre
@@ -1021,6 +1027,15 @@ boutons Copier de LockNote.
 
 **Supprimer une clé.** Sélectionnez-la, **Supprimer**, puis confirmez (« Cette
 action est irréversible. »).
+
+**Transférer une clé sur un téléphone.** Sélectionnez-la, **QR**, puis répondez
+**Oui** à l'avertissement. La fenêtre affiche un code QR standard
+`otpauth://totp/` : scannez-le avec Google Authenticator, Aegis ou une autre
+application d'authentification, qui donne ensuite les mêmes codes que LockNote.
+Quiconque voit l'écran peut aussi le scanner : fermez la fenêtre une fois le
+code scanné. Elle est exclue des captures et du partage d'écran, et se ferme
+quand LockNote se verrouille. Une clé qui n'est pas du Base32 valide, ou une
+entrée sans nom, est refusée avec la raison.
 
 **Attention.** Un code TOTP copié n'est pas effacé par l'effacement automatique
 du presse-papiers. Les clés sont enregistrées avec la note et font partie d'une

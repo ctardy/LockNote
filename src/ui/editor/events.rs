@@ -1101,6 +1101,8 @@ impl EditorForm {
                             f_totp.on_totp_add();
                         } else if handle == f_totp.totp_btn_remove.handle {
                             f_totp.on_totp_remove();
+                        } else if handle == f_totp.totp_btn_qr.handle {
+                            f_totp.on_totp_qr();
                         }
                     }
                 },
