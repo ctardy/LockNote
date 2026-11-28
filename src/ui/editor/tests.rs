@@ -1432,7 +1432,8 @@
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor");
         for (file, fun) in [
             ("stego_ops.rs", "fn on_stego_hide"),
-            ("stego_ops.rs", "fn on_stego_extract"),
+            // fn on_stego_extract runs stego_flow: its epoch check is the
+            // `s.still_valid(epoch)` checked below and in stego_flow's tests.
             ("attach_ops.rs", "fn on_totp_add"),
             ("prefs_ops.rs", "fn on_security"),
             ("attach_ops.rs", "fn on_attach_open"),
@@ -1457,6 +1458,17 @@
             let body = &src[start..start + src[start..].find("\n    }\n").unwrap()];
             assert!(body.contains("self.lock_epoch()") && body.contains("still_valid(epoch)"), "{} {}", file, fun);
         }
+        let flow = crate::read_source(dir.join("stego_flow.rs"));
+        let start = flow.find("pub(super) fn extract_from_image<").expect("extract_from_image");
+        let body = &flow[start..start + flow[start..].find("
+}
+").unwrap()];
+        assert!(body.contains("s.lock_epoch()") && body.contains("s.still_valid(epoch)"), "stego_flow extract_from_image");
+        let ops = crate::read_source(dir.join("stego_ops.rs"));
+        let start = ops.find("fn still_valid(&self, epoch: u64)").expect("stego still_valid step");
+        assert!(ops[start..start + ops[start..].find("
+    }
+").unwrap()].contains("self.form.still_valid(epoch)"));
         let ev = crate::read_source(dir.join("events.rs"));
         assert!(ev.contains("let choice = DropChoiceDialog::show(") && ev.contains("f.still_valid(epoch)"));
     }

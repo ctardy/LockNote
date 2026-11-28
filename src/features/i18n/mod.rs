@@ -892,6 +892,7 @@ fn build_en() -> Dict {
     m.insert("stego.error.decrypt_title", "Extraction Failed");
     m.insert("stego.error.decrypt", "Wrong password or not LockNote data.");
     m.insert("stego.error.extract", "Failed to extract data");
+    m.insert("stego.error.tab_limit", "All 20 tabs are open. Close a tab, then extract again.");
     m.insert("stego.pw.title_hide", "Choose Image Password");
     m.insert("stego.pw.title_extract", "Image Password");
     m.insert("stego.pw.prompt_hide", "Password to protect this image:");
@@ -1769,6 +1770,7 @@ fn build_fr() -> Dict {
     m.insert("stego.error.decrypt_title", "Extraction \u{00e9}chou\u{00e9}e");
     m.insert("stego.error.decrypt", "Mot de passe incorrect ou donn\u{00e9}es non LockNote.");
     m.insert("stego.error.extract", "Impossible d\u{2019}extraire les donn\u{00e9}es");
+    m.insert("stego.error.tab_limit", "Les 20 onglets sont ouverts. Fermez un onglet, puis relancez l\u{2019}extraction.");
     m.insert("stego.pw.title_hide", "Mot de passe de l\u{2019}image");
     m.insert("stego.pw.title_extract", "Mot de passe de l\u{2019}image");
     m.insert("stego.pw.prompt_hide", "Mot de passe pour prot\u{00e9}ger cette image :");
@@ -2639,6 +2641,7 @@ fn build_es() -> Dict {
     m.insert("stego.error.decrypt_title", "Extracci\u{00f3}n fallida");
     m.insert("stego.error.decrypt", "Contrase\u{00f1}a incorrecta o datos no LockNote.");
     m.insert("stego.error.extract", "No se pudieron extraer los datos");
+    m.insert("stego.error.tab_limit", "Las 20 pesta\u{00f1}as est\u{00e1}n abiertas. Cierre una pesta\u{00f1}a y vuelva a extraer.");
     m.insert("stego.pw.title_hide", "Contrase\u{00f1}a de la imagen");
     m.insert("stego.pw.title_extract", "Contrase\u{00f1}a de la imagen");
     m.insert("stego.pw.prompt_hide", "Contrase\u{00f1}a para proteger esta imagen:");
@@ -3510,6 +3513,7 @@ fn build_de() -> Dict {
     m.insert("stego.error.decrypt_title", "Extraktion fehlgeschlagen");
     m.insert("stego.error.decrypt", "Falsches Passwort oder keine LockNote-Daten.");
     m.insert("stego.error.extract", "Daten konnten nicht extrahiert werden");
+    m.insert("stego.error.tab_limit", "Alle 20 Tabs sind ge\u{00f6}ffnet. Schlie\u{00df}en Sie einen Tab und extrahieren Sie erneut.");
     m.insert("stego.pw.title_hide", "Bild-Passwort w\u{00e4}hlen");
     m.insert("stego.pw.title_extract", "Bild-Passwort");
     m.insert("stego.pw.prompt_hide", "Passwort zum Schutz dieses Bildes:");

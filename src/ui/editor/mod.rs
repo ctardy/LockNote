@@ -556,6 +556,7 @@ mod heading_flow;
 mod compare_flow;
 mod previous_flow;
 mod qr_flow;
+mod stego_flow;
 mod line_ops;
 mod case_ops;
 mod zoom;

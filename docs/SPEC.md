@@ -982,7 +982,7 @@ No marker is written. The appended data is the standard crypto wire format, indi
 - Submenu: **Tools → Steganography → Extract from Image...** (import)
 - Password confirmation required before export
 - Export hides the current tab's content only
-- Extract loads notes into the current tab
+- Extract opens the notes in a new tab named after the image (`stego_flow.rs`); it never writes into an existing tab. With `MAX_TABS` (20) tabs open it is refused before the file dialog (nothing read, no password asked: `stego.error.tab_limit`, title `tab.limit.title`), and the tab count is read again after the password dialog, before decrypting
 - All messages translated (EN, FR, ES, DE)
 - Feature flag up to 1.2.x: `steganography` (Pro only); always built since 2.0
 

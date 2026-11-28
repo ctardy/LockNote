@@ -959,11 +959,15 @@ mod tests {
         let click = &events[click..click + events[click..].find("TabHit::Overflow").expect("end of the tab arm")];
         assert!(!click.contains("editor.set_text("), "the tab click sets the editor text directly");
         assert!(click.contains("switch_editor_tab("), "the tab click bypasses the helper");
-        // The steganography extraction opens its text in a new tab.
+        // The steganography extraction opens its text in a new tab, and
+        // never writes it into the active one (set_content).
         let stego = crate::read_source(dir.join("stego_ops.rs"));
-        let opened = stego.find("Open extracted notes in a new tab").expect("stego new tab");
-        let opened = &stego[opened..opened + stego[opened..].find("} else {").expect("end of the new tab branch")];
+        let opened = stego.find("fn open_in_new_tab(").expect("stego new tab");
+        let opened = &stego[opened..opened + stego[opened..].find("
+    }
+").expect("end of open_in_new_tab")];
         assert!(!opened.contains("editor.set_text("), "the stego tab sets the editor text directly");
+        assert!(!opened.contains("set_content("), "the stego tab writes into the active tab");
         assert!(opened.contains("switch_editor_tab("), "the stego tab bypasses the helper");
     }
 

@@ -143,10 +143,46 @@ impl EditorForm {
         }
     }
 
-    /// Extract hidden notes from a steganographic image.
+    /// Tools > Steganography > Extract from Image: the sequence of
+    /// stego_flow. The text opens in a new tab, never in the active one.
     pub(super) fn on_stego_extract(&self) {
-        let epoch = self.lock_epoch();
-        // Step 1: Choose image file
+        use super::stego_flow::{extract_from_image, LimitStage, StegoExtractOutcome};
+        match extract_from_image(&mut FormStegoExtractSteps { form: self }) {
+            StegoExtractOutcome::TabLimit { count, stage } => {
+                let stage = match stage {
+                    LimitStage::BeforeDialogs => "before_dialogs",
+                    LimitStage::AfterPassword => "after_password",
+                };
+                eprintln!(
+                    "INFO stego: extract refused, tab limit count={} max={} stage={}",
+                    count,
+                    crate::ui::tab_bar::MAX_TABS,
+                    stage
+                );
+            }
+            StegoExtractOutcome::DroppedLocked => {
+                eprintln!("INFO stego: extract dropped, the note locked meanwhile");
+            }
+            StegoExtractOutcome::OpenRefused(e) => self.tell_unreadable("stego_open", &e),
+            outcome => eprintln!("INFO stego: extract outcome={:?}", outcome),
+        }
+    }
+}
+
+/// The steps of `stego_flow` on the window.
+struct FormStegoExtractSteps<'a> {
+    form: &'a EditorForm,
+}
+
+impl super::stego_flow::StegoExtractSteps for FormStegoExtractSteps<'_> {
+    /// A temporary borrow: no `Ref` of the tab bar lives across a dialog.
+    fn tab_count(&self) -> usize {
+        self.form.tab_bar.borrow().count()
+    }
+    fn lock_epoch(&self) -> u64 {
+        self.form.lock_epoch()
+    }
+    fn choose_image(&mut self) -> Option<std::path::PathBuf> {
         let mut open_dialog = nwg::FileDialog::default();
         nwg::FileDialog::builder()
             .title(&t("stego.dlg.open_extract"))
@@ -155,90 +191,41 @@ impl EditorForm {
             .build(&mut open_dialog)
             .expect("Failed to build file open dialog");
 
-        if !open_dialog.run(Some(&self.window)) {
-            return;
+        if !open_dialog.run(Some(&self.form.window)) {
+            return None;
         }
-        let image_path = match open_dialog.get_selected_item() {
-            Ok(p) => std::path::PathBuf::from(p),
-            Err(_) => return,
-        };
-
-        // Step 2: Read image and check for hidden data
-        let file_data = match std::fs::read(&image_path) {
-            Ok(data) => data,
-            Err(e) => {
-                self.inform(&t("stego.error"),
-                    &format!("{}: {}", t("stego.error.read_image"), e),
-                );
-                return;
-            }
-        };
-
-        if !crate::features::stego::has_hidden_data(&file_data) {
-            self.inform(&t("stego.nodata_title"),
-                &t("stego.nodata"),
-            );
-            return;
-        }
-
-        // Step 3: Ask for the password used to hide the data
-        let password = match stego_password_dialog(&self.window.handle, true) {
-            Some(pw) => pw,
-            None => return,
-        };
-
-        if !self.still_valid(epoch) {
-            eprintln!("INFO stego: extract dropped, the note locked meanwhile");
-            return;
-        }
-        match crate::features::stego::extract(&file_data, &password) {
-            Ok(plaintext) => {
-                // Open extracted notes in a new tab
-                {
-                    let tb = self.tab_bar.borrow();
-                    if tb.count() < crate::ui::tab_bar::MAX_TABS {
-                        drop(tb);
-                        // Derive tab name from image filename
-                        let tab_name = image_path.file_stem()
-                            .and_then(|s| s.to_str())
-                            .map(str::to_string)
-                            .unwrap_or_else(|| t("stego.extracted_tab"));
-                        // Save current tab content, switch to the new tab
-                        let switched = super::tab_ops::switch_editor_tab(&self.editor, &self.tab_bar, |tb| {
-                            let idx = tb.add_tab(&tab_name);
-                            tb.set_tab_content(idx, &plaintext);
-                            tb.set_active(idx);
-                        });
-                        if let Err(e) = switched {
-                            // No tab was added: the extracted text is not
-                            // opened, the user can extract it again.
-                            return self.tell_unreadable("stego_open", &e);
-                        }
-                        self.mark_modified();
-                        self.update_title();
-                        self.update_status_bar();
-                        self.paint_tab_bar();
-                        self.layout_controls();
-                    } else {
-                        drop(tb);
-                        self.set_content(&plaintext);
-                        self.mark_modified();
-                    }
-                }
-                self.inform(&t("stego.title"),
-                    &t("stego.extracted"),
-                );
-            }
-            Err(crate::features::stego::StegoError::DecryptionFailed) => {
-                self.inform(&t("stego.error.decrypt_title"),
-                    &t("stego.error.decrypt"),
-                );
-            }
-            Err(e) => {
-                self.inform(&t("stego.error"),
-                    &format!("{}: {}", t("stego.error.extract"), e),
-                );
-            }
-        }
+        open_dialog.get_selected_item().ok().map(std::path::PathBuf::from)
+    }
+    fn read_image(&mut self, path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+    fn has_hidden_data(&self, data: &[u8]) -> bool {
+        crate::features::stego::has_hidden_data(data)
+    }
+    fn ask_password(&mut self) -> Option<Zeroizing<String>> {
+        stego_password_dialog(&self.form.window.handle, true)
+    }
+    fn still_valid(&self, epoch: u64) -> bool {
+        self.form.still_valid(epoch)
+    }
+    fn extract(&self, data: &[u8], password: &str) -> Result<Zeroizing<String>, crate::features::stego::StegoError> {
+        crate::features::stego::extract(data, password).map(Zeroizing::new)
+    }
+    fn open_in_new_tab(&mut self, name: &str, text: &str) -> Result<(), EditorTextError> {
+        // Save current tab content, switch to the new tab
+        super::tab_ops::switch_editor_tab(&self.form.editor, &self.form.tab_bar, |tb| {
+            let idx = tb.add_tab(name);
+            tb.set_tab_content(idx, text);
+            tb.set_active(idx);
+        })?;
+        self.form.mark_modified();
+        self.form.update_title();
+        self.form.update_status_bar();
+        self.form.paint_tab_bar();
+        self.form.layout_controls();
+        Ok(())
+    }
+    fn inform(&mut self, title: &str, message: &str) {
+        self.form.inform(title, message);
     }
 }

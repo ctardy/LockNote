@@ -181,6 +181,12 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   the extra escaping cannot push a value over it. 2.2.0 measures the
   escaped form: a vault value close to 1 MiB made mostly of such lines can
   be lost, with the secrets after it, if the note is opened with 2.2.0.
+- **Extract from Image with 20 tabs open** no longer replaces the text of the
+  active tab (a save then made the loss permanent, and the message said the
+  extraction had worked). The extraction is refused before the image is
+  chosen, nothing is read and no password is asked: "All 20 tabs are open.
+  Close a tab, then extract again." The tab count is checked again after the
+  password dialog, before decrypting.
 
 ## [2.2.0] - 2026-11-28
 

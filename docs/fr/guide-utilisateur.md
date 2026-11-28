@@ -363,7 +363,8 @@ son texte, son nom et une couleur facultative.
   Les nouveaux onglets s'appellent « Note N » (« Nota N » en espagnol,
   « Notiz N » en allemand), N étant le nombre d'onglets ; le nom reste le même
   si vous changez de langue ensuite. À 20 onglets : « Nombre maximum
-  d’onglets atteint (20). »
+  d’onglets atteint (20). » Extraire depuis une image, qui ouvre aussi un
+  onglet, est refusé de même (section stéganographie).
 - **Changer d'onglet** : cliquez sur l'onglet, ou **Ctrl+Tab** /
   **Ctrl+Maj+Tab** (Onglet > Onglet suivant / Onglet précédent).
 - **Fermer** : la croix de l'onglet, Onglet > Fermer l'onglet, **Ctrl+W**, ou
@@ -1287,8 +1288,10 @@ d'une image (JPEG, PNG ou BMP). L'image a toujours le même aspect.
 1. **Choisir l’image à extraire**.
 2. **Mot de passe de l’image** : « Mot de passe utilisé pour cacher les
    données : ».
-3. Le texte s'ouvre dans un nouvel onglet nommé d'après le fichier image. Si 20
-   onglets sont déjà ouverts, il remplace le texte de l'onglet actif.
+3. Le texte s'ouvre dans un nouvel onglet nommé d'après le fichier image. Il
+   ne remplace jamais le texte d'un onglet. Si 20 onglets sont déjà ouverts,
+   l'extraction est refusée avant le choix de l'image : « Les 20 onglets sont
+   ouverts. Fermez un onglet, puis relancez l’extraction. »
 
 **Limites et précautions.**
 

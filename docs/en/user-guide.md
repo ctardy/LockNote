@@ -324,7 +324,8 @@ text, name and optional colour.
 - **New tab**: the **+** button, Tab > New Tab or **Ctrl+T**. New tabs are
   named "Note N" ("Nota N" in Spanish, "Notiz N" in German), N being the
   number of tabs. The name is kept if you change the language later. At 20
-  tabs: "Maximum number of tabs reached (20)."
+  tabs: "Maximum number of tabs reached (20)." Extract from Image, which also
+  opens a tab, is refused too (section on steganography).
 - **Switch**: click a tab, or **Ctrl+Tab** / **Ctrl+Shift+Tab** (Tab > Next Tab /
   Previous Tab).
 - **Close**: the close box on the tab, Tab > Close Tab, **Ctrl+W**, or right
@@ -1158,8 +1159,10 @@ an image (JPEG, PNG or BMP). The image still looks the same.
 
 1. **Select Image to Extract From**.
 2. **Image Password**: the password used to hide the data.
-3. The text opens in a new tab named after the image file. When 20 tabs are
-   already open, it replaces the text of the active tab.
+3. The text opens in a new tab named after the image file. It never replaces
+   the text of a tab. When 20 tabs are already open, the extraction is
+   refused before the image is chosen: "All 20 tabs are open. Close a tab,
+   then extract again."
 
 **Limits and warnings.**
 
