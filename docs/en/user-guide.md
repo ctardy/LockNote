@@ -165,8 +165,9 @@ decrypted contents from memory until you type the password again.
   sleep, unless File > Settings > Preferences > **Lock LockNote when Windows
   locks or goes to sleep** is unticked (it is ticked by default). It works
   exactly like Ctrl+L. If Windows refuses to tell LockNote that the session
-  locks, a message says so at start: the option stays ticked, but lock with
-  Ctrl+L before you leave.
+  locks, a message says so (at start, or after Preferences or an import that
+  turns the option on): the option stays ticked, but lock with Ctrl+L before
+  you leave.
 
 **What happens when LockNote locks.**
 

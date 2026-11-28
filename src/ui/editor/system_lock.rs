@@ -12,7 +12,8 @@
 // A failed registration is logged (WARN) and told to the user; the option
 // stays on (a suspend still locks: WM_POWERBROADCAST needs no registration)
 // and the registration is tried again when the preferences are confirmed
-// with the option on. The registration is removed when the message loop
+// with the option on, or when an import (a backup or another exe) brings
+// the option on. The registration is removed when the message loop
 // ends (WTSUnRegisterSessionNotification).
 
 #[allow(unused_imports)]
@@ -66,6 +67,19 @@ pub(super) fn session_notify_failed_text(reason: &str) -> String {
     t("systemlock.register_failed").replace("{detail}", reason)
 }
 
+/// The option at a system event, read without holding the settings: when
+/// they are borrowed (never across a dialog, CONTRIBUTING.md) the lock wins,
+/// the safe side, and a WARN says so.
+pub(super) fn system_lock_enabled(settings: &std::cell::RefCell<crate::settings::Settings>, event: super::lock_flow::SystemLockEvent) -> bool {
+    match settings.try_borrow() {
+        Ok(s) => s.lock_on_system_lock,
+        Err(_) => {
+            eprintln!("WARN systemlock: settings busy at a system event, the lock is requested event={:?}", event);
+            true
+        }
+    }
+}
+
 /// `SessionNotifySteps` on the real window.
 struct FormSessionNotify<'a> {
     form: &'a EditorForm,
@@ -88,7 +102,7 @@ impl SessionNotifySteps for FormSessionNotify<'_> {
 
 impl EditorForm {
     /// Register for the session lock notifications when the option is on
-    /// (at start, and after the preferences). Returns the reason to tell
+    /// (at start, after the preferences and after an import). Returns the reason to tell
     /// the user when Windows refused; the caller tells it once every state
     /// change is done (a message's loop can run a lock).
     pub(super) fn ensure_session_notify(&self) -> Option<String> {
@@ -118,16 +132,7 @@ impl EditorForm {
     /// Windows locked the session or is going to sleep (raw handler of the
     /// main window): the single lock rule, as Ctrl+L, when the option is on.
     pub(super) fn on_system_lock_event(&self, event: super::lock_flow::SystemLockEvent) {
-        // The option is read without holding the settings: when they are
-        // borrowed (never across a dialog, CONTRIBUTING.md) the lock wins,
-        // the safe side.
-        let enabled = match self.settings.try_borrow() {
-            Ok(s) => s.lock_on_system_lock,
-            Err(_) => {
-                eprintln!("WARN systemlock: settings busy at a system event, the lock is requested event={:?}", event);
-                true
-            }
-        };
+        let enabled = system_lock_enabled(&self.settings, event);
         if super::lock_flow::on_system_lock(&mut FormLockSteps { form: self }, enabled, event) {
             self.update_curtain_subtitle();
         }
@@ -216,6 +221,58 @@ mod tests {
         assert_eq!(ensure_registered(&mut f, false), None);
         assert_eq!((f.state, f.calls), (SessionNotify::Registered, 1));
         assert!(needs_unregister(f.state));
+    }
+
+    /// The option read at a system event: as set, and the lock (the safe
+    /// side) when the settings are borrowed at that moment, even with the
+    /// option off.
+    #[test]
+    fn busy_settings_at_a_system_event_request_the_lock() {
+        use super::super::lock_flow::SystemLockEvent;
+        let cell = std::cell::RefCell::new(crate::settings::Settings::default());
+        assert!(system_lock_enabled(&cell, SystemLockEvent::SessionLocked), "default on");
+        cell.borrow_mut().lock_on_system_lock = false;
+        assert!(!system_lock_enabled(&cell, SystemLockEvent::Suspending), "option off");
+        {
+            let _held = cell.borrow_mut();
+            assert!(system_lock_enabled(&cell, SystemLockEvent::SessionLocked), "busy (mutably), option off: lock");
+        }
+        {
+            let _read = cell.borrow();
+            assert!(!system_lock_enabled(&cell, SystemLockEvent::Suspending), "a shared borrow still reads the option");
+        }
+        // The window reads the option through this function only.
+        let own = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor").join("system_lock.rs"));
+        let start = own.find("pub(super) fn on_system_lock_event(").unwrap();
+        let end = start + own[start..].find("
+    }
+").unwrap();
+        assert!(own[start..end].contains("let enabled = system_lock_enabled(&self.settings, event);"));
+    }
+
+    /// An import (a backup or another exe) replaces the settings: when the
+    /// option arrives on, the registration runs then, and a refusal is told
+    /// after every other change of the import, last.
+    #[test]
+    fn an_import_registers_the_session_notifications() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("editor").join("backup_ops.rs");
+        let src = crate::read_source(path);
+        let start = src.find("pub(super) fn apply_backup(").expect("apply_backup");
+        let end = src[start..].find("
+    }
+").map_or(src.len(), |e| start + e);
+        let body = &src[start..end];
+        let replaced = body.find("*self.settings.borrow_mut() = settings;").expect("settings replaced");
+        let ensured = body.find("let session_notify = self.ensure_session_notify();").expect("registered after an import");
+        let told = body.find("self.inform(\"LockNote\", &session_notify_failed_text(&reason));").expect("refusal told");
+        assert!(replaced < ensured && ensured < told, "{}", body);
+        assert!(body.find("layout_controls()").unwrap() < ensured, "after every state change");
+        assert!(body.find("settings.font.failed").unwrap() < told, "told last");
+        // The sequence itself: off at start, then on by the import.
+        let mut f = Fake::new();
+        assert_eq!(ensure_registered(&mut f, false), None);
+        assert_eq!(ensure_registered(&mut f, true), None);
+        assert_eq!((f.state, f.calls), (SessionNotify::Registered, 1));
     }
 
     /// The wiring of the window: the raw handler hands the two messages to

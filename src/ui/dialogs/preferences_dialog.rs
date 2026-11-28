@@ -42,6 +42,20 @@ pub struct PreferencesChanges {
     pub exclude_from_capture: bool,
 }
 
+/// The state of a checkbox showing `on`.
+fn checkbox_state(on: bool) -> nwg::CheckBoxState {
+    if on {
+        nwg::CheckBoxState::Checked
+    } else {
+        nwg::CheckBoxState::Unchecked
+    }
+}
+
+/// Whether a checkbox in `state` means on.
+fn is_checked(state: nwg::CheckBoxState) -> bool {
+    state == nwg::CheckBoxState::Checked
+}
+
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -446,11 +460,7 @@ impl PreferencesDialog {
             .position((LABEL_X, y))
             .size((370, 25))
             .font(Some(&font))
-            .check_state(if current.lock_on_system_lock {
-                nwg::CheckBoxState::Checked
-            } else {
-                nwg::CheckBoxState::Unchecked
-            })
+            .check_state(checkbox_state(current.lock_on_system_lock))
             .build(&mut chk_syslock)
             .expect("system lock checkbox");
         super::disable_control_theme(chk_syslock.handle);
@@ -567,7 +577,7 @@ impl PreferencesDialog {
                         let close_idx = cmb_close.selection().unwrap_or(0);
                         let theme_idx = cmb_theme.selection().unwrap_or(0);
                         let tray = chk_tray.check_state() == nwg::CheckBoxState::Checked;
-                        let syslock = chk_syslock.check_state() == nwg::CheckBoxState::Checked;
+                        let syslock = is_checked(chk_syslock.check_state());
                         let capture = chk_capture.check_state() == nwg::CheckBoxState::Checked;
                         let font_idx = cmb_font.selection().unwrap_or(0);
                         let size_idx = cmb_size.selection().unwrap_or(4);
@@ -629,6 +639,34 @@ impl PreferencesDialog {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A checkbox shows the option as set and reads back the same value.
+    #[test]
+    fn a_checkbox_shows_and_reads_the_option() {
+        assert_eq!(checkbox_state(true), nwg::CheckBoxState::Checked);
+        assert_eq!(checkbox_state(false), nwg::CheckBoxState::Unchecked);
+        assert!(is_checked(nwg::CheckBoxState::Checked));
+        assert!(!is_checked(nwg::CheckBoxState::Unchecked));
+        assert!(!is_checked(nwg::CheckBoxState::Indeterminate));
+        for on in [true, false] {
+            assert_eq!(is_checked(checkbox_state(on)), on);
+        }
+    }
+
+    /// The system lock checkbox is set from the settings and read into the
+    /// changes through those two functions, the right way round.
+    #[test]
+    fn the_system_lock_checkbox_is_wired_the_right_way_round() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("ui").join("dialogs").join("preferences_dialog.rs");
+        let src = crate::read_source(path);
+        let code = &src[..src.find("#[cfg(test)]").expect("tests")];
+        assert_eq!(code.matches(".check_state(checkbox_state(current.lock_on_system_lock))").count(), 1, "shown from the settings");
+        assert_eq!(code.matches("let syslock = is_checked(chk_syslock.check_state());").count(), 1, "read from the checkbox");
+        assert_eq!(code.matches("lock_on_system_lock: syslock,").count(), 1, "into the changes");
+        assert!(!code.contains("chk_syslock.check_state() =="), "read through is_checked only");
+    }
+
     /// The option goes from the box to the changes: the box starts from the
     /// current setting, and OK reads its state into `exclude_from_capture`.
     #[test]

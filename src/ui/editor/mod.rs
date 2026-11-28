@@ -546,7 +546,7 @@ pub(in crate::ui) use self::helpers::case_insensitive_matches;
 // The input hook of the dialogs (ui/dialogs/activity.rs) uses the same rule
 // for a mouse move as the main window (issue #32).
 pub(in crate::ui) use self::helpers::mouse_really_moved;
-// The refusal of the session notifications, told by `run` and the preferences.
+// The refusal of the session notifications, told by `run`, the preferences and an import.
 use self::system_lock::session_notify_failed_text;
 #[allow(unused_imports)]
 use self::content::*;

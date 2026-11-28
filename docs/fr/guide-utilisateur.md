@@ -180,8 +180,9 @@ passe.
   Préférences > **Verrouiller LockNote quand Windows se verrouille ou se met
   en veille** est décoché (coché par défaut). Cela fonctionne exactement
   comme Ctrl+L. Si Windows refuse de prévenir LockNote du verrouillage de la
-  session, un message le dit au démarrage : l'option reste cochée, mais
-  verrouillez avec Ctrl+L avant de vous absenter.
+  session, un message le dit (au démarrage, ou après les Préférences ou une
+  importation qui active l'option) : l'option reste cochée, mais verrouillez
+  avec Ctrl+L avant de vous absenter.
 
 **Ce qui se passe au verrouillage.**
 
@@ -1196,9 +1197,10 @@ les notes sont masquées (voir plus bas) : seules les tentatives
 d'enregistrement de LockNote ont lieu alors.
 
 **Quand LockNote se verrouille** (délai du verrouillage auto atteint, bouton
-Verrouiller, Ctrl+L, Windows verrouillé ou mis en veille), vos notes sont masquées tout de suite (« Notes
-masquées ») ; seul votre mot de passe les réaffiche (**Afficher les notes** ;
-les mots de passe erronés sont ralentis comme sur l'écran de verrouillage).
+Verrouiller, Ctrl+L, Windows verrouillé ou mis en veille), vos notes sont
+masquées tout de suite (« Notes masquées ») ; seul votre mot de passe les
+réaffiche (**Afficher les notes** ; les mots de passe erronés sont ralentis
+comme sur l'écran de verrouillage).
 À ce moment, chaque fenêtre ou question ouverte de LockNote reçoit sa
 réponse sans danger : la question de fermeture est annulée, « Fermer sans
 enregistrer ? » garde LockNote ouvert, une question Oui/Non reçoit la

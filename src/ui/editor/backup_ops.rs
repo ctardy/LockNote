@@ -711,9 +711,15 @@ impl EditorForm {
         // preferences, once the import is fully applied.
         let font = self.sync_view_menu();
         self.layout_controls();
+        // The imported option may be on while LockNote started with it off:
+        // register now (a refusal is told last, see system_lock.rs).
+        let session_notify = self.ensure_session_notify();
         if let Err(e) = font {
             self.inform("LockNote", &t("settings.font.failed").replace("{detail}", &e));
         }
         self.tell_capture_exclusion(&capture);
+        if let Some(reason) = session_notify {
+            self.inform("LockNote", &session_notify_failed_text(&reason));
+        }
     }
 }
