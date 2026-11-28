@@ -307,6 +307,13 @@ pub fn close_hit(slot: Slot, strip_h: i32, x: i32, y: i32, m: &StripMetrics) -> 
     close_rect(&tab_rect(slot, strip_h, m), m).contains(x, y)
 }
 
+/// A click at (`x`, `y`) on the tab in `slot` closes it: there is more than
+/// one tab and the click is on its close box, at the height and DPI the
+/// strip was laid out with (`layout.metrics`), as painted.
+pub fn click_closes(layout: &TabLayout, slot: Slot, x: i32, y: i32, tab_count: usize) -> bool {
+    tab_count > 1 && close_hit(slot, layout.metrics.strip_h, x, y, &layout.metrics)
+}
+
 /// Width a tab needs besides its text: padding, color dot, close box.
 pub fn tab_chrome_w(has_dot: bool, show_close: bool, m: &StripMetrics) -> i32 {
     // Wide enough for the padding, dot and close box at any DPI.
@@ -940,6 +947,46 @@ mod tests {
         // "+" is 56 px wide at 200 %.
         assert_eq!(hit_test(&l, l.plus_x + 55), TabHit::Plus);
         assert_eq!(hit_test(&l, l.plus_x + 56), TabHit::Nothing);
+    }
+
+    #[test]
+    fn a_short_move_across_a_tab_edge_is_a_drag_only_below_the_scaled_threshold() {
+        // The same 5 px move from tab 0 into tab 1: below the 8 px threshold
+        // at 200 %, past the 4 px threshold at 96 DPI.
+        for (dpi, expected) in [(192, None), (96, Some(1))] {
+            let m = StripMetrics::for_dpi(dpi);
+            let l = compute_tab_layout(&[200, 200, 200], 2000, 0, &m).unwrap();
+            let edge = l.slots[1].1.x;
+            assert_eq!(hit_test(&l, edge - 2), TabHit::Tab { index: 0, slot: l.slots[0].1 }, "dpi {dpi}");
+            assert_eq!(drag_target(&l, edge - 2, edge + 3, 0), expected, "dpi {dpi}");
+        }
+        // Exactly the threshold into tab 1 is a drag, one pixel less is not.
+        for dpi in DPIS {
+            let m = StripMetrics::for_dpi(dpi);
+            let l = compute_tab_layout(&[200, 200, 200], 2000, 0, &m).unwrap();
+            let edge = l.slots[1].1.x;
+            let t = m.drag_threshold;
+            assert_eq!(drag_target(&l, edge - 1, edge - 1 + t, 0), Some(1), "dpi {dpi}");
+            assert_eq!(drag_target(&l, edge - 1, edge - 2 + t, 0), None, "dpi {dpi}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_painted_close_box_closes_the_tab_at_every_dpi() {
+        for dpi in DPIS {
+            let m = StripMetrics::for_dpi(dpi);
+            let l = compute_tab_layout(&[200, 200], 2000, 0, &m).unwrap();
+            let slot = l.slots[0].1;
+            // The box as tab_paint draws it: at the height of the strip.
+            let c = close_rect(&tab_rect(slot, m.strip_h, &m), &m);
+            let (cx, cy) = ((c.left + c.right) / 2, (c.top + c.bottom) / 2);
+            assert!(click_closes(&l, slot, cx, cy, 2), "dpi {dpi}: centre of the drawn x");
+            assert!(click_closes(&l, slot, c.left, c.bottom - 1, 2), "dpi {dpi}: bottom-left of the drawn x");
+            assert!(!click_closes(&l, slot, cx, c.top - 1, 2), "dpi {dpi}: above the drawn x");
+            assert!(!click_closes(&l, slot, cx, c.bottom, 2), "dpi {dpi}: below the drawn x");
+            // A lone tab has no close box.
+            assert!(!click_closes(&l, slot, cx, cy, 1), "dpi {dpi}: lone tab");
+        }
     }
 
     #[test]

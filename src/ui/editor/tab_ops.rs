@@ -851,6 +851,44 @@ mod tests {
     }
 
     #[test]
+    fn toolbar_buttons_are_painted_at_the_dpi_of_the_main_window() {
+        // WM_DRAWITEM of Prompts/Vault/TOTP/Attach/Lock: every size comes
+        // from the DPI the strip uses, none from a 96-DPI literal.
+        let events = editor_source("events.rs");
+        let at = events.find("if msg != 0x002B { return None; }").expect("WM_DRAWITEM handler");
+        let arm = &events[at..at + events[at..].find("Some(1) // handled").expect("end of WM_DRAWITEM")];
+        assert_eq!(arm.matches("let dpi = f_draw.strip_metrics().dpi;").count(), 1, "the buttons ignore the window DPI");
+        for call in [
+            "toolbar::button_radius(dpi) * 2, toolbar::button_radius(dpi) * 2,",
+            "toolbar::lock_glyph(cx, cy, dpi)",
+            "toolbar::shackle_pen_w(dpi)",
+            "toolbar::label_font_height(dpi), 0, 0, 0,",
+            "toolbar::badge_rect(dis.rcItem.right, dis.rcItem.top, badge_text.len(), dpi)",
+            "toolbar::badge_font_height(dpi), 0, 0, 0,",
+        ] {
+            assert!(arm.contains(call), "WM_DRAWITEM does not call {call}");
+        }
+        // The 96-DPI sizes of the old painting (font heights, badge size).
+        for literal in ["96", "-10,", "-17,", "13,", ", 8, 8)", "BUTTON_RADIUS"] {
+            assert!(!arm.contains(literal), "WM_DRAWITEM keeps the 96-DPI {literal:?}");
+        }
+    }
+
+    #[test]
+    fn the_tab_click_closes_through_the_laid_out_strip() {
+        // The close box of a click is the painted one: click_closes uses the
+        // height and DPI of the layout (tested in ui/tab_layout.rs).
+        let events = editor_source("events.rs");
+        let click = events.find("msg == 0x8001").expect("tab click handler");
+        let click = &events[click..click + events[click..].find("TabHit::Overflow").expect("end of the tab arm")];
+        assert!(
+            click.contains("tab_layout::click_closes(&layout, slot, click_x, click_y, tabs.len())"),
+            "the tab click does not use click_closes"
+        );
+        assert!(!click.contains("close_hit("), "the tab click computes its own close box");
+    }
+
+    #[test]
     fn a_dpi_change_lays_the_strip_out_again() {
         // WM_DPICHANGED = 0x02E0 (window moved to a monitor of another
         // scale, or the scale changed): relayout and repaint the buttons.

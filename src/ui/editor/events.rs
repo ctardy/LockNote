@@ -571,7 +571,7 @@ impl EditorForm {
                     match crate::ui::tab_layout::hit_test(&layout, click_x) {
                     TabHit::Tab { index: idx, slot } => {
                         // Check if close button (×) was clicked
-                        if tabs.len() > 1 && crate::ui::tab_layout::close_hit(slot, layout.metrics.strip_h, click_x, click_y, &layout.metrics) {
+                        if crate::ui::tab_layout::click_closes(&layout, slot, click_x, click_y, tabs.len()) {
                             f2.tab_drag.set(None);
                             f2.close_tab_at(idx);
                         } else {
