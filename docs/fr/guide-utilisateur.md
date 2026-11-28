@@ -218,7 +218,10 @@ passe.
 **Barre d'onglets.** Vos onglets, le bouton **+** (nouvel onglet) et, à droite,
 les boutons **Prompts**, **Coffre**, **TOTP**, **Fichiers** et **Verrouiller**.
 Chaque bouton ouvre ou ferme son panneau latéral ; il est mis en évidence tant
-que son panneau est ouvert.
+que son panneau est ouvert. La barre suit la mise à l'échelle de l'affichage de
+Windows (125 %, 150 %, 200 %...) : barre plus haute, noms et boutons plus
+grands. Quand la fenêtre passe sur un écran d'une autre échelle, la barre
+s'ajuste aussitôt ; la fenêtre elle-même garde sa taille.
 
 **Panneaux latéraux.** Coffre, Prompts, TOTP et Pièces jointes s'ouvrent à
 droite de l'éditeur, un seul à la fois. Le panneau Coffre est ouvert au

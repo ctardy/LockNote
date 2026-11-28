@@ -124,15 +124,57 @@ pub(super) fn button_paint(pal: &ThemePalette, st: ButtonState) -> ButtonPaint {
     }
 }
 
-/// Padlock geometry for a button centred on `(cx, cy)`: `(body, shackle)` as
-/// `(left, top, right, bottom)`. The whole glyph is `LOCK_GLYPH_H` tall and
-/// centred vertically; the shackle's lower half hides behind the body.
-pub(super) fn lock_glyph(cx: i32, cy: i32) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
-    let top = cy - LOCK_GLYPH_H / 2;
-    let body_top = top + 7;
-    let body = (cx - LOCK_GLYPH_W / 2, body_top, cx + LOCK_GLYPH_W / 2, top + LOCK_GLYPH_H);
-    let shackle = (cx - 4, top, cx + 4, body_top + 1);
+/// `v` authored at 96 DPI, at `dpi` (same rounding as the dialogs).
+fn px(v: i32, dpi: u32) -> i32 {
+    crate::ui::dialogs::metrics::scale(v, dpi)
+}
+
+/// Padlock geometry for a button centred on `(cx, cy)` at `dpi`: `(body,
+/// shackle)` as `(left, top, right, bottom)`. The whole glyph is
+/// `LOCK_GLYPH_H` tall at 96 DPI (scaled) and centred vertically; the
+/// shackle's lower half hides behind the body.
+pub(super) fn lock_glyph(cx: i32, cy: i32, dpi: u32) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
+    let (h, w) = (px(LOCK_GLYPH_H, dpi), px(LOCK_GLYPH_W, dpi));
+    let top = cy - h / 2;
+    let body_top = top + px(7, dpi);
+    let body = (cx - w / 2, body_top, cx + w / 2, top + h);
+    let half = px(4, dpi);
+    let shackle = (cx - half, top, cx + half, body_top + 1);
     (body, shackle)
+}
+
+/// Pen width of the padlock shackle (2 px at 96 DPI).
+pub(super) fn shackle_pen_w(dpi: u32) -> i32 {
+    px(2, dpi).max(1)
+}
+
+/// Corner radius of the button background at `dpi`.
+pub(super) fn button_radius(dpi: u32) -> i32 {
+    px(BUTTON_RADIUS, dpi)
+}
+
+/// Cell height (positive `lfHeight`) of the button labels: the 17 px of the
+/// global nwg font at 96 DPI, scaled.
+pub(super) fn label_font_height(dpi: u32) -> i32 {
+    px(17, dpi)
+}
+
+/// Character height (negative `lfHeight`) of the count badge.
+pub(super) fn badge_font_height(dpi: u32) -> i32 {
+    -px(10, dpi)
+}
+
+/// Count badge of a button whose item rect has its top-right corner at
+/// (`right`, `top`): `(left, top, right, bottom)` and the corner diameter.
+/// 7 px per digit + 6, 13 px tall, 2 px from the right edge, 1 px from the
+/// top, at 96 DPI.
+pub(super) fn badge_rect(right: i32, top: i32, digits: usize, dpi: u32) -> ((i32, i32, i32, i32), i32) {
+    let digits = digits.min(i32::MAX as usize / 8) as i32;
+    let w = px(digits * 7 + 6, dpi);
+    let h = px(13, dpi);
+    let x = right - w - px(2, dpi);
+    let y = top + px(1, dpi);
+    ((x, y, x + w, y + h), px(8, dpi))
 }
 
 // ---------------------------------------------------------------------
@@ -546,25 +588,56 @@ mod tests {
         }
     }
 
+    const DPIS: [u32; 4] = [96, 120, 144, 192];
+
     #[test]
-    fn lock_glyph_is_centred_and_fixed_size() {
-        for (cx, cy) in [(16, 12), (100, 20), (7, 3)] {
-            let (body, shackle) = lock_glyph(cx, cy);
-            let top = shackle.1.min(body.1);
-            let bottom = shackle.3.max(body.3);
-            assert_eq!(bottom - top, LOCK_GLYPH_H);
-            assert_eq!((top + bottom) / 2, cy, "vertically centred");
-            assert_eq!(body.2 - body.0, LOCK_GLYPH_W);
-            assert_eq!((body.0 + body.2) / 2, cx, "horizontally centred");
-            assert_eq!((shackle.0 + shackle.2) / 2, cx);
-            assert!(shackle.3 > body.1, "the shackle's end hides behind the body");
+    fn lock_glyph_is_centred_and_scaled() {
+        use crate::ui::dialogs::metrics::scale;
+        for dpi in DPIS {
+            for (cx, cy) in [(16, 12), (100, 20), (7, 3)] {
+                let (body, shackle) = lock_glyph(cx, cy, dpi);
+                let top = shackle.1.min(body.1);
+                let bottom = shackle.3.max(body.3);
+                assert_eq!(bottom - top, scale(LOCK_GLYPH_H, dpi), "dpi {dpi}");
+                assert!(((top + bottom) / 2 - cy).abs() <= 1, "dpi {dpi}: vertically centred");
+                assert_eq!(body.2 - body.0, 2 * (scale(LOCK_GLYPH_W, dpi) / 2), "dpi {dpi}");
+                assert_eq!((body.0 + body.2) / 2, cx, "dpi {dpi}: horizontally centred");
+                assert_eq!((shackle.0 + shackle.2) / 2, cx, "dpi {dpi}");
+                assert!(shackle.3 > body.1, "dpi {dpi}: the shackle's end hides behind the body");
+            }
         }
+        // 96 DPI: the historical 10 x 14 glyph, pixel for pixel.
+        assert_eq!(lock_glyph(16, 12, 96), ((11, 12, 21, 19), (12, 5, 20, 13)));
     }
 
     #[test]
     fn glyph_fits_the_smallest_button() {
-        // layout_controls gives the buttons a 24 px height.
-        assert!(LOCK_GLYPH_H + 2 * BUTTON_RADIUS / 2 <= 24);
+        // layout_controls gives the buttons the strip's button height.
+        for dpi in DPIS {
+            let h = crate::ui::tab_layout::StripMetrics::for_dpi(dpi).toolbar_btn_h;
+            let (body, shackle) = lock_glyph(0, h / 2, dpi);
+            assert!(shackle.1 >= button_radius(dpi) / 2 && body.3 <= h - button_radius(dpi) / 2, "dpi {dpi}");
+        }
+    }
+
+    #[test]
+    fn toolbar_fonts_and_badge_scale_with_the_dpi() {
+        assert_eq!((label_font_height(96), badge_font_height(96), button_radius(96), shackle_pen_w(96)), (17, -10, 6, 2));
+        assert_eq!((label_font_height(192), badge_font_height(192), button_radius(192), shackle_pen_w(192)), (34, -20, 12, 4));
+        assert_eq!(label_font_height(120), 21);
+        assert_eq!(label_font_height(144), 26);
+        // 96 DPI: the historical badge (2 digits: 20 x 13 at right - 22, top + 1).
+        assert_eq!(badge_rect(50, 0, 2, 96), ((28, 1, 48, 14), 8));
+        for dpi in DPIS {
+            let m = crate::ui::tab_layout::StripMetrics::for_dpi(dpi);
+            let item_w = crate::ui::dialogs::metrics::scale(50, dpi);
+            let ((l, t, r, b), _) = badge_rect(item_w, 0, 2, dpi);
+            assert!(l >= 0 && r <= item_w, "dpi {dpi}: badge inside the button");
+            assert!(t >= 0 && b <= m.toolbar_btn_h, "dpi {dpi}");
+            assert!(b - t >= -badge_font_height(dpi), "dpi {dpi}: digits fit the badge");
+        }
+        // An absurd count never overflows.
+        let _ = badge_rect(0, 0, usize::MAX, 192);
     }
 
     #[test]

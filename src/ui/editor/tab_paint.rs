@@ -50,10 +50,13 @@ impl EditorForm {
             // Strip background
             fill(&rect, palette.chrome);
 
-            // Create UI font (Segoe UI 9pt)
+            // Strip geometry at the window's DPI, the one the layout used.
+            let m = self.strip_metrics();
+
+            // UI font (Segoe UI 15 px at 96 DPI, scaled like the measurer's)
             let font_family: Vec<u16> = "Segoe UI".encode_utf16().chain(std::iter::once(0)).collect();
             let hfont = CreateFontW(
-                -15, 0, 0, 0,
+                m.font_height, 0, 0, 0,
                 FW_NORMAL.0 as i32,
                 0, 0, 0,
                 DEFAULT_CHARSET,
@@ -67,7 +70,7 @@ impl EditorForm {
             SetBkMode(hdc, TRANSPARENT);
             // Bold variant for the active tab
             let hfont_bold = CreateFontW(
-                -15, 0, 0, 0,
+                m.font_height, 0, 0, 0,
                 FW_BOLD.0 as i32,
                 0, 0, 0,
                 DEFAULT_CHARSET,
@@ -85,47 +88,42 @@ impl EditorForm {
             // Single layout source shared with the click handlers.
             let (tabs, active_idx, layout) = match self.current_tab_layout(w) {
                 Some(v) => v,
-                None => (Vec::new(), 0, tl::TabLayout {
-                    slots: Vec::new(),
-                    hidden: Vec::new(),
-                    overflow_x: None,
-                    plus_x: 0,
-                    truncated_active: false,
-                }),
+                None => (Vec::new(), 0, tl::TabLayout::empty(m)),
             };
-            let overflow_w = tl::OVERFLOW_BTN_W;
+            // The layout carries the metrics it was computed with.
+            let m = layout.metrics;
             let to_rect = |r: &tl::PxRect| RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
 
             for &(i, slot) in layout.slots.iter() {
                 let tab = &tabs[i];
                 let text = tab.display_text();
                 let is_active = i == active_idx;
-                let tr = tl::tab_rect(slot, h);
+                let tr = tl::tab_rect(slot, h, &m);
 
                 // Active tab: editor background, rounded top corners (square
-                // bottom), 2 px accent line along the top edge. The rounded
+                // bottom), accent line (2 px at 96 DPI) along the top edge. The rounded
                 // rectangle is taller than the tab; the part below the strip
                 // is clipped by the bitmap.
                 if is_active {
                     let rgn = CreateRoundRectRgn(
                         tr.left, tr.top,
-                        tr.right + 1, tr.bottom + 2 * tl::TAB_RADIUS,
-                        2 * tl::TAB_RADIUS, 2 * tl::TAB_RADIUS,
+                        tr.right + 1, tr.bottom + 2 * m.tab_radius,
+                        2 * m.tab_radius, 2 * m.tab_radius,
                     );
                     SelectClipRgn(hdc, Some(rgn));
                     fill(&to_rect(&tr), palette.editor_background);
                     fill(
-                        &RECT { left: tr.left, top: tr.top, right: tr.right, bottom: tr.top + tl::ACCENT_LINE_H },
+                        &RECT { left: tr.left, top: tr.top, right: tr.right, bottom: tr.top + m.accent_line_h },
                         palette.accent,
                     );
                     SelectClipRgn(hdc, None);
                     let _ = DeleteObject(rgn.into());
                 }
 
-                // Tab color dot (8 px filled circle) before the name
+                // Tab color dot (filled circle, 8 px at 96 DPI) before the name
                 let dot_color = tab.color.as_deref().and_then(crate::theme::get_tab_color);
                 if let Some(color) = dot_color {
-                    let d = tl::dot_rect(&tr);
+                    let d = tl::dot_rect(&tr, &m);
                     let brush = CreateSolidBrush(COLORREF(color.to_colorref()));
                     let old_brush = SelectObject(hdc, brush.into());
                     // Light chrome: the pale dot colours (yellow, orange) vanish
@@ -153,7 +151,7 @@ impl EditorForm {
 
                 let show_close = tabs.len() > 1;
                 let mut wide: Vec<u16> = text.encode_utf16().collect();
-                let mut text_rect = to_rect(&tl::text_rect(&tr, dot_color.is_some(), show_close));
+                let mut text_rect = to_rect(&tl::text_rect(&tr, dot_color.is_some(), show_close, &m));
                 if is_active {
                     SelectObject(hdc, hfont_bold.into());
                 }
@@ -164,7 +162,7 @@ impl EditorForm {
                 if show_close {
                     SetTextColor(hdc, COLORREF(palette.text_secondary.to_colorref()));
                     let mut close_text: Vec<u16> = "\u{00D7}".encode_utf16().collect();
-                    let mut close_rect = to_rect(&tl::close_rect(&tr));
+                    let mut close_rect = to_rect(&tl::close_rect(&tr, &m));
                     DrawTextW(hdc, &mut close_text, &mut close_rect, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
                 }
             }
@@ -173,27 +171,22 @@ impl EditorForm {
             // insertion mark on the edge where it would land.
             if let (Some((from, _)), Some(to)) = (self.tab_drag.get(), self.tab_drag_over.get()) {
                 if let Some((_, s)) = layout.slots.iter().find(|(i, _)| *i == from) {
-                    let t = tl::tab_rect(*s, h);
-                    fill(&RECT { left: t.left, top: t.top, right: t.right, bottom: t.top + 2 }, palette.accent);
-                    fill(&RECT { left: t.left, top: t.top, right: t.left + 2, bottom: t.bottom }, palette.accent);
-                    fill(&RECT { left: t.right - 2, top: t.top, right: t.right, bottom: t.bottom }, palette.accent);
+                    let t = tl::tab_rect(*s, h, &m);
+                    let k = m.drag_mark_w;
+                    fill(&RECT { left: t.left, top: t.top, right: t.right, bottom: t.top + k }, palette.accent);
+                    fill(&RECT { left: t.left, top: t.top, right: t.left + k, bottom: t.bottom }, palette.accent);
+                    fill(&RECT { left: t.right - k, top: t.top, right: t.right, bottom: t.bottom }, palette.accent);
                 }
                 if let Some((_, s)) = layout.slots.iter().find(|(i, _)| *i == to) {
                     let mx = tl::drop_edge_x(*s, from, to);
-                    fill(&RECT { left: mx - 2, top: tl::TAB_TOP_INSET, right: mx + 2, bottom: h }, palette.accent);
+                    fill(&RECT { left: mx - m.drag_mark_w, top: m.tab_top_inset, right: mx + m.drag_mark_w, bottom: h }, palette.accent);
                 }
             }
 
             // Drop-down button (tabs do not all fit): a down-pointing triangle
             // at the right end of the strip.
             if let Some(x) = layout.overflow_x {
-                let cx = x + overflow_w / 2;
-                let cy = (tl::TAB_TOP_INSET + h) / 2;
-                let pts = [
-                    windows::Win32::Foundation::POINT { x: cx - 5, y: cy - 2 },
-                    windows::Win32::Foundation::POINT { x: cx + 5, y: cy - 2 },
-                    windows::Win32::Foundation::POINT { x: cx, y: cy + 3 },
-                ];
+                let pts = m.overflow_arrow(x, h).map(|(x, y)| windows::Win32::Foundation::POINT { x, y });
                 let brush = CreateSolidBrush(COLORREF(palette.text_secondary.to_colorref()));
                 let old_brush = SelectObject(hdc, brush.into());
                 let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
@@ -205,10 +198,10 @@ impl EditorForm {
 
             // "+" button
             let plus_x = layout.plus_x;
-            let plus_w = tl::PLUS_BTN_W;
+            let plus_w = m.plus_btn_w;
             SetTextColor(hdc, COLORREF(palette.text_secondary.to_colorref()));
             let mut plus_text: Vec<u16> = "+".encode_utf16().collect();
-            let mut plus_rect = RECT { left: plus_x, top: tl::TAB_TOP_INSET, right: plus_x + plus_w, bottom: h };
+            let mut plus_rect = RECT { left: plus_x, top: m.tab_top_inset, right: plus_x + plus_w, bottom: h };
             DrawTextW(hdc, &mut plus_text, &mut plus_rect, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
 
             // Single blit to the window

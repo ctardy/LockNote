@@ -26,6 +26,18 @@ impl EditorForm {
         }
     }
 
+    /// Geometry of the tab strip at the DPI of the main window: the single
+    /// source for layout_controls, the painting and the click handlers.
+    /// `GetDpiForWindow` answers the DPI of the monitor the window is on;
+    /// a 0 answer is logged and replaced by the system DPI (window_dpi).
+    pub(super) fn strip_metrics(&self) -> crate::ui::tab_layout::StripMetrics {
+        let main = match self.window.handle {
+            nwg::ControlHandle::Hwnd(h) => h as isize,
+            _ => 0,
+        };
+        crate::ui::tab_layout::StripMetrics::for_dpi(crate::ui::lock_card::window_dpi(main))
+    }
+
     /// Tabs, active index and layout of the tab strip for a given client
     /// width. Single source for painting and both click handlers (#047).
     pub(super) fn current_tab_layout(
@@ -37,14 +49,15 @@ impl EditorForm {
         let tabs = tb.all_tabs();
         let active = tb.active_index();
         drop(tb);
-        let right_limit = tl::tabs_right_limit(client_w, &tl::toolbar_buttons());
-        let measure = TabTextMeasurer::new();
-        let widths = tl::tab_widths(&tabs, &|t| measure.width(t));
+        let m = self.strip_metrics();
+        let right_limit = tl::tabs_right_limit(client_w, &tl::toolbar_buttons(), &m);
+        let measure = TabTextMeasurer::new(m.font_height);
+        let widths = tl::tab_widths(&tabs, &|t| measure.width(t), &m);
         if measure.failed() {
             eprintln!("ERROR tab_bar: text measurement failed, tab strip not laid out tabs={}", tabs.len());
             return None;
         }
-        match tl::compute_tab_layout(&widths, right_limit, active) {
+        match tl::compute_tab_layout(&widths, right_limit, active, &m) {
             Ok(layout) => Some((tabs, active, layout)),
             Err(e) => {
                 eprintln!("tab_bar: layout error err={:?}", e);
@@ -487,7 +500,8 @@ impl super::compare_flow::CompareSteps for FormCompareSteps<'_> {
 }
 
 /// Measures tab names with the font the tab strip paints them in (Segoe UI,
-/// bold: the active tab is bold and the layout must not jump on activation).
+/// bold: the active tab is bold and the layout must not jump on activation),
+/// at the strip's DPI (`StripMetrics::font_height`).
 pub(super) struct TabTextMeasurer {
     hdc: windows::Win32::Graphics::Gdi::HDC,
     font: windows::Win32::Graphics::Gdi::HFONT,
@@ -499,7 +513,7 @@ pub(super) struct TabTextMeasurer {
 }
 
 impl TabTextMeasurer {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(font_height: i32) -> Self {
         use windows::Win32::Graphics::Gdi::*;
         unsafe {
             // Colour DC like the painter's (a bare compatible DC holds a 1x1
@@ -510,7 +524,7 @@ impl TabTextMeasurer {
             ReleaseDC(None, screen);
             let family: Vec<u16> = "Segoe UI".encode_utf16().chain(std::iter::once(0)).collect();
             let font = CreateFontW(
-                -15, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0,
+                font_height, 0, 0, 0, FW_BOLD.0 as i32, 0, 0, 0,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0,
                 windows::core::PCWSTR(family.as_ptr()),
             );
@@ -518,7 +532,7 @@ impl TabTextMeasurer {
             let old_font = SelectObject(hdc, font.into());
             let failed = hdc.is_invalid() || bitmap.is_invalid() || font.is_invalid();
             if failed {
-                eprintln!("ERROR tab_bar: measurer GDI setup failed");
+                eprintln!("ERROR tab_bar: measurer GDI setup failed font_height={font_height}");
             }
             Self { hdc, font, bitmap, old_font, old_bitmap, failed: std::cell::Cell::new(failed) }
         }
@@ -784,6 +798,68 @@ mod tests {
         let opened = &stego[opened..opened + stego[opened..].find("} else {").expect("end of the new tab branch")];
         assert!(!opened.contains("editor.set_text("), "the stego tab sets the editor text directly");
         assert!(opened.contains("switch_editor_tab("), "the stego tab bypasses the helper");
+    }
+
+    // -----------------------------------------------------------------
+    // DPI (l08): the strip, its buttons and its font follow the window.
+    // Wiring only: the geometry itself is tested in ui/tab_layout.rs and
+    // the toolbar sizes in toolbar.rs.
+    // -----------------------------------------------------------------
+
+    fn editor_source(file: &str) -> String {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/editor");
+        let src = crate::read_source(dir.join(file));
+        src.split("#[cfg(test)]").next().expect("code part").to_string()
+    }
+
+    #[test]
+    fn strip_metrics_come_from_the_dpi_of_the_main_window() {
+        let ops = editor_source("tab_ops.rs");
+        let start = ops.find("fn strip_metrics(").expect("strip_metrics");
+        let body = &ops[start..start + ops[start..].find("
+    }
+").expect("end of strip_metrics")];
+        assert!(body.contains("lock_card::window_dpi("), "strip_metrics does not ask Windows for the DPI");
+        assert!(body.contains("StripMetrics::for_dpi("), "strip_metrics does not scale");
+        // The measurer uses the font the painter draws with.
+        assert!(ops.contains("TabTextMeasurer::new(m.font_height)"), "the measurer ignores the DPI");
+        let paint = editor_source("tab_paint.rs");
+        assert_eq!(paint.matches("m.font_height, 0, 0, 0,").count(), 2, "regular and bold tab fonts at the DPI");
+        assert!(!paint.contains("-15,"), "a 96-DPI font height is left in the painter");
+    }
+
+    #[test]
+    fn window_code_never_uses_the_96_dpi_sizes_of_the_strip() {
+        // The constants of tab_layout are the 96-DPI design: the window
+        // reads StripMetrics. TAB_STRIP_H & co. in a window file would not
+        // scale.
+        let consts = [
+            "TAB_STRIP_H", "PLUS_BTN_W", "OVERFLOW_BTN_W", "OVERFLOW_RIGHT_INSET", "TAB_TOP_INSET",
+            "TAB_RADIUS", "ACCENT_LINE_H", "TOOLBAR_BTN_H", "DRAG_THRESHOLD", "BUTTON_RADIUS * 2",
+        ];
+        for file in ["tab_paint.rs", "tab_ops.rs", "layout.rs", "events.rs"] {
+            let src = editor_source(file);
+            for c in consts {
+                assert!(!src.contains(c), "{file} uses the 96-DPI {c}");
+            }
+        }
+        let layout = editor_source("layout.rs");
+        assert!(layout.contains("let strip = self.strip_metrics();"), "layout_controls ignores the DPI");
+        assert!(!editor_source("events.rs").contains("toolbar::lock_glyph(cx, cy)"), "padlock at 96 DPI");
+        let tab_bar = crate::read_source(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/tab_bar.rs"));
+        assert!(!tab_bar.contains("TAB_STRIP_H"), "tab_bar keeps a 96-DPI height");
+    }
+
+    #[test]
+    fn a_dpi_change_lays_the_strip_out_again() {
+        // WM_DPICHANGED = 0x02E0 (window moved to a monitor of another
+        // scale, or the scale changed): relayout and repaint the buttons.
+        let events = editor_source("events.rs");
+        let at = events.find("if msg == 0x02E0 {").expect("WM_DPICHANGED is not handled");
+        let arm = &events[at..at + events[at..].find("return Some(0);").expect("end of the arm")];
+        assert!(arm.contains("layout_controls()"), "the strip is not laid out again");
+        assert!(arm.contains("repaint_toolbar_buttons()"), "the toolbar keeps its old look");
+        assert!(arm.contains("eprintln!(\"INFO layout: dpi changed"), "the change is not logged");
     }
 
     // -----------------------------------------------------------------

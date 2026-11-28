@@ -26,16 +26,18 @@ impl EditorForm {
         let search_h: u32 = 0;
 
         // Tab bar height (only when tabs feature is active)
-        let tab_bar_h: u32 = crate::ui::tab_layout::TAB_STRIP_H as u32;
+        // Strip geometry at the window's DPI (tab_layout::StripMetrics).
+        let strip = self.strip_metrics();
+        let tab_bar_h: u32 = strip.strip_h as u32;
 
         // Position toolbar buttons (top-right, in the tab bar area)
         {
             // Same slots the tab strip reserves (tab_layout::toolbar_slots).
             {
                 use crate::ui::tab_layout::{toolbar_buttons, toolbar_slots, ToolbarBtn};
-                let btn_h: i32 = 24;
-                let btn_y: i32 = ((tab_bar_h as i32) - btn_h) / 2; // vertically centered in tab bar
-                for (btn, slot) in toolbar_slots(w as i32, &toolbar_buttons()) {
+                let btn_h: i32 = strip.toolbar_btn_h;
+                let btn_y: i32 = strip.toolbar_btn_y(); // vertically centered in tab bar
+                for (btn, slot) in toolbar_slots(w as i32, &toolbar_buttons(), &strip) {
                     let ctl: &nwg::Button = match btn {
                         ToolbarBtn::Lock => &self.toolbar_lock,
                         ToolbarBtn::Attach => &self.toolbar_attach,

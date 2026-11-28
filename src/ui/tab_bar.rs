@@ -5,10 +5,8 @@
 // a horizontal container with dynamically created buttons.
 //
 // Properties:
-//   - Height: 30px, docked at top
-//   - Tab width: min 80px, max 200px (dynamic based on text width)
-//   - Close button: 16x16px, visible on hover or active tab
-//   - Add button (+): 28px wide
+//   - Geometry (height, widths, close box, "+" button): ui/tab_layout.rs,
+//     scaled to the window's DPI (StripMetrics); none is kept here
 //   - Modified indicator: bullet character in title
 //   - Context menu (right-click): Rename, Color submenu, Close
 
@@ -72,16 +70,8 @@ pub struct TabBar {
     tabs: RefCell<Vec<Tab>>,
     /// Index of the currently active tab.
     active_index: RefCell<usize>,
-    /// Height of the tab bar in pixels.
-    pub height: u32,
 }
 
-/// Height of the tab bar in pixels.
-const TAB_BAR_HEIGHT: u32 = crate::ui::tab_layout::TAB_STRIP_H as u32;
-/// Width of the add (+) button in pixels.
-const ADD_BUTTON_WIDTH: u32 = 28;
-/// Width of the close (x) button in pixels.
-const CLOSE_BUTTON_SIZE: u32 = 16;
 /// Maximum number of tabs allowed.
 pub const MAX_TABS: usize = 20;
 
@@ -92,7 +82,6 @@ impl TabBar {
         TabBar {
             tabs: RefCell::new(vec![default_tab]),
             active_index: RefCell::new(0),
-            height: TAB_BAR_HEIGHT,
         }
     }
 
@@ -116,7 +105,6 @@ impl TabBar {
         TabBar {
             tabs: RefCell::new(tabs),
             active_index: RefCell::new(0),
-            height: TAB_BAR_HEIGHT,
         }
     }
 

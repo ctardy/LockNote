@@ -360,6 +360,19 @@ impl EditorForm {
                     return Some(r);
                 }
 
+                // WM_DPICHANGED = 0x02E0: the window moved to a monitor of
+                // another scale, or the scale changed. The tab strip, its
+                // buttons and its font follow (tab_layout::StripMetrics,
+                // read from GetDpiForWindow, which already answers the new
+                // DPI). The window keeps its size: the suggested rect is not
+                // applied, as before.
+                if msg == 0x02E0 {
+                    eprintln!("INFO layout: dpi changed dpi={}", w_param & 0xFFFF);
+                    f2.layout_controls();
+                    f2.repaint_toolbar_buttons();
+                    return Some(0);
+                }
+
                 // WM_CLOSE = 0x0010 — intercept to allow cancel
                 if msg == 0x0010 {
                     if f2.on_close() {
@@ -558,7 +571,7 @@ impl EditorForm {
                     match crate::ui::tab_layout::hit_test(&layout, click_x) {
                     TabHit::Tab { index: idx, slot } => {
                         // Check if close button (×) was clicked
-                        if tabs.len() > 1 && crate::ui::tab_layout::close_hit(slot, crate::ui::tab_layout::TAB_STRIP_H, click_x, click_y) {
+                        if tabs.len() > 1 && crate::ui::tab_layout::close_hit(slot, layout.metrics.strip_h, click_x, click_y, &layout.metrics) {
                             f2.tab_drag.set(None);
                             f2.close_tab_at(idx);
                         } else {
@@ -1222,6 +1235,9 @@ impl EditorForm {
                         count
                     };
 
+                    // Sizes at the DPI of the main window, like the strip.
+                    let dpi = f_draw.strip_metrics().dpi;
+
                     unsafe {
                         use windows::Win32::Foundation::{COLORREF, RECT};
                         use windows::Win32::Graphics::Gdi::*;
@@ -1237,7 +1253,7 @@ impl EditorForm {
                         let _ = RoundRect(
                             dis.hDC,
                             dis.rcItem.left, dis.rcItem.top, dis.rcItem.right, dis.rcItem.bottom,
-                            toolbar::BUTTON_RADIUS * 2, toolbar::BUTTON_RADIUS * 2,
+                            toolbar::button_radius(dpi) * 2, toolbar::button_radius(dpi) * 2,
                         );
                         SelectObject(dis.hDC, old_brush);
                         SelectObject(dis.hDC, old_pen);
@@ -1270,7 +1286,7 @@ impl EditorForm {
                             let cx = (dis.rcItem.left + dis.rcItem.right) / 2;
                             let cy = (dis.rcItem.top + dis.rcItem.bottom) / 2;
                             let stroke = COLORREF(text_color);
-                            let (body, shackle) = toolbar::lock_glyph(cx, cy);
+                            let (body, shackle) = toolbar::lock_glyph(cx, cy, dpi);
 
                             // Body: filled rounded rectangle
                             let body_pen = CreatePen(PS_SOLID, 1, stroke);
@@ -1284,7 +1300,7 @@ impl EditorForm {
                             let _ = DeleteObject(body_brush.into());
 
                             // Shackle: thick arc (U-shape, open at bottom)
-                            let shackle_pen = CreatePen(PS_SOLID, 2, stroke);
+                            let shackle_pen = CreatePen(PS_SOLID, toolbar::shackle_pen_w(dpi), stroke);
                             let null_brush = GetStockObject(NULL_BRUSH);
                             let old_pen = SelectObject(dis.hDC, shackle_pen.into());
                             let old_brush = SelectObject(dis.hDC, null_brush);
@@ -1306,28 +1322,44 @@ impl EditorForm {
                             );
                             let mut text_slice = buf[..len as usize].to_vec();
                             let mut rc = dis.rcItem;
+                            // Label font at the window's DPI: the global nwg
+                            // font (Segoe UI 17 px, same parameters as nwg's
+                            // CreateFontW) is not scaled.
+                            let family: Vec<u16> = "Segoe UI".encode_utf16().chain(std::iter::once(0)).collect();
+                            let label_font = CreateFontW(
+                                toolbar::label_font_height(dpi), 0, 0, 0,
+                                0, // weight: system default, as nwg
+                                0, 0, 0,
+                                DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS,
+                                CLIP_DEFAULT_PRECIS,
+                                CLEARTYPE_QUALITY,
+                                2, // VARIABLE_PITCH, as nwg
+                                windows::core::PCWSTR(family.as_ptr()),
+                            );
+                            if label_font.is_invalid() {
+                                eprintln!("WARN toolbar: label font not created dpi={dpi}, drawn with the button font");
+                            }
+                            let old_font = (!label_font.is_invalid()).then(|| SelectObject(dis.hDC, label_font.into()));
                             DrawTextW(
                                 dis.hDC,
                                 &mut text_slice,
                                 &mut rc,
                                 DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX,
                             );
+                            if let Some(old) = old_font {
+                                SelectObject(dis.hDC, old);
+                                let _ = DeleteObject(label_font.into());
+                            }
                         }
 
                         // Draw badge with entry count (top-right corner)
                         if badge_count > 0 {
                             let badge_text = format!("{}", badge_count);
-                            let badge_w = (badge_text.len() as i32) * 7 + 6;
-                            let badge_h = 13i32;
-                            let badge_x = dis.rcItem.right - badge_w - 2;
-                            let badge_y = dis.rcItem.top + 1;
+                            let ((badge_l, badge_t, badge_r, badge_b), badge_corner) =
+                                toolbar::badge_rect(dis.rcItem.right, dis.rcItem.top, badge_text.len(), dpi);
 
-                            let badge_rect = RECT {
-                                left: badge_x,
-                                top: badge_y,
-                                right: badge_x + badge_w,
-                                bottom: badge_y + badge_h,
-                            };
+                            let badge_rect = RECT { left: badge_l, top: badge_t, right: badge_r, bottom: badge_b };
 
                             // Draw rounded badge background
                             let badge_bg = paint.badge_background.to_colorref();
@@ -1336,7 +1368,7 @@ impl EditorForm {
                             let badge_pen = CreatePen(PS_SOLID, 0, COLORREF(badge_bg));
                             let old_brush = SelectObject(dis.hDC, badge_brush.into());
                             let old_pen = SelectObject(dis.hDC, badge_pen.into());
-                            let _ = RoundRect(dis.hDC, badge_x, badge_y, badge_x + badge_w, badge_y + badge_h, 8, 8);
+                            let _ = RoundRect(dis.hDC, badge_l, badge_t, badge_r, badge_b, badge_corner, badge_corner);
                             SelectObject(dis.hDC, old_brush);
                             SelectObject(dis.hDC, old_pen);
                             let _ = DeleteObject(badge_brush.into());
@@ -1344,7 +1376,7 @@ impl EditorForm {
 
                             // Draw badge text
                             let badge_font = CreateFontW(
-                                -10, 0, 0, 0,
+                                toolbar::badge_font_height(dpi), 0, 0, 0,
                                 FW_BOLD.0 as i32,
                                 0, 0, 0,
                                 DEFAULT_CHARSET,

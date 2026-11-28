@@ -201,6 +201,9 @@ come back to the same tab and line.
 **Tab strip.** Your tabs, the **+** button (new tab) and, on the right, the
 buttons **Prompts**, **Vault**, **TOTP**, **Attach** and **Lock**. Each button
 opens or closes its side panel; it is highlighted while its panel is open.
+The strip follows the Windows display scale (125 %, 150 %, 200 %...): taller
+strip, larger names and buttons. When the window moves to a screen with another
+scale, the strip adjusts at once; the window itself keeps its size.
 
 **Side panels.** Vault, Prompts, TOTP and Attachments open on the right of the
 editor, one at a time. The Vault panel is open when LockNote starts. Drag the

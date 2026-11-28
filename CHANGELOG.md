@@ -15,6 +15,13 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   Appendix B is marked as the historical C# graph. New
   `docs/signpath-study.md`: what signing through the SignPath Foundation
   would take; the release still signs with Azure Artifact Signing.
+- **The tab strip follows the display scale**: above 100 % (125 %, 150 %,
+  200 %...) the strip height, the tab names (measured and drawn in the same
+  scaled font), the paddings, colour dots, close boxes, accent line, the "+"
+  and drop-down buttons and the Prompts / Vault / TOTP / Attach / Lock
+  buttons (labels, padlock, count badge) are scaled to the DPI of the window,
+  like the dialogs. Moving the window to a screen with another scale
+  (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
 
 ## [2.2.0] - 2026-11-28
 
