@@ -427,8 +427,7 @@ mod tests {
         // The live switch (and a Windows high contrast change) runs its steps
         // in run_refresh_plan, through the real steps of the sequence.
         assert!(body_of("theme_switch.rs", "pub(super) fn apply_theme_live").contains("on_theme_choice(&mut WindowColourSteps { form: self }, new)"));
-        assert!(source("theme_switch.rs").contains("fn refresh(&mut self, plan: Vec<ThemeRefresh>) {
-        self.form.run_refresh_plan(plan);"));
+        assert!(body_of("theme_switch.rs", "    fn refresh(&mut self, plan: Vec<ThemeRefresh>) {").contains("self.form.run_refresh_plan(plan);"));
         let theme = body_of("theme_switch.rs", "fn run_refresh_plan(");
         let retheme = theme.find("surface::retheme(").expect("retheme");
         let noted = theme.find("self.note_undo(").expect("the colours' undo result is noted");
