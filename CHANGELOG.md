@@ -31,23 +31,6 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   lists the passwords whose value has not changed for more than a year (with
   their age in days); a secret saved before dates were kept is never listed
   there.
-
-### Changed
-- **Housekeeping** (no change in behaviour): the unused Settings dialog
-  (opened only by the screenshot tool; File > Settings opens Preferences and
-  Security) is deleted, with the two translation keys only it used. The
-  crate's homepage is now the GitHub repository. `docs/SPEC.md` Appendix A
-  matches the code (window size remembered, key derived with Argon2id) and
-  Appendix B is marked as the historical C# graph. New
-  `docs/signpath-study.md`: what signing through the SignPath Foundation
-  would take; the release still signs with Azure Artifact Signing.
-- **The tab strip follows the display scale**: above 100 % (125 %, 150 %,
-  200 %...) the strip height, the tab names (measured and drawn in the same
-  scaled font), the paddings, colour dots, close boxes, accent line, the "+"
-  and drop-down buttons and the Prompts / Vault / TOTP / Attach / Lock
-  buttons (labels, padlock, count badge) are scaled to the DPI of the window,
-  like the dialogs. Moving the window to a screen with another scale
-  (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
 - **Vault: date of change and previous value.** Each secret remembers when
   its value last changed (shown under the tree for the selected secret, in
   local time; "unknown" for a secret saved by 2.2.0 or older) and keeps the
@@ -168,6 +151,23 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   exact format of 2.2.0; a note with one cannot be opened by 2.2.0 or older
   (they show a cryptographic error).
   Limits are listed in the user guide (section 12a).
+
+### Changed
+- **Housekeeping** (no change in behaviour): the unused Settings dialog
+  (opened only by the screenshot tool; File > Settings opens Preferences and
+  Security) is deleted, with the two translation keys only it used. The
+  crate's homepage is now the GitHub repository. `docs/SPEC.md` Appendix A
+  matches the code (window size remembered, key derived with Argon2id) and
+  Appendix B is marked as the historical C# graph. New
+  `docs/signpath-study.md`: what signing through the SignPath Foundation
+  would take; the release still signs with Azure Artifact Signing.
+- **The tab strip follows the display scale**: above 100 % (125 %, 150 %,
+  200 %...) the strip height, the tab names (measured and drawn in the same
+  scaled font), the paddings, colour dots, close boxes, accent line, the "+"
+  and drop-down buttons and the Prompts / Vault / TOTP / Attach / Lock
+  buttons (labels, padlock, count badge) are scaled to the DPI of the window,
+  like the dialogs. Moving the window to a screen with another scale
+  (`WM_DPICHANGED`) lays the strip out again; the window keeps its size.
 
 ## [2.2.0] - 2026-11-28
 
