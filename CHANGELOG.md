@@ -194,11 +194,13 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   settings (without the two-factor check), and the next save wrote over the
   real one; a damaged compressed text was shown as the note itself. Two
   limits now apply to everything saved together (settings, tabs, vault,
-  prompts, attachments once encoded). Read: 512 MiB, so every note written
-  so far opens, including one an older version wrote over 256 MiB. Write:
+  prompts, attachments once encoded). Read: 512 MiB, so every note up to
+  512 MiB opens, including one an older version wrote over 256 MiB. Write:
   256 MiB (268,435,456 bytes, the read limit of LockNote 2.0.0 to 2.2.0 and
-  1.2.24 to 1.2.27), so a note saved by this version still opens in those
-  versions: going back to an older version stays possible. A save over
+  of LockNote Pro 1.2.13 to 1.2.27; Pro 1.2.12 and older read any size), so
+  a note saved by this version still opens in those versions: going back to
+  one of them stays possible. The free LockNote 1.x builds never read a
+  compressed note, whatever its size (unchanged). A save over
   256 MiB is refused with a message ("The note is too large to be saved",
   nothing written, not even in part, the changes stay
   in the window; a lock with that save refused shows the curtain and tries

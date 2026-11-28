@@ -21,7 +21,7 @@ use zeroize::{Zeroize, Zeroizing};
 const PREFIX: &str = "LNGZ:";
 
 /// Largest plaintext (settings + every block of the note, attachments in
-/// base64) LockNote inflates: every note written so far opens, including
+/// base64) LockNote inflates: every note up to 512 MiB opens, including
 /// the ones LockNote 2.2.0 and older wrote over 256 MiB (nothing capped
 /// their save) and that they could not open themselves.
 ///
@@ -32,10 +32,10 @@ pub const MAX_READ_PLAINTEXT_BYTES: usize = 512 * 1024 * 1024; // 512 MiB
 
 /// Largest plaintext LockNote writes (the save and its `.tmp`, and every
 /// `.lnbak` backup: exported, automatic or safety). It is the
-/// read cap of LockNote 2.0.0 to 2.2.0 and of LockNote Pro 1.2.24 to 1.2.27
+/// read cap of LockNote 2.0.0 to 2.2.0 and of LockNote Pro 1.2.13 to 1.2.27
 /// (`take(cap + 1)`, refused when `len > cap`: a text of exactly 268 435 456
 /// bytes is read), so every note this build writes still opens in those
-/// versions; older Pro builds had no cap. Over it the save is refused and
+/// versions; Pro 1.2.12 and older had no cap. Over it the save is refused and
 /// nothing is written. Attachments are 4/3 of their size once in base64: an
 /// attachment that would take them over this cap is refused when added.
 pub const MAX_WRITE_PLAINTEXT_BYTES: usize = 256 * 1024 * 1024; // 256 MiB
@@ -755,10 +755,10 @@ mod tests {
     // ---- Two caps: read 512 MiB, write 256 MiB (readable by older builds) ----
 
     /// The read cap of LockNote 2.0.0 to 2.2.0 (`MAX_DECOMPRESSED_SIZE` in
-    /// src/features/compression/mod.rs) and of LockNote Pro 1.2.24 to 1.2.27
+    /// src/features/compression/mod.rs) and of LockNote Pro 1.2.13 to 1.2.27
     /// (src/pro/compression/mod.rs): `take(cap + 1)`, then a text refused
-    /// when `len > cap`, so a text of exactly `cap` bytes is read. Older Pro
-    /// builds (before 2026-04-22) had no cap. `inflate_bounded` applies the
+    /// when `len > cap`, so a text of exactly `cap` bytes is read. Pro 1.2.12
+    /// and older (before c93534e, 2026-04-22) had no cap. `inflate_bounded` applies the
     /// same comparison, so it stands for those builds below.
     const OLDER_BUILDS_READ_CAP: u64 = 256 * 1024 * 1024;
 

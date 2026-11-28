@@ -302,9 +302,11 @@ encoded) has two limits:
   then save again." Nothing is written, not even in part, and your changes
   stay in the window. If the note locks with that save refused, it locks as
   after any failed save and tries again. 256 MiB is what LockNote 2.0.0 to
-  2.2.0 and 1.2.24 to 1.2.27 can open: a note saved by this version still
-  opens if you go back to one of them.
-- **Reading: 512 MiB.** Every note written so far opens, even one an older
+  2.2.0 and LockNote Pro 1.2.13 to 1.2.27 can open (Pro 1.2.12 and older
+  open any size): a note saved by this version still opens if you go back
+  to one of them. The free LockNote 1.x versions cannot open it, whatever
+  its size.
+- **Reading: 512 MiB.** Every note up to 512 MiB opens, even one an older
   version saved over 256 MiB (they did not limit the save). To save it with
   this version, first make it smaller than 256 MiB.
 

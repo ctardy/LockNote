@@ -336,10 +336,12 @@ tiers une fois encodées) a deux limites :
   n'est écrit, pas même en partie, et vos modifications restent dans la
   fenêtre. Si la note se verrouille avec cet enregistrement refusé, elle se
   verrouille comme après tout échec d'enregistrement et réessaie. 256 Mio,
-  c'est ce que LockNote 2.0.0 à 2.2.0 et 1.2.24 à 1.2.27 savent ouvrir :
-  une note enregistrée par cette version s'ouvre encore si vous revenez à
-  l'une d'elles.
-- **Lecture : 512 Mio.** Toute note déjà écrite s'ouvre, même une note
+  c'est ce que LockNote 2.0.0 à 2.2.0 et LockNote Pro 1.2.13 à 1.2.27
+  savent ouvrir (Pro 1.2.12 et antérieures ouvrent toute taille) : une note
+  enregistrée par cette version s'ouvre encore si vous revenez à l'une
+  d'elles. Les versions gratuites LockNote 1.x ne peuvent pas l'ouvrir,
+  quelle que soit sa taille.
+- **Lecture : 512 Mio.** Toute note jusqu'à 512 Mio s'ouvre, même une note
   qu'une ancienne version a enregistrée au-delà de 256 Mio (elles ne
   limitaient pas l'enregistrement). Pour l'enregistrer avec cette version,
   ramenez-la d'abord sous 256 Mio.
