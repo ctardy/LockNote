@@ -64,6 +64,12 @@ impl UnlockDialog {
     /// Show the unlock dialog, optionally centered on a parent window.
     /// `expect`: any slot at startup, the session's own slot after a lock.
     pub fn show_with_parent(encrypted_data: &[u8], parent_hwnd: Option<isize>, expect: Expect) -> Option<(Zeroizing<String>, Opened)> {
+        Self::show_described(encrypted_data, parent_hwnd, expect, None)
+    }
+
+    /// `show_with_parent` with `desc` in place of the usual description
+    /// line (the command mode names the request it unlocks for, §10f).
+    fn show_described(encrypted_data: &[u8], parent_hwnd: Option<isize>, expect: Expect, desc: Option<&str>) -> Option<(Zeroizing<String>, Opened)> {
         // Fix #036: hold the global persistence lock for the entire unlock
         // session. An in-flight autosave (non-blocking, try_acquire) will
         // simply skip its tick, and a concurrent autolock (blocking acquire)
@@ -129,7 +135,7 @@ impl UnlockDialog {
 
         let mut lbl_desc = Default::default();
         nwg::Label::builder()
-            .text(&t("unlock.desc"))
+            .text(&desc.map_or_else(|| t("unlock.desc"), str::to_string))
             .parent(&window)
             .h_align(nwg::HTextAlign::Center)
             .build(&mut lbl_desc)
@@ -448,6 +454,12 @@ fn taskbar_ex_style(ex_style: isize, has_parent: bool) -> isize {
 /// Show the unlock dialog. Convenience wrapper.
 pub fn show(encrypted_data: &[u8]) -> Option<(Zeroizing<String>, Opened)> {
     UnlockDialog::show(encrypted_data)
+}
+
+/// The unlock dialog of the command mode (§10f): any slot, as at startup,
+/// with `request` ("Command: add …") as its description line.
+pub fn show_for_command(encrypted_data: &[u8], request: &str) -> Option<(Zeroizing<String>, Opened)> {
+    UnlockDialog::show_described(encrypted_data, None, expect_at(UnlockAt::Startup), Some(request))
 }
 
 /// Show the unlock dialog centered on a parent window, for a session that is

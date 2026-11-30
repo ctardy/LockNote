@@ -48,11 +48,13 @@ jobs:
       - name: Check the Authenticode signature
         shell: pwsh
         run: |
-          $sig = Get-AuthenticodeSignature build\LockNote.exe
-          Write-Host "Authenticode status: $($sig.Status) signer: $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -ne 'Valid') {
-            Write-Error "build\LockNote.exe is not validly signed (status: $($sig.Status))"
-            exit 1
+          foreach ($exe in 'build\LockNote.exe', 'build\locknote-cli.exe') {
+            $sig = Get-AuthenticodeSignature $exe
+            Write-Host "$exe Authenticode status: $($sig.Status) signer: $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') {
+              Write-Error "$exe is not validly signed (status: $($sig.Status))"
+              exit 1
+            }
           }
 
       - name: Package
@@ -60,10 +62,13 @@ jobs:
         run: |
           mkdir staging
           cp build/LockNote.exe staging/
+          # The command line (docs/SPEC.md §10f), next to the exe. The
+          # updater takes LockNote.exe from the zip by name and leaves it.
+          cp build/locknote-cli.exe staging/
           cp README.md staging/
           cp LICENSE staging/
           cd staging
-          sha256sum LockNote.exe > SHA256SUMS.txt
+          sha256sum LockNote.exe locknote-cli.exe > SHA256SUMS.txt
           7z a ../LockNote-windows-x64.zip .
           # The updater downloads the zip and looks up its SHA256 in the
           # standalone SHA256SUMS.txt asset. Append the zip's own hash to

@@ -35,7 +35,8 @@ git push origin vX.Y.Z
   `SHA256SUMS.txt.sig` are there. A tag without a release means the run
   failed.
 - Check the downloaded `SHA256SUMS.txt.sig` against `RELEASE_PUBLIC_KEY` and
-  the Authenticode signature of `LockNote.exe` (`Get-AuthenticodeSignature`).
+  the Authenticode signature of `LockNote.exe` and `locknote-cli.exe`, both in
+  the zip (`Get-AuthenticodeSignature`).
 - A failed run: fix, then `gh run rerun <id> --failed` (the tag stays).
   A run failing in seconds with "payments have failed" is GitHub billing.
 

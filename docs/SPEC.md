@@ -24,6 +24,7 @@
 10b. [Steganography](#10b-steganography)
 10c. [SSH Keys](#10c-ssh-keys)
 10e. [OpenBao sync](#10e-openbao-sync)
+10f. [Command line (`locknote-cli`)](#10f-command-line-locknote-cli)
 11. [UI Specification](#11-ui-specification)
 12. [Internationalization](#12-internationalization)
 13. [Auto-Lock, Clipboard Guard, Auto-Save](#13-auto-lock-clipboard-guard-auto-save)
@@ -1247,6 +1248,100 @@ The dialog's **Help** button (`openbao.help`) opens the user guide's section in 
 ### Not in this version
 
 Push to the server, automatic sync, KV v1 engines, other authentication methods than a token, walking sub-folders, a URL with a path prefix (reverse proxy).
+
+---
+
+## 10f. Command line (`locknote-cli`)
+
+Adds a secret to the vault from a terminal, a script or an AI agent, without the agent ever knowing the master password or, with `--generate`, the value. Modules: `src/features/cli/` (arguments, help, request/answer format, name and value syntax; `win.rs`: pipe, file identity, process checks; `client.rs`: the client), `src/features/vault_add/` (category and duplicate rules, the change of a decrypted note), `src/bin/locknote_cli.rs` (console program), `src/ui/command_server.rs` (both servers inside `LockNote.exe`, the command mode), `src/ui/editor/command_flow.rs` (the sequence of a request in a session, tested with a fake) and `command_ops.rs` (its window steps). No new dependency.
+
+### Two programs
+
+- `locknote-cli.exe`: console program shipped next to `LockNote.exe` (release assets, signed and listed in `SHA256SUMS.txt` like the exe). It never reads, decrypts or writes a note itself: it always asks a `LockNote.exe` process, the only writer of the notes.
+- `LockNote.exe` (windows subsystem) reads its arguments **before** the single-instance mutex:
+
+| Arguments | Behaviour |
+|---|---|
+| none, or one argument not starting with `-` or `/` (a file dropped on the exe, "Open with") | normal start, the argument ignored (as up to 2.4.0) |
+| `/?`, `-?`, `-h`, `--help`, `help` | message box: version and "commands are run with `locknote-cli.exe /?`"; exit 0, nothing read or written |
+| `--version` | the same box as the help, which holds the version; exit 0 |
+| `--command-server` | command mode (below); internal, started by `locknote-cli` only |
+| anything else starting with `-` or `/` | message box naming the option and the help command; exit 2, the application is not opened |
+
+### Commands
+
+```
+locknote-cli [--exe <path>] vault add --name <name> --category <category> (--generate | --stdin)
+locknote-cli /? | -? | -h | --help | help        locknote-cli vault add --help
+locknote-cli --version
+```
+
+- `--exe`: the `LockNote.exe` whose notes are changed, made absolute (`std::path::absolute`: the file checked, identified and started is the same); default `LockNote.exe` in the folder of `locknote-cli.exe`. Missing file: usage error. Give the path LockNote is usually started from: the pipe follows the file, but the pending `.tmp` and the swap lock follow the path (`exe_hash`), so `\\server\share\…` for an exe usually started as `Y:\…` works on a staging file of its own (a conflict question at the next normal start, never a silent loss).
+- `--generate`: the value is drawn by LockNote with the note's generator options (`settings.passgen`, `passgen::generate`). It is **never** printed, sent back or logged: the user copies it from LockNote.
+- `--stdin`: the value is read from standard input as UTF-8, exactly one trailing line break (`\n` or `\r\n`) removed. Refused: standard input that is a console (nothing piped: the value would be typed in clear), invalid UTF-8, an empty value, a value holding NUL (the vault's escape byte), a value still ending with `\n` or `\r` (the vault reader drops one trailing line break and `vault::write_block` adds none after a value that ends with one: it would not read back as sent; `TrailingLineBreak`), more than `MAX_SECRET_VALUE` (1 MiB). The help shows the PowerShell 5.1 line that keeps accents (`$OutputEncoding = [Text.UTF8Encoding]::new($false)`) and names `--generate` as the advised way.
+- The value is never accepted as an argument (process list, shell history). Exactly one of `--generate`, `--stdin`.
+- Unknown command or option, missing or repeated option: usage error naming it, plus "Help: locknote-cli /?".
+- Help and messages in the Windows display language (`i18n::language_for_langid(GetUserDefaultUILanguage())`, set without the log line of `apply_startup_language`, which would reach the caller's stderr; the note's language is unknown before decryption). Arguments are read with `args_os`; one that is not Unicode is refused as an unknown option (code 2), never read with replacement characters nor a panic. The help lists every command and option of `cli::OPTIONS` / `cli::COMMANDS` (test), the exit codes and an example (`vault add --name vm_example_pwd --category General --generate`).
+
+### Name and category
+
+- Category: trimmed; empty, longer than 200 characters or holding a control character: refused by the client (`cli::check_category`, message without the text). Then one of the note's categories (`vault::categories::effective(settings.vault_categories)`), matched ignoring case and accents (`vault_panel::same_category_name`); the secret takes the note's spelling. Absent: refused (`unknown_category`), never created.
+- Name: trimmed; refused when empty, longer than 200 characters, or holding `[`, `]`, a control character (line breaks included) or a character that shows nothing (`cli::is_hidden_in_name`: the OpenBao list `is_invisible_format` of §10e, plus the line and paragraph separators, U+034F, the Hangul fillers, Khmer and Mongolian invisible vowels and selectors, variation selectors, musical and other format controls, and the tag characters U+E0000-E007F, which can carry text hidden from the reader but read by an AI agent). Checked by the client before LockNote is asked, and again by the server.
+- Duplicate: a secret of the same category with the same name ignoring case and accents (`same_category_name`): refused (`duplicate`), nothing changed.
+
+### Exit codes
+
+`0` added and saved · `2` usage error · `3` refused by a rule (name, category, duplicate, value) · `4` cancelled by the user (confirmation declined, unlock or 2FA cancelled) · `5` LockNote not available (locked, busy, another copy open, starting, closing or serving another command past the wait, a pending save to settle, no note yet, a legacy history block) · `6` failure (save, I/O, protocol, generator options or name comparison, unexpected answer, a channel that is not this exe's). One line on stdout for success, one on stderr otherwise; never a value. The command server is started with no console handles (`Stdio::null()`), so its log lines, and those of the swap helper it starts at exit, never reach the caller.
+
+### Channel
+
+- Named pipe `\\.\pipe\LockNote_Cmd_{id}`, `{id}` = first 8 bytes in hex of SHA-256 of the exe's file identity (volume serial number and 128-bit file id, `GetFileInformationByHandleEx(FileIdInfo)`; where the volume does not give it, the volume serial and 64-bit file index of `GetFileInformationByHandle`, tagged apart; `cli::win::file_identity`, the one function both programs use), so `Y:\…` and `\\server\share\…` name the same pipe. Identity unreadable: the server is not started (`WARN cli: server not started reason=`), the client fails with code 6.
+- Created by `LockNote.exe` only: `FILE_FLAG_FIRST_PIPE_INSTANCE` (a pipe already there is never joined), `PIPE_REJECT_REMOTE_CLIENTS`, message mode, one instance, a DACL granting access to the current user's SID only.
+- The client checks the server before sending anything: the file identity of the server process image (`GetNamedPipeServerProcessId`, `QueryFullProcessImageNameW`) must equal the target exe's. Otherwise nothing is sent (code 6, "the channel does not belong to this LockNote.exe").
+- The client calls `AllowSetForegroundWindow(server pid)` before sending, so LockNote's window can come to the front.
+
+### Format (protocol 1)
+
+UTF-8. Request: `LNCMD 1\n`, then `op=vault.add\n`, `name=…\n`, `category=…\n`, `source=generate|stdin\n`, `client=<cli version>\n`, `value-bytes=<n>\n`, an empty line, then exactly `n` bytes of value (`n = 0` with `generate`). Answer: `LNCMD 1\n`, `status=…\n`, `message=…\n` (one line, in the server's language, never a value). Statuses: `ok`, `usage`, `invalid_name`, `invalid_value`, `unknown_category`, `duplicate`, `cancelled`, `locked`, `busy`, `pending_save`, `no_note`, `legacy_snapshots`, `failed`, `protocol`. A request over 1 MiB + 4 KiB, a line or key not expected, a missing key, another protocol number or a value whose length differs from `value-bytes`: `protocol`, nothing changed. The protocol number, not the program version, must match: a client and an application of different versions work together as long as both speak protocol 1. The value is held in a wiping buffer on both sides.
+
+### Choice of the server (client)
+
+1. Connect to the pipe. Found and checked: send to it (application open, below).
+2. Busy (the one instance serves another command), or not found and the swap lock of the exe (`Local\LockNote_Swap_{hash}`, `swap_common::swap_lock_name`) exists: that exe is starting, closing, being swapped or busy. Wait for the pipe up to 60 s (`SWAP_LOCK_WAIT`), saying so on stderr once; then code 5, whose message also says that an open LockNote older than 2.5 has no command channel.
+3. Not found, no swap lock, and `LockNote_SingleInstance_Mutex` exists: another copy of LockNote (or this one under another path) is open: code 5, "close the other LockNote first".
+4. Otherwise start `"<exe>" --command-server` (no console handles) and connect to its pipe, with 60 s of its own whatever was waited before (the process ending first gives code 6 with its exit code).
+- After sending: wait for the answer without a time limit while the server process lives (the user may be typing the password); its end without an answer: code 6.
+
+### Application open (server in the session)
+
+Started by the editor once the session is open, stopped at exit; requests are handled one at a time on the UI thread (posted message `WM_APP+8`, answer through a channel to the pipe thread).
+
+1. Locked, under the curtain, or exiting: `locked`. A modal or a message box open (`modal_open`), a lock or a close pending, a close box shown, or the thread in a menu or move/size loop (`GetGUIThreadInfo`: those loops dispatch the posted request but are not counted by `modal_open`; unreadable: busy): `busy` ("LockNote is busy, try again"). Nothing is queued.
+2. Name, category and duplicate checked (rules above).
+3. Confirmation (`modal()`, Yes / No, window brought to the front): the name, the category, the calling program (image name and PID of `GetNamedPipeClientProcessId`, indicative only), and "LockNote will then save the note (every tab)". Never the value. No: `cancelled`.
+4. After the answer, state checked again before anything: a lock, a close or a modal that appeared during the question gives `locked` / `busy` whatever was answered; then No gives `cancelled`. After Yes: name and duplicate checked again on the vault as it is then. The value is generated now (`--generate`), the secret added as by **Add** (`SecretEntry::in_category(..).with_history(None, vault_now())`), the tree shows it, and the note is saved at once (`save_note`, as Ctrl+S). Saved: `ok`. Save failed: `failed`, message "the secret was added in LockNote but the save failed: {reason}" (the note stays modified). Sequence: `command_flow::run_command`, tested step by step with a fake.
+- A duress (decoy) session handles requests the same way, on its own vault: nothing tells the two apart.
+- A caller that ends while the question is shown does not cancel it: Yes still adds and saves, the answer is lost. The end of the session (message loop over) refuses a request not yet taken and ends the pipe thread's wait (`wait_for_ui`), so the exit never waits for it. A failed accept (a client gone before the connection) is logged and the server goes on.
+
+### Application closed (command mode)
+
+`LockNote.exe --command-server` runs the start of `main` (single-instance mutex: if taken, exit 5 without serving; swap lock; leftovers cleanup), never the updater, then:
+
+1. Creates the pipe and waits 30 s for one client; reads and checks the request (`protocol`/`usage` answers close the mode). No client, or nothing read: logged, the swap lock released, exit 6, nothing read or written.
+2. Pending save (`settle_pending_at_startup`): `Conflict`, `TmpUnreadable`, `ExeUnreadable` or an error: `pending_save` ("open LockNote to settle the pending save"), nothing changed, no question asked. The other outcomes go on as at a normal start.
+3. No note in the exe: `no_note` ("open LockNote once to create your note").
+4. Unlock dialog (`unlock::show_for_command`, any slot) with its description line naming the request ("Command: add «name» to «category»"); cancelled: `cancelled`. The caller is not shown there (typing the password is the consent). Note decoded by `startup_flow::open_decrypted` (an undecodable note: `failed` with the startup's own message), the note's language applied, 2FA verified when enabled (failed or cancelled: `cancelled`).
+5. `vault_add::add_to_note(settings, note_text, name, category, value, now, same)` (the value asked for only once every rule passed; it returns the text, and the name and category as stored): `parse_payload` with the note's categories; a note still holding a legacy history block (`snapshots`, written before the safety backups): `legacy_snapshots` ("open LockNote once and save"), nothing changed; rules above; the secret appended; `compose` of the tabs, prompts, secrets, attachments and session state as read; `settings.serialize`. Everything else is kept as it was (test: parsing the result gives the original blocks plus the secret).
+6. `command_server::seal_added`: compressed under the write cap (over it: the save's own message, `save.error.too_large`), sealed with `duress::seal_payload` (the slots of the slot that opened, `DEFAULT_KDF`: the other slot is written back byte for byte, test), written with `storage::write_data`. Answer `ok` once written; the pipe is closed, then `finish_exit_once` (the swap helper promotes the save, the swap lock is released). Any failure: `failed` with its reason, logged, nothing promoted that was not written.
+- Password, note text and value are in wiping buffers, wiped before exit.
+
+### Logs
+
+`%LOCALAPPDATA%\LockNote\cli.log` (`storage::log_cli_event`, apart from the swap log: a swap log modified in the last 5 minutes makes the next start write a note in `LockNote-crash.log` next to the exe, which an ordinary command must not do; the refusal of the command mode on a held swap lock still goes to the swap log) and stderr, in both modes: `INFO cli: request op=vault.add source= client_pid= mode=session|command`, `INFO cli: answered status= ms=`, `WARN cli: refused reason= [detail=] mode=`, `WARN cli: refused reason=no_request|no_client|invalid_value|pending_save|no_note`, `WARN cli: failed stage=open|compress|encrypt|write`, `WARN cli: added but not saved mode=session`, `WARN cli: accept failed err=`, `WARN cli: server not started reason=`. The detail of a refusal is the Windows or generator error (`Refusal::log_detail`). Never a name of secret, a category, a value, a password or a path of the user's files beyond the exe.
+
+### Not in this version
+
+Tokens for a program or an AI to read or use secrets (second delivery), other operations (list, read, edit, delete), creating a category, choosing a slot, showing the caller in the command mode's unlock dialog, cancelling a question when its caller ends. The automatic update replaces `LockNote.exe` only: a `locknote-cli.exe` of another version works with it while both speak protocol 1.
 
 ---
 

@@ -24,7 +24,7 @@ use std::time::SystemTime;
 
 // Shared with the swap helper binary, which uses the other part of it.
 #[allow(dead_code)]
-mod swap_common;
+pub(crate) mod swap_common;
 
 // The image format, the companion and the decision on a pending .tmp: shared
 // with the swap helper binary, which re-checks the decision before it
@@ -95,6 +95,31 @@ fn log_in(dir: &Path, msg: &str) {
 /// the staging file handled outside this module (the startup dialogs).
 pub fn log_swap_event(msg: &str) {
     log_in(&staging_dir(), msg);
+}
+
+/// Log of the command channel (locknote-cli, docs/SPEC.md §10f), apart from
+/// the swap log: a recent swap log makes the next start write a note in the
+/// crash log next to the exe (`main::check_recent_swap_errors`), which an
+/// ordinary command must not do.
+pub const CLI_LOG_NAME: &str = "cli.log";
+
+/// Write a line to the command channel's log of the staging directory.
+pub fn log_cli_event(msg: &str) {
+    if let Err(e) = log_cli_event_in(&staging_dir(), msg) {
+        eprintln!("cli log: cannot write ({}): {}", e, msg);
+    }
+}
+
+/// `log_cli_event` in `dir`, one `[unix seconds] line` per call.
+pub fn log_cli_event_in(dir: &Path, msg: &str) -> io::Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(CLI_LOG_NAME))?;
+    f.write_all(format!("[{}] {}\n", ts, msg).as_bytes())
 }
 
 /// Compute the .tmp staging file path in %LOCALAPPDATA%\LockNote\.

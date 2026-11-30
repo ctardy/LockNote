@@ -500,8 +500,17 @@ impl EditorForm {
             form.inform("LockNote", &session_notify_failed_text(&reason));
         }
 
+        // Requests of locknote-cli while the session is open (§10f); the
+        // server stops when dropped, after the loop.
+        let command_server = form
+            .window
+            .handle
+            .hwnd()
+            .and_then(|h| crate::ui::command_server::start_session_server(&form.exe_path, h as isize));
+
         // NWG dispatch thread
         nwg::dispatch_thread_events();
+        drop(command_server);
 
         form.unregister_session_notify();
 
@@ -531,6 +540,8 @@ mod prefs_ops;
 mod edit_ops;
 mod help_ops;
 mod vault_ops;
+mod command_ops;
+mod command_flow;
 mod prompts_ops;
 mod search_all_ops;
 mod vault_audit_ops;

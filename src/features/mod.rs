@@ -50,6 +50,14 @@ pub mod ssh_keys;
 // OpenBao / Vault KV v2 sync (read only): Tools > Sync with OpenBao...
 pub mod openbao;
 
+// Command line (locknote-cli, §10f): arguments, help, channel format.
+// Shared with src/bin/locknote_cli.rs, which uses the client half of it.
+#[allow(dead_code)]
+pub mod cli;
+
+// A secret added from the command line: rules and the change of a note.
+pub mod vault_add;
+
 // Password generator (Tools menu and the vault's secret dialog).
 pub mod passgen;
 

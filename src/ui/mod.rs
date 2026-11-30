@@ -25,6 +25,7 @@ pub mod capture_exclusion;
 pub mod high_contrast;
 pub mod accessibility;
 mod startup_flow;
+pub mod command_server;
 
 fn t(key: &str) -> String {
     crate::features::i18n::get(key).to_string()
@@ -294,6 +295,33 @@ fn new_note_settings(lang: crate::features::i18n::Language) -> crate::settings::
     settings.language = settings_language(lang);
     settings.vault_categories = crate::features::vault::categories::new_note_list(lang);
     settings
+}
+
+/// NWG and the look of the first windows, as `run_session` starts them:
+/// for the command mode (§10f), which opens only the unlock and 2FA
+/// dialogs and its message boxes.
+pub(crate) fn init_gui() {
+    nwg::init().expect("Failed to init Native Windows GUI");
+    let mut default_font = nwg::Font::default();
+    nwg::Font::builder()
+        .family("Segoe UI")
+        .size(17) // 9pt in NWG logical units
+        .build(&mut default_font)
+        .expect("Failed to build default font");
+    nwg::Font::set_global_default(Some(default_font));
+    high_contrast::apply_at_startup();
+}
+
+/// The decrypted note's language for the windows that follow (as
+/// `run_session` does after the unlock): for the command mode.
+pub(crate) fn apply_note_language(settings: &crate::settings::Settings) {
+    let lang = match settings.language {
+        crate::settings::Language::En => crate::features::i18n::Language::English,
+        crate::settings::Language::Fr => crate::features::i18n::Language::French,
+        crate::settings::Language::Es => crate::features::i18n::Language::Spanish,
+        crate::settings::Language::De => crate::features::i18n::Language::German,
+    };
+    crate::features::i18n::set_language(lang);
 }
 
 /// The session itself: startup dialogs, then the editor until it closes.

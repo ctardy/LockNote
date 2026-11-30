@@ -6,6 +6,19 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Added
+- **Command line `locknote-cli.exe`**, shipped next to `LockNote.exe`:
+  `locknote-cli vault add --name <name> --category <category> --generate`
+  (or `--stdin`) adds a secret to the vault from a terminal, a script or an
+  AI agent. LockNote open and unlocked: it asks you to confirm, then saves
+  the note. LockNote closed: it asks for your master password (and 2FA
+  code), adds, saves and closes. The master password and a generated value
+  never reach the caller; a value is never accepted as an argument. The
+  category must exist; a duplicate name is refused. A private channel
+  limited to your Windows account, checked on both ends. Help:
+  `locknote-cli /?`; `LockNote.exe /?` points to it, an unknown option no
+  longer opens the application (a file path still does, ignored as before).
+
 ## [2.4.0] - 2026-11-28
 
 ### Added

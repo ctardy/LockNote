@@ -958,6 +958,52 @@ token, or no right to read the path), "Nothing found at this path (404).",
 server...". If the note locks while the window is open, the window closes
 and nothing is imported.
 
+### Add a secret from the command line
+
+`locknote-cli.exe`, shipped next to `LockNote.exe`, adds a secret to the
+vault from a terminal, a script or an AI agent, which never learns your
+master password, nor the value when LockNote generates it:
+
+```
+locknote-cli vault add --name vm_example_pwd --category General --generate
+```
+
+- `--generate` (advised): LockNote draws the value with its password
+  generator options. It is never printed nor sent back: copy it from the
+  vault.
+- `--stdin`: the value is read from standard input (UTF-8, one trailing
+  line break removed, 1 MiB at most; a value that still ends with a line
+  break is refused, the vault would not keep it). It is never accepted as an argument,
+  which would stay in the shell history. In Windows PowerShell 5.1, keep
+  accents with `$OutputEncoding = [Text.UTF8Encoding]::new($false)` before
+  piping the value.
+- `--category`: an existing category of the note (case and accents
+  ignored); it is never created. A secret of the same name in the category
+  is refused.
+- `--exe <path>`: the `LockNote.exe` to change, by default the one next to
+  `locknote-cli.exe`. Give the path you usually start LockNote from (the
+  same drive letter, not the network path `\\server\share\...` instead):
+  otherwise the addition goes through a pending save of its own, and
+  LockNote asks at the next start which version to keep.
+- An open LockNote older than 2.5 has no command channel: the command waits,
+  then says so; close it first.
+
+**LockNote open and unlocked**: a window asks you to confirm (name,
+category, calling program, never the value), then LockNote saves the note
+(every tab). Locked or busy (a window open): the command refuses, try again.
+**LockNote closed**: the command opens the password window (and the 2FA
+code); you type it, then LockNote adds, saves and closes. A pending save to
+settle, or another copy of LockNote open: the command refuses and changes
+nothing.
+
+Exit codes: 0 added and saved, 2 usage error, 3 refused (name, category,
+duplicate, value), 4 cancelled, 5 LockNote not available (locked, busy,
+another copy open, pending save, no note yet, old history block), 6 failure.
+`locknote-cli /?` shows the help, `LockNote.exe /?` points to it. The
+automatic update replaces `LockNote.exe` only: an older `locknote-cli.exe`
+keeps working as long as it speaks the same protocol
+(`locknote-cli --version`).
+
 ## 10. Prompts
 
 **What it does.** Stores texts you reuse (for example prompts for an AI tool)

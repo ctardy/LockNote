@@ -335,19 +335,9 @@ pub fn store_in_settings(s: &mut crate::settings::Settings, config: &SyncConfig,
 /// A character that changes how a name is shown without being seen
 /// (bidirectional controls, zero-width and other invisible format
 /// characters): refused in a vault name, it could mislead the preview.
+/// One list for every way a secret is named (`cli::is_invisible_format`).
 fn is_invisible_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
+    crate::features::cli::is_invisible_format(c)
 }
 
 /// Check the configuration; nothing is sent.

@@ -17,6 +17,13 @@ path = "src/main.rs"
 name = "locknote-swap"
 path = "src/bin/locknote_swap.rs"
 
+# Command line (docs/SPEC.md §10f). Its modules are tested in the
+# application's test binary: no test target of its own.
+[[bin]]
+name = "locknote-cli"
+path = "src/bin/locknote_cli.rs"
+test = false
+
 [dependencies]
 # Crypto. "zeroize": the AES key schedule, the CBC state and the Argon2
 # intermediate hashes wipe themselves (issue #42).
@@ -118,6 +125,11 @@ windows = { version = "0.62", features = [
     # NotifyWinEvent, SPI_GETHIGHCONTRAST (ui/accessibility.rs, ui/high_contrast.rs)
     "Win32_UI_Accessibility",
     "Win32_System_Variant",
+    # Command channel of locknote-cli (features/cli/win.rs): named pipe
+    # server and client, overlapped waits, console detection of stdin
+    "Win32_System_Pipes",
+    "Win32_System_IO",
+    "Win32_System_Console",
 ] }
 # #[implement] (IAccessible server) expands to `::windows_core` paths: the
 # crate `windows` already builds on, at the same version.

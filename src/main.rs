@@ -30,6 +30,29 @@ pub(crate) fn read_source(path: impl AsRef<std::path::Path>) -> String {
 }
 
 fn main() {
+    // Language of every window until the note is decrypted (its own
+    // language setting is inside it): the Windows display language when
+    // LockNote has it, English otherwise (issue #34). Set first: the
+    // messages of the arguments below already use it.
+    features::i18n::apply_startup_language();
+
+    // ── Arguments (docs/SPEC.md §10f), before the single-instance guard:
+    // help and a wrong option work while LockNote is open, and the command
+    // mode never brings an open window to the front.
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let command_mode = match features::cli::parse_exe_args(&args) {
+        features::cli::ExeStart::Normal => false,
+        features::cli::ExeStart::CommandServer => true,
+        features::cli::ExeStart::Help | features::cli::ExeStart::Version => {
+            show_message(&features::cli::exe_help_text(), false);
+            return;
+        }
+        features::cli::ExeStart::Unknown(option) => {
+            show_message(&features::cli::exe_unknown_text(&option), true);
+            std::process::exit(features::cli::exit::USAGE);
+        }
+    };
+
     // ── Single-instance guard ──
     // Create a named mutex; if it already exists, another instance is running.
     let mutex = unsafe {
@@ -42,6 +65,11 @@ fn main() {
     if unsafe { windows::Win32::Foundation::GetLastError() }
         == windows::Win32::Foundation::ERROR_ALREADY_EXISTS
     {
+        // The command mode is started by locknote-cli only when no LockNote
+        // is open: another one appeared meanwhile, nothing is served.
+        if command_mode {
+            std::process::exit(features::cli::exit::UNAVAILABLE);
+        }
         // Another instance is running — find its window and bring it to front
         unsafe {
             if let Ok(hwnd) = windows::Win32::UI::WindowsAndMessaging::FindWindowW(
@@ -118,11 +146,8 @@ fn main() {
         let _ = ChangeWindowMessageFilter(0x0049, MSGFLT_ADD); // WM_COPYGLOBALDATA
     }
 
-    // Phase 1: Force TLS (handled by ureq/rustls natively)
-    // Language of every window until the note is decrypted (its own
-    // language setting is inside it): the Windows display language when
-    // LockNote has it, English otherwise (issue #34).
-    features::i18n::apply_startup_language();
+    // Phase 1: Force TLS (handled by ureq/rustls natively). The startup
+    // language is set at the top of main.
 
     // Phase 1b: Wait until no swap helper of this exe is at work (a previous
     // session's save being moved over the exe), before anything of the notes
@@ -131,6 +156,10 @@ fn main() {
     // time: say so and quit without touching anything.
     let exe_path = std::env::current_exe().expect("Failed to get executable path");
     if let Err(detail) = storage::acquire_swap_lock(&exe_path) {
+        if command_mode {
+            storage::log_swap_event(&format!("WARN cli: refused reason=swap_lock detail={}", detail));
+            std::process::exit(features::cli::exit::UNAVAILABLE);
+        }
         show_startup_error(&features::i18n::get("startup.swap_locked")
             .replace("{exe}", &exe_path.display().to_string())
             .replace("{detail}", &detail));
@@ -152,6 +181,12 @@ fn main() {
     // TODO: optional in-UI toast when too many recent failures are logged.
     check_recent_swap_errors();
 
+    // Command mode (locknote-cli, §10f): one request, then the end of a
+    // session (the swap helper promotes what was written).
+    if command_mode {
+        std::process::exit(ui::command_server::run_command_mode(&exe_path));
+    }
+
     // Phase 3-6: Launch UI. It settles the pending .tmp (asking when the
     // .tmp and the exe are in conflict), opens the notes, then on return
     // (any way out) launches the swap helper if a .tmp is to be promoted.
@@ -160,6 +195,17 @@ fn main() {
 
 /// A message box before any window exists (same call as the panic hook).
 fn show_startup_error(msg: &str) {
+    show_message(msg, true);
+}
+
+/// `show_startup_error`'s box, with the information icon when `warning` is
+/// false (the help of `LockNote.exe /?`).
+fn show_message(msg: &str, warning: bool) {
+    let icon = if warning {
+        windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING
+    } else {
+        windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION
+    };
     unsafe {
         let wide_title: Vec<u16> = "LockNote".encode_utf16().chain(std::iter::once(0)).collect();
         let wide_msg: Vec<u16> = msg.encode_utf16().chain(std::iter::once(0)).collect();
@@ -167,8 +213,7 @@ fn show_startup_error(msg: &str) {
             None,
             windows::core::PCWSTR(wide_msg.as_ptr()),
             windows::core::PCWSTR(wide_title.as_ptr()),
-            windows::Win32::UI::WindowsAndMessaging::MB_OK
-                | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING,
+            windows::Win32::UI::WindowsAndMessaging::MB_OK | icon,
         );
     }
 }

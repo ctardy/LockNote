@@ -559,6 +559,16 @@ impl EditorForm {
                     f2.paint_gutter();
                 }
 
+                // WM_APP+8 — a request of locknote-cli waits (command_server,
+                // §10f): handled here, on the UI thread, answered once.
+                if msg == crate::ui::command_server::WM_COMMAND_REQUEST {
+                    if let Some(incoming) = crate::ui::command_server::take_incoming() {
+                        let a = f2.on_command_request(&incoming.request, incoming.client_pid);
+                        incoming.reply(a);
+                    }
+                    return Some(0);
+                }
+
                 // WM_APP+3 = 0x8003 — deferred gutter repaint (after auto-scroll)
                 if msg == 0x8003 {
                     f2.paint_gutter();

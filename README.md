@@ -23,6 +23,7 @@ one `.exe`. Nothing to install, no account, no cloud. Free and open source
 | Safety backups | An encrypted backup of the whole note is written before every import and update, and on demand; File > Safety backups lists them, restores one or creates a new one |
 | Full backup | File > Export / Import full backup: all tabs, vault, prompts, attachments and settings in one encrypted `.lnbak` file, versioned so future versions keep reading it |
 | Import from another LockNote | File > Import from another LockNote...: moves the data of another LockNote exe into the running one |
+| Command line | `locknote-cli.exe vault add --name <name> --category <category> --generate`: adds a secret from a terminal, a script or an AI agent; LockNote asks you to confirm (open) or for your password (closed), the caller never sees the master password |
 | SSH keys | Tools > SSH Keys: generate Ed25519 / ECDSA / RSA keys (optional passphrase), save them in the vault, export owner-only files, load them into the Windows ssh-agent; LockNote removes the keys it loaded at lock, close and next unlock |
 | Password generator | Tools > Password Generator, and a Generate... button in the vault's secret dialog: length 8–64, uppercase / lowercase / digits / symbols, your own symbol list, optional exclusion of look-alike characters |
 | Auto-lock, auto-save, clipboard auto-clear | Each with its own delay |

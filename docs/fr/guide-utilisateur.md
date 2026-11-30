@@ -1066,6 +1066,54 @@ minutes au total), « Serveur injoignable : ... », « Le jeton enregistré
 appartient à un autre serveur... ». Si la note se verrouille pendant que la
 fenêtre est ouverte, la fenêtre se ferme et rien n'est importé.
 
+### Ajouter un secret en ligne de commande
+
+`locknote-cli.exe`, livré à côté de `LockNote.exe`, ajoute un secret au
+coffre depuis un terminal, un script ou une IA, sans que celle-ci connaisse
+jamais votre mot de passe maître, ni la valeur si LockNote la génère :
+
+```
+locknote-cli vault add --name vm_example_pwd --category General --generate
+```
+
+- `--generate` (conseillé) : LockNote génère la valeur avec les options de
+  son générateur de mots de passe. Elle n'est jamais affichée ni renvoyée :
+  copiez-la depuis le coffre.
+- `--stdin` : la valeur est lue sur l'entrée standard (UTF-8, un retour à la
+  ligne final retiré, 1 Mio au plus ; une valeur qui se termine encore par
+  un retour à la ligne est refusée, le coffre ne le garderait pas). Elle n'est jamais acceptée en argument,
+  qui resterait dans l'historique. Dans Windows PowerShell 5.1, gardez les
+  accents avec `$OutputEncoding = [Text.UTF8Encoding]::new($false)` avant
+  d'envoyer la valeur par un tube.
+- `--category` : une catégorie existante de la note (majuscules et accents
+  ignorés) ; elle n'est jamais créée. Un secret du même nom dans la catégorie
+  est refusé.
+- `--exe <chemin>` : le `LockNote.exe` à modifier, par défaut celui qui est à
+  côté de `locknote-cli.exe`. Donnez le chemin par lequel vous lancez
+  d'habitude LockNote (la même lettre de lecteur, pas le chemin réseau
+  `\\serveur\partage\...` à sa place) : sinon l'ajout passe par un
+  enregistrement en attente distinct, et LockNote vous demandera au
+  prochain démarrage quelle version garder.
+- Un LockNote ouvert antérieur à la 2.5 n'a pas de canal de commande : la
+  commande attend puis le dit ; fermez-le d'abord.
+
+**LockNote ouvert et déverrouillé** : une fenêtre demande de confirmer
+l'ajout (nom, catégorie, programme demandeur, jamais la valeur), puis
+LockNote enregistre la note (tous les onglets). Verrouillé ou occupé (une
+fenêtre ouverte) : la commande refuse, réessayez. **LockNote fermé** : la
+commande ouvre la fenêtre de mot de passe (et du code 2FA) ; c'est vous qui
+le tapez, puis LockNote ajoute, enregistre et se ferme. Un enregistrement en
+attente à régler ou une autre copie de LockNote ouverte : la commande refuse
+sans rien toucher.
+
+Codes de sortie : 0 ajouté et enregistré, 2 erreur d'utilisation, 3 refusé
+(nom, catégorie, doublon, valeur), 4 annulé, 5 LockNote indisponible
+(verrouillé, occupé, autre copie ouverte, enregistrement en attente, pas
+encore de note, ancien bloc d'historique), 6 échec. `locknote-cli /?` affiche l'aide, `LockNote.exe /?` renvoie vers elle.
+La mise à jour automatique ne remplace que `LockNote.exe` : un
+`locknote-cli.exe` plus ancien continue de fonctionner tant qu'il parle le
+même protocole (`locknote-cli --version`).
+
 ## 10. Prompts
 
 **Ce que ça fait.** Range des textes que vous réutilisez (par exemple des
