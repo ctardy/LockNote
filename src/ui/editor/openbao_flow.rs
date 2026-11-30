@@ -354,6 +354,7 @@ mod tests {
 
     #[test]
     fn nothing_to_change_stores_the_configuration_without_a_question() {
+        let _g = crate::features::i18n::test_support::lang_guard();
         let mut f = fake(Some(fetched(&[("db/pw", "same")], true)));
         f.category = Some(VAULT_CATEGORY.into());
         f.secrets = vec![SecretEntry::in_category("db/pw", "same", VAULT_CATEGORY)];
