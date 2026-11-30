@@ -542,6 +542,8 @@ mod help_ops;
 mod vault_ops;
 mod command_ops;
 mod command_flow;
+#[cfg(test)]
+mod command_e2e;
 mod prompts_ops;
 mod search_all_ops;
 mod vault_audit_ops;

@@ -105,9 +105,21 @@ pub const CLI_LOG_NAME: &str = "cli.log";
 
 /// Write a line to the command channel's log of the staging directory.
 pub fn log_cli_event(msg: &str) {
-    if let Err(e) = log_cli_event_in(&staging_dir(), msg) {
+    if let Err(e) = log_cli_event_in(&cli_log_dir(), msg) {
         eprintln!("cli log: cannot write ({}): {}", e, msg);
     }
+}
+
+#[cfg(not(test))]
+fn cli_log_dir() -> PathBuf {
+    staging_dir()
+}
+
+/// Tests (the command server runs in the test binary): a folder of the OS
+/// temp dir, never the real %LOCALAPPDATA%\LockNote whatever the env.
+#[cfg(test)]
+fn cli_log_dir() -> PathBuf {
+    std::env::temp_dir().join("locknote-test-cli-log")
 }
 
 /// `log_cli_event` in `dir`, one `[unix seconds] line` per call.

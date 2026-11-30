@@ -30,6 +30,18 @@ fn in_system_loop() -> bool {
     }
 }
 
+/// The calling program as the question shows it: `<file> (PID <pid>)`
+/// from the client's PID, or "unknown".
+pub(super) fn program_label(client_pid: Option<u32>) -> String {
+    client_pid
+        .and_then(|pid| {
+            let image = crate::features::cli::win::process_image(pid).ok()?;
+            let file = image.file_name()?.to_string_lossy().to_string();
+            Some(format!("{} (PID {})", file, pid))
+        })
+        .unwrap_or_else(|| t("cli.confirm.program_unknown"))
+}
+
 struct FormCommandSteps<'a> {
     form: &'a EditorForm,
     client_pid: Option<u32>,
@@ -66,13 +78,7 @@ impl super::command_flow::CommandSteps for FormCommandSteps<'_> {
     }
 
     fn program(&self) -> String {
-        self.client_pid
-            .and_then(|pid| {
-                let image = crate::features::cli::win::process_image(pid).ok()?;
-                let file = image.file_name()?.to_string_lossy().to_string();
-                Some(format!("{} (PID {})", file, pid))
-            })
-            .unwrap_or_else(|| t("cli.confirm.program_unknown"))
+        program_label(self.client_pid)
     }
 
     fn confirm(&mut self, name: &str, category: &str, program: &str) -> bool {
