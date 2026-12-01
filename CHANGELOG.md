@@ -6,6 +6,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-01
+
 ### Added
 - **Command line `locknote-cli.exe`**, shipped next to `LockNote.exe`:
   `locknote-cli vault add --name <name> --category <category> --generate`
