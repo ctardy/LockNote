@@ -1217,8 +1217,7 @@ mod tests {
     fn a_kept_value_always_reads_back_from_the_vault() {
         assert!(2 * MAX_FIELD_BYTES + 1 < crate::features::vault::MAX_SECRET_VALUE);
         let line = "[/SECRET]\n";
-        // Every line starts with a marker (escaped). No trailing line break:
-        // the vault drops one from any value (its own rule, not this lane's).
+        // Every line starts with a marker (escaped), no trailing line break.
         let mut worst = line.repeat(MAX_FIELD_BYTES / line.len());
         worst.pop();
         assert!(!worst.ends_with('\n') && worst.len() > MAX_FIELD_BYTES - line.len());

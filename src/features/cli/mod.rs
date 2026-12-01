@@ -378,11 +378,6 @@ pub enum ValueError {
     NotUtf8,
     Nul,
     TooLarge,
-    /// Ends with `\n` or `\r` once the one trailing line break is removed:
-    /// the vault would not read it back as sent (its reader drops one
-    /// trailing line break, and `vault::write_block` adds none after a value
-    /// that already ends with one).
-    TrailingLineBreak,
     /// Standard input is a console: nothing was piped.
     Console,
 }
@@ -394,15 +389,14 @@ impl ValueError {
             ValueError::NotUtf8 => get("cli.value.not_utf8").to_string(),
             ValueError::Nul => get("cli.value.nul").to_string(),
             ValueError::TooLarge => get("cli.value.too_large").replace("{max}", &(MAX_VALUE_BYTES / 1024).to_string()),
-            ValueError::TrailingLineBreak => get("cli.value.trailing_break").to_string(),
             ValueError::Console => get("cli.value.console").to_string(),
         }
     }
 }
 
 /// The value read from standard input: UTF-8, exactly one trailing line
-/// break (`\n` or `\r\n`) removed, not empty, no NUL, no line break left at
-/// its end, at most `MAX_VALUE_BYTES`. The bytes are wiped on every way out.
+/// break (`\n` or `\r\n`) removed (another one ending it is part of the
+/// value), not empty, no NUL, at most `MAX_VALUE_BYTES`. The bytes are wiped on every way out.
 pub fn value_from_stdin(bytes: Zeroizing<Vec<u8>>) -> Result<Zeroizing<String>, ValueError> {
     let mut end = bytes.len();
     if bytes[..end].ends_with(b"\r\n") {
@@ -427,9 +421,6 @@ pub fn check_value_bytes(body: &[u8]) -> Result<Zeroizing<String>, ValueError> {
     }
     if body.contains(&0) {
         return Err(ValueError::Nul);
-    }
-    if body.ends_with(b"\n") || body.ends_with(b"\r") {
-        return Err(ValueError::TrailingLineBreak);
     }
     match std::str::from_utf8(body) {
         Ok(s) => Ok(Zeroizing::new(s.to_string())),

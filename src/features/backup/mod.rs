@@ -655,6 +655,11 @@ fn read_v1(root: &mut Map<String, Value>, b: &mut Backup) -> Result<(), BackupEr
         let name = take_string(m, "name")?;
         let value = Zeroizing::new(take_string(m, "value")?);
         let category = take_opt_string(m, "category")?.unwrap_or_else(|| "General".to_string());
+        // A secret the note could not hold is refused, not changed: checked
+        // before the previous value is read (a plain string), the value
+        // wipes itself when dropped.
+        crate::features::vault::check_entry(&name, &category)
+            .map_err(|e| BackupError::Corrupt(format!("secret {}: {}", b.secrets.len() + 1, e)))?;
         // Value history, added inside format 1 (2.3): absent or null = none.
         let modified = match m.get("modified_unix") {
             None | Some(Value::Null) => None,
@@ -1153,7 +1158,10 @@ mod tests {
         let mut b = sample();
         b.tabs = vec![NoteTab::with_content(nasty, nasty, Some("red"))];
         b.snapshots = vec![Snapshot::with_name(1, nasty, nasty)];
-        b.secrets = vec![SecretEntry::new(nasty, "line1\nline2\r\n\"q\"", nasty)];
+        // A secret name cannot hold a line break, nor its category a
+        // character no category may hold (`vault::check_entry`); the value
+        // can hold anything.
+        b.secrets = vec![SecretEntry::new("a [TAB:x] ] [SECRET:y] \"\\ é 漢 😀 \u{1}", nasty, "Équipe \"q\" \\ \t")];
         // A prompt name and category cannot hold a line break (nor the
         // category a `:`), the text can hold anything.
         b.prompts = vec![
@@ -1673,6 +1681,32 @@ mod tests {
         // An empty name, text or category is a structurally valid prompt.
         let json = r#"{"format":1,"prompts":[{"name":"","text":"","category":""}]}"#;
         assert_eq!(decode(&seal_json(json, 1), PW).unwrap().prompts, vec![PromptEntry::new("", "", "")]);
+    }
+
+    // A secret whose name or category the vault block cannot carry (a line
+    // break in the name; in the category, a character no category may hold)
+    // is refused at import: saved as is, it would break `[SECRET:name:category]`.
+    #[test]
+    fn secret_the_note_cannot_hold_is_corrupt() {
+        for (name, category) in [
+            ("a\nb", "Email"),
+            ("n", "a:b"),
+            ("n", "a\nb"),
+            ("n", "a\rb"),
+            ("n", "a]b"),
+            ("n", "a[b"),
+            ("n", "a\u{0}b"),
+            ("n", ""),
+            ("a\rb", "Email"),
+            ("a\u{0}b", "Email"),
+        ] {
+            let json = serde_json::json!({ "format": 1, "vault": [{ "name": name, "value": "v", "category": category }] }).to_string();
+            let res = decode(&seal_json(&json, 1), PW);
+            assert!(matches!(res, Err(BackupError::Corrupt(_))), "{:?} {:?} -> {:?}", name, category, res.map(|_| ()));
+        }
+        // What the block carries: `]`, `[` or `:` in a name.
+        let json = serde_json::json!({ "format": 1, "vault": [{ "name": "[a]:b]", "value": "v", "category": "Email" }] }).to_string();
+        assert_eq!(decode(&seal_json(&json, 1), PW).unwrap().secrets, vec![SecretEntry::new("[a]:b]", "v", "Email")]);
     }
 
     #[test]
@@ -2399,7 +2433,9 @@ mod tests {
                         "let b64 = Zeroizing::new(take_string(m, \"data_b64\")?);", "let entry = PromptEntry { name, text, category };"] {
             assert!(read_v1.contains(wrapped), "{wrapped}");
         }
-        assert_eq!(read_v1.matches("check_entry(").count(), 1);
+        assert_eq!(read_v1.matches("check_entry(").count(), 2);
+        let check = read_v1.find("check_entry(&name, &category)").expect("the secret check");
+        assert!(check < read_v1.find("take_opt_string(m, \"previous\")").unwrap(), "a refused secret checked before its previous value is read");
         assert!(read_v1.contains("check_entry(&entry.name, &entry.text, &entry.category)"), "a refused prompt checked before its entry wipes it");
         for helper in ["fn take_string(", "fn take_opt_string(", "fn array_mut<'a>(", "fn object_mut<'a>("] {
             let h = region(helper);

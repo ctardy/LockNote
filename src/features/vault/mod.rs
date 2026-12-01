@@ -66,7 +66,7 @@ pub const CATEGORIES: &[&str] = &[
 
 use crate::crypto::wiping::WipingString;
 use crate::features::markers::{
-    find_loose_marker_line, find_marker_line, unescape_content, write_escaped, SECRET_END, SECRET_MODIFIED_PREFIX, SECRET_PREFIX,
+    find_loose_marker_line, find_marker_line, write_escaped, SECRET_END, SECRET_MODIFIED_PREFIX, SECRET_PREFIX,
     SECRET_PREVIOUS_END, SECRET_PREVIOUS_START, VAULT_FOOTER, VAULT_HEADER,
 };
 use zeroize::Zeroizing;
@@ -157,6 +157,42 @@ pub fn now_unix() -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
+/// A name or category the `[SECRET:name:category]` line cannot carry.
+#[derive(Debug, PartialEq, Eq)]
+pub enum EntryError {
+    NameChar(char),
+    CategoryChar(char),
+    /// `[SECRET:n:]` reads back as the name `n:` in General.
+    EmptyCategory,
+}
+
+impl std::fmt::Display for EntryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NameChar(c) => write!(f, "forbidden character {:?} in a secret name", c),
+            Self::CategoryChar(c) => write!(f, "forbidden character {:?} in a secret category", c),
+            Self::EmptyCategory => write!(f, "empty secret category"),
+        }
+    }
+}
+
+/// What the block needs to round-trip a secret's header line: no line
+/// break or NUL in the name (it may hold `[`, `]` and `:`, see the reader),
+/// and a non-empty category free of `categories::FORBIDDEN_CHARS`. For entries that
+/// come from outside the note (a backup); the dialogs check more.
+pub fn check_entry(name: &str, category: &str) -> Result<(), EntryError> {
+    if let Some(c) = name.chars().find(|c| matches!(c, '\n' | '\r' | '\0')) {
+        return Err(EntryError::NameChar(c));
+    }
+    if let Some(c) = category.chars().find(|c| categories::FORBIDDEN_CHARS.contains(c)) {
+        return Err(EntryError::CategoryChar(c));
+    }
+    if category.is_empty() {
+        return Err(EntryError::EmptyCategory);
+    }
+    Ok(())
+}
+
 /// Parse vault from input, accepting the user's category list `known`
 /// (issue 052). A category absent from `known` keeps the legacy reading.
 pub fn parse_with_categories(input: &str, known: &[String]) -> (Vec<SecretEntry>, String) {
@@ -219,10 +255,14 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
     // Lines of `previous` starting with `\x00`, counted like `escaped_lines`
     // for a value: the bound is on the previous value as read.
     let mut previous_escaped_lines = 0usize;
+    // Lines of `previous` so far: an empty first line is a line too.
+    let mut previous_lines = 0usize;
     // Lines of `current_value` starting with `\x00`: unescaping removes one
     // byte from each, so the value as read is `current_value.len()` minus
     // this count.
     let mut escaped_lines = 0usize;
+    // Lines of `current_value` so far: an empty first line is a line too.
+    let mut value_lines = 0usize;
 
     for line in block.split('\n') {
         let trimmed = line.trim_start();
@@ -245,10 +285,11 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
                     continue;
                 }
             } else {
-                if !text.is_empty() {
+                if previous_lines > 0 {
                     text.push('\n');
                 }
                 text.push_str(line);
+                previous_lines += 1;
                 if line.starts_with('\x00') {
                     previous_escaped_lines += 1;
                 }
@@ -280,22 +321,25 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
             if trimmed == SECRET_PREVIOUS_START {
                 previous = Some(WipingString::new());
                 previous_escaped_lines = 0;
+                previous_lines = 0;
                 continue;
             }
         }
 
         // Check for [SECRET:name:category] or [SECRET:name]
         if trimmed.starts_with(SECRET_PREFIX) && !line.starts_with('\x00') {
-            if let Some(end) = trimmed.find(']') {
+            // The last `]`: a name may hold one (the category never does).
+            if let Some(end) = trimmed.rfind(']') {
                 let inner = &trimmed[SECRET_PREFIX.len()..end];
                 history_of = None;
 
                 // Save previous secret
                 if let Some(name) = current_name.take() {
-                    let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
+                    let value = Zeroizing::new(unescape_lines(current_value.as_str()));
                     secrets.push(SecretEntry::in_category(&name, &value, &current_category));
                     current_value.clear();
                     escaped_lines = 0;
+                    value_lines = 0;
                 }
 
                 // Parse name and optional category
@@ -322,20 +366,22 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
                 Some(n) => n,
                 None => continue,
             };
-            let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
+            let value = Zeroizing::new(unescape_lines(current_value.as_str()));
             secrets.push(SecretEntry::in_category(&name, &value, &current_category));
             history_of = Some(secrets.len() - 1);
             current_value.clear();
             escaped_lines = 0;
+            value_lines = 0;
             current_category.clear();
             continue;
         }
 
         if current_name.is_some() {
-            if !current_value.is_empty() {
+            if value_lines > 0 {
                 current_value.push('\n');
             }
             current_value.push_str(line);
+            value_lines += 1;
             if line.starts_with('\x00') {
                 escaped_lines += 1;
             }
@@ -365,7 +411,7 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
 
     // Save any unclosed secret
     if let Some(name) = current_name.take() {
-        let value = Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())));
+        let value = Zeroizing::new(unescape_lines(current_value.as_str()));
         secrets.push(SecretEntry::in_category(&name, &value, &current_category));
     }
 
@@ -376,17 +422,28 @@ fn parse_inner(input: &str, is_known: &dyn Fn(&str) -> bool) -> (Vec<SecretEntry
 /// when no secret precedes it (never written).
 fn attach_previous(secrets: &mut [SecretEntry], to: Option<usize>, text: &WipingString) {
     if let Some(entry) = to.and_then(|i| secrets.get_mut(i)) {
-        entry.previous = Some(unescape_content(strip_trailing_newline(text.as_str())));
+        entry.previous = Some(unescape_lines(text.as_str()));
     }
 }
 
-/// `s` without one trailing `\n` (and the `\r` before it): a slice, not a
-/// copy of the text (issue #42).
-fn strip_trailing_newline(s: &str) -> &str {
-    match s.strip_suffix('\n') {
-        Some(rest) => rest.strip_suffix('\r').unwrap_or(rest),
-        None => s,
+/// The text of the escaped lines `raw` (the lines between a secret's header
+/// and its end, joined by `\n`), each line unescaped on its own as the
+/// prompts reader does. `unescape_content` is not used: on a whole text
+/// ending with `\n` it adds one.
+///
+/// The writer ends every non-empty text with exactly one line break before
+/// the end marker, which the lines do not hold: the text is read back byte
+/// for byte. Never longer than `raw`, so allocated once: no copy of the
+/// value is left behind (issue #42).
+fn unescape_lines(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (i, line) in raw.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        out.push_str(line.strip_prefix('\x00').unwrap_or(line));
     }
+    out
 }
 
 /// Serialize secrets into the vault format.
@@ -459,6 +516,7 @@ pub fn combine(tab_data: &str, secrets: &[SecretEntry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::markers::unescape_content;
 
     #[test]
     fn custom_category_roundtrip() {
@@ -756,6 +814,40 @@ mod tests {
         assert_eq!(parse(&serialize(&secrets)).0, secrets);
     }
 
+    /// A value and a previous value read back byte for byte: line breaks
+    /// ending them and empty lines opening them included, between other
+    /// secrets.
+    #[test]
+    fn values_read_back_exactly() {
+        let mut corpus = history_corpus();
+        for t in ["a\n", "a\n\n", "\n\n", "\na", "\n\na", "\na\n", "a\r\n", "\r\n", "a\r", "\r", " \n", "a\n ", "\n\0[SECRET:x]\n"] {
+            corpus.push(t.to_string());
+        }
+        let mut bad = Vec::new();
+        for text in &corpus {
+            let secrets = vec![with("before", "b", None, None), with("v", text, Some(text), Some(1)), with("after", text, None, None)];
+            let (parsed, rest) = parse(&combine("tabs", &secrets));
+            if parsed != secrets || rest != "tabs" {
+                bad.push(format!("{:?} -> {:?}", text, parsed));
+            }
+        }
+        assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    }
+
+    /// A name holding `]`, `[` or `:` reads back with its category (the
+    /// category follows the last `:` and ends at the last `]`).
+    #[test]
+    fn a_name_holding_brackets_reads_back() {
+        let known = vec!["General".to_string(), "Travail".to_string()];
+        let secrets: Vec<SecretEntry> = ["a]b", "[x]", "]", "a:b]c", "[SECRET:y]", "a]b:General"]
+            .iter()
+            .map(|n| SecretEntry::in_category(n, "v", "Travail"))
+            .collect();
+        let (parsed, rest) = parse_with_categories(&combine("note", &secrets), &known);
+        assert_eq!(rest, "note");
+        assert_eq!(parsed, secrets);
+    }
+
     /// A vault written by 2.2.0 or older: no date ("unknown"), no previous.
     #[test]
     fn old_vault_has_no_history() {
@@ -824,6 +916,15 @@ mod tests {
         assert_eq!(parse(&block(&lines)).0, vec![with("a", "v", None, Some(5))]);
     }
 
+    /// `strip_trailing_newline` of 2.2.0 (one trailing `\n` and the `\r`
+    /// before it removed), for the frozen reader below.
+    fn strip_trailing_newline(s: &str) -> &str {
+        match s.strip_suffix('\n') {
+            Some(rest) => rest.strip_suffix('\r').unwrap_or(rest),
+            None => s,
+        }
+    }
+
     /// The vault reader of LockNote 2.2.0, frozen (copied from
     /// `parse_inner` at release 2.2.0, a1eb7c7): what a downgrade reads.
     fn parse_like_2_2_0(input: &str) -> Vec<(String, String, String)> {
@@ -880,9 +981,11 @@ mod tests {
     }
 
     /// Downgrade to 2.2.0: it reads every secret (name, value, category)
-    /// exactly, whatever the history holds, and ignores the history lines
-    /// (they sit between secrets, where 2.2.0 reads nothing). A save by
-    /// 2.2.0 then drops the dates and previous values, nothing else.
+    /// as it reads the same vault without history, whatever the history
+    /// holds, and ignores the history lines (they sit between secrets, where
+    /// 2.2.0 reads nothing). A save by 2.2.0 then drops the dates and
+    /// previous values; like every version before 2.5, it also drops a line
+    /// break ending a value and the empty lines opening it.
     #[test]
     fn reader_2_2_0_keeps_every_secret_and_ignores_the_history() {
         for text in history_corpus() {
@@ -892,13 +995,10 @@ mod tests {
                 SecretEntry::new("c", "x", "General"),
             ];
             let written = serialize(&secrets);
-            let expected: Vec<(String, String, String)> = parse(&serialize(
+            let expected = parse_like_2_2_0(&serialize(
                 &secrets.iter().map(|s| SecretEntry::in_category(&s.name, &s.value, &s.category)).collect::<Vec<_>>(),
-            ))
-            .0
-            .iter()
-            .map(|s| (s.name.clone(), s.value.clone(), s.category.clone()))
-            .collect();
+            ));
+            assert_eq!(expected.len(), 3, "{:?}", text);
             assert_eq!(parse_like_2_2_0(&written), expected, "{:?}", text);
         }
     }

@@ -972,8 +972,8 @@ locknote-cli vault add --name vm_example_pwd --category General --generate
   generator options. It is never printed nor sent back: copy it from the
   vault.
 - `--stdin`: the value is read from standard input (UTF-8, one trailing
-  line break removed, 1 MiB at most; a value that still ends with a line
-  break is refused, the vault would not keep it). It is never accepted as an argument,
+  line break removed, 1 MiB at most; any other line break ending it is
+  kept). It is never accepted as an argument,
   which would stay in the shell history. In Windows PowerShell 5.1, keep
   accents with `$OutputEncoding = [Text.UTF8Encoding]::new($false)` before
   piping the value.

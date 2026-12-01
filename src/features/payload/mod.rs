@@ -1390,9 +1390,9 @@ mod tests {
     // Lines that really start with U+0000 (pasted, imported from a .lnbak or
     // another exe) come back whole from every block, and from the plain
     // default single tab, which is written raw. The texts do not end with
-    // `\n`: a tab or a vault value drops one trailing line break, with or
-    // without NUL (historical, not this case); a prompt keeps it, so the
-    // `\x00\n` ending is checked there.
+    // `\n`: a tab drops one trailing line break, with or without NUL
+    // (historical, not this case); a prompt and a vault value keep it, so
+    // the `\x00\n` ending is checked there.
     #[test]
     fn blocks_keep_lines_starting_with_nul() {
         for text in ["a\n\0b\n\0\0c\n\0[TAB:x]\n\0[LOCKNOTE_VAULT]\n\0", "\0\r\n\0\0[/LOCKNOTE_TABS]\r\nz\n\0\nend"] {
@@ -1404,6 +1404,8 @@ mod tests {
         }
         let prompts = vec![PromptEntry::new("p", "a\n\0\n", "Work"), PromptEntry::new("q", "\0\n", "Work")];
         assert_eq!(roundtrip_diff(&default_tab("note"), &prompts, &[], &[], &SessionState::default()), None);
+        let secrets = vec![SecretEntry::new("s", "a\n\0\n", "Email"), SecretEntry::new("t", "\0\n", "Email")];
+        assert_eq!(roundtrip_diff(&default_tab("note"), &[], &secrets, &[], &SessionState::default()), None);
     }
 
     // The cases the plan names: a prompt holding its own end marker, the
@@ -1739,14 +1741,16 @@ mod tests {
         let p = parse_payload(&compose(&tabs, &prompts, &secrets, &atts, &state), &cats);
         assert_eq!(format!("{:?}", tab_view(&p.tabs)), "[(\"Note 1\", \"first line\\r\\n[LOCKNOTE_VAULT]\\n  [TAB:x]\\nlast é\", None), (\"Work\", \"\", Some(\"blue\")), (\"Ün:i\", \"ends with a break\", Some(\"green\"))]");
         assert_eq!(format!("{:?}", p.prompts), "[PromptEntry { name: \"Résumé\", text: \"Summarize:\\n[/PROMPT]\\n\\nend\", category: \"Writing\" }, PromptEntry { name: \"Fix\", text: \"x\\r\\n\", category: \"Code\" }]");
-        assert_eq!(format!("{:?}", p.secrets), "[SecretEntry { name: \"gmail\", value: \"p@ss\\n[SECRET:x:y]\\n[/SECRET]\", category: \"Email\", previous: None, modified: None }, SecretEntry { name: \"empty\", value: \"\", category: \"General\", previous: None, modified: None }, SecretEntry { name: \"multi\", value: \"a\\n\\nb\", category: \"Custom\", previous: None, modified: None }]");
+        assert_eq!(format!("{:?}", p.secrets), "[SecretEntry { name: \"gmail\", value: \"p@ss\\n[SECRET:x:y]\\n[/SECRET]\", category: \"Email\", previous: None, modified: None }, SecretEntry { name: \"empty\", value: \"\", category: \"General\", previous: None, modified: None }, SecretEntry { name: \"multi\", value: \"a\\n\\nb\\n\", category: \"Custom\", previous: None, modified: None }]");
+        assert_eq!(p.secrets, secrets);
         assert_eq!(p.attachments, atts);
         assert_eq!(p.session, Some(state));
         assert!(p.snapshots.is_empty());
     }
 
     /// How the block readers take apart text no current writer produces:
-    /// blank lines opening a tab or a value, CRLF, escaped lines, an unknown
+    /// blank lines opening a tab (a value opening with them is read back
+    /// with them), CRLF, escaped lines, an unknown
     /// color or category, an attachment with a wrong hash, unclosed entries.
     #[test]
     fn issue42_block_readers_are_pinned() {
@@ -1759,7 +1763,7 @@ mod tests {
         let p = parse_payload(text, &cats);
         assert_eq!(format!("{:?}", tab_view(&p.tabs)), "[(\"A\", \"first\\r\\n\\n[TAB:esc]\\nlast\", None), (\"B:mauve\", \"b\", None), (\"C\", \"\", Some(\"pink\"))]");
         assert_eq!(format!("{:?}", p.prompts), "[PromptEntry { name: \"p\", text: \"[/PROMPT]\\r\\nline\\r\", category: \"c\" }, PromptEntry { name: \"open\", text: \"no end\", category: \"General\" }]");
-        assert_eq!(format!("{:?}", p.secrets), "[SecretEntry { name: \"s1\", value: \"v\\n[/SECRET]\", category: \"Email\", previous: None, modified: None }, SecretEntry { name: \"s2:Nope\", value: \"x\", category: \"General\", previous: None, modified: None }, SecretEntry { name: \"s3\", value: \"unclosed\", category: \"General\", previous: None, modified: None }]");
+        assert_eq!(format!("{:?}", p.secrets), "[SecretEntry { name: \"s1\", value: \"\\n\\nv\\n[/SECRET]\\n\", category: \"Email\", previous: None, modified: None }, SecretEntry { name: \"s2:Nope\", value: \"x\", category: \"General\", previous: None, modified: None }, SecretEntry { name: \"s3\", value: \"unclosed\", category: \"General\", previous: None, modified: None }]");
         let atts: Vec<(String, Vec<u8>)> = p.attachments.iter().map(|a| (a.name.clone(), a.data.clone())).collect();
         assert_eq!(format!("{:?}", atts), "[(\"ok\", [1, 2, 3]), (\"open\", [0])]");
         // A legacy plain note, and text with a leading blank line before the tabs header.
@@ -1831,33 +1835,38 @@ mod tests {
         assert!(block.contains("let mut b64_escaped = WipingString::with_capacity(encoded.len() + 1);"));
 
         // Readers: the accumulators grow without copies, the texts read are wiped.
-        // `direct`: unescaped texts moved straight into an owner that wipes
-        // them (the previous value of a secret: `SecretEntry` is
-        // ZeroizeOnDrop), not copies. Counted in the code, tests excluded
-        // (the frozen 2.2.0 vault reader of the vault tests).
-        for (file, acc, wrapped, n, direct) in [
+        // Counted in the code, tests excluded.
+        for (file, acc, wrapped, n) in [
             ("src/features/tabs/mod.rs", "let mut current_content = WipingString::new();",
-             "Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())))", 2, &[][..]),
-            ("src/features/vault/mod.rs", "let mut current_value = WipingString::new();",
-             "Zeroizing::new(unescape_content(strip_trailing_newline(current_value.as_str())))", 3,
-             &["entry.previous = Some(unescape_content(strip_trailing_newline(text.as_str())));"][..]),
+             "Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())))", 2),
             ("src/features/snapshots/mod.rs", "let mut current_content = WipingString::new();",
-             "Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())))", 3, &[][..]),
+             "Zeroizing::new(unescape_content(strip_trailing_newline(current_content.as_str())))", 3),
             ("src/features/attachments/mod.rs", "let mut current_b64 = WipingString::new();",
-             "Zeroizing::new(unescape_content(current_b64.as_str()))", 3, &[][..]),
+             "Zeroizing::new(unescape_content(current_b64.as_str()))", 3),
         ] {
             let full = read(file);
             let src = &full[..full.find("\n#[cfg(test)]\nmod tests").unwrap_or(full.len())];
             assert!(src.contains(acc), "{file}");
             assert_eq!(src.matches(wrapped).count(), n, "{file}");
-            for d in direct {
-                assert_eq!(src.matches(d).count(), 1, "{file}: {d}");
-            }
-            assert_eq!(src.matches("unescape_content(").count(), n + direct.len(), "{file}: an unwrapped unescaped copy");
+            assert_eq!(src.matches("unescape_content(").count(), n, "{file}: an unwrapped unescaped copy");
             if file != "src/features/attachments/mod.rs" {
                 assert!(src.contains("fn strip_trailing_newline(s: &str) -> &str {"), "{file}: strip copies the text");
             }
         }
+        // The vault reads a value line by line (`unescape_lines`, exact):
+        // the value read is wrapped, the previous value moved straight into
+        // its entry (`SecretEntry` is ZeroizeOnDrop); the text is built in
+        // one allocation, no join (tests excluded: the frozen 2.2.0 reader).
+        let full = read("src/features/vault/mod.rs");
+        let vault = &full[..full.find("\n#[cfg(test)]\nmod tests").unwrap()];
+        assert!(vault.contains("let mut current_value = WipingString::new();"));
+        assert_eq!(vault.matches("Zeroizing::new(unescape_lines(current_value.as_str()))").count(), 3);
+        assert_eq!(vault.matches("entry.previous = Some(unescape_lines(text.as_str()));").count(), 1);
+        assert_eq!(vault.matches("unescape_lines(").count(), 5, "an unwrapped unescaped copy");
+        assert!(!vault.contains("unescape_content("));
+        let lines = region(vault, "fn unescape_lines(");
+        assert!(lines.contains("let mut out = String::with_capacity(raw.len());"));
+        assert!(!lines.contains(".join("));
         let decode = region(&atts, "fn decode_attachment(");
         assert!(decode.contains("let mut clean: Zeroizing<String> = Zeroizing::new(String::with_capacity(b64.len()));"));
         assert_eq!(decode.matches("data.zeroize();\n        return None;").count(), 2, "refused data freed unwiped");

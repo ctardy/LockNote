@@ -1080,8 +1080,8 @@ locknote-cli vault add --name vm_example_pwd --category General --generate
   son générateur de mots de passe. Elle n'est jamais affichée ni renvoyée :
   copiez-la depuis le coffre.
 - `--stdin` : la valeur est lue sur l'entrée standard (UTF-8, un retour à la
-  ligne final retiré, 1 Mio au plus ; une valeur qui se termine encore par
-  un retour à la ligne est refusée, le coffre ne le garderait pas). Elle n'est jamais acceptée en argument,
+  ligne final retiré, 1 Mio au plus ; un autre retour à la ligne final est
+  gardé). Elle n'est jamais acceptée en argument,
   qui resterait dans l'historique. Dans Windows PowerShell 5.1, gardez les
   accents avec `$OutputEncoding = [Text.UTF8Encoding]::new($false)` avant
   d'envoyer la valeur par un tube.

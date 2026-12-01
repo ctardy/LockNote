@@ -19,6 +19,21 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
   `locknote-cli /?`; `LockNote.exe /?` points to it, an unknown option no
   longer opens the application (a file path still does, ignored as before).
 
+### Fixed
+- **Vault values read back exactly**: a value (or the previous value kept in
+  its history) that ended with a line break, or opened with empty lines,
+  lost them when the note was opened again, e.g. a pasted key ending with a
+  newline. The note format is unchanged: older versions still read such a
+  value as before (without them), and a value that already lost them is not
+  recovered.
+- **A secret name holding `]`** was read back cut at the first `]`, and in
+  the General category (`a]b` in Work came back as `a` in General). It now
+  reads back whole, with its category.
+- **Import of a full backup (`.lnbak`)** refuses a secret whose name holds a
+  line break or whose category is empty or holds a character no category
+  may hold (`: [ ]`, line break): saved as is, it would have damaged the
+  vault.
+
 ## [2.4.0] - 2026-11-28
 
 ### Added

@@ -566,6 +566,8 @@ fn e2e_a_value_from_stdin_is_stored_exactly_without_one_trailing_line_break() {
         ("vm_crlf", b"MonMotDePasse\r\n", "MonMotDePasse"),
         ("vm_none", b"p@ss w0rd \xc3\xa9", "p@ss w0rd é"),
         ("vm_inner", b"line1\nline2\n", "line1\nline2"),
+        ("vm_two_breaks", b"x\n\n", "x\n"),
+        ("vm_cr", b"x\r", "x\r"),
     ] {
         let run = add(name, "General", "--stdin", Some(input));
         assert_code(&run, OK);
@@ -591,7 +593,7 @@ fn e2e_a_value_of_1_mib_is_taken_and_one_byte_more_is_refused() {
 #[test]
 fn e2e_bad_values_are_refused_before_the_question() {
     let session = Session::open(Script::default());
-    for (name, input) in [("vm_empty", &b""[..]), ("vm_only_break", b"\n"), ("vm_two_breaks", b"x\n\n"), ("vm_nul", b"a\0b"), ("vm_latin1", b"caf\xe9")] {
+    for (name, input) in [("vm_empty", &b""[..]), ("vm_only_break", b"\n"), ("vm_nul", b"a\0b"), ("vm_latin1", b"caf\xe9")] {
         let run = add(name, "General", "--stdin", Some(input));
         assert_code(&run, REFUSED);
     }

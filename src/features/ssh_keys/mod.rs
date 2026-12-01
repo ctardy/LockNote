@@ -252,9 +252,9 @@ pub fn vault_entries(name: &str, key: &GeneratedKey, existing: &[SecretEntry]) -
             return Err(SshKeyError::DuplicateName(wanted.to_string()));
         }
     }
-    // The vault drops a value's final newline on reload (vault::parse), so
-    // the private key is stored without it: the stored value then reads back
-    // byte for byte. OpenSSH accepts the key either way; export adds it back.
+    // The private key is stored without its final newline, as when the
+    // vault dropped it on reload (before 2.5): keys saved then and now are
+    // stored alike. OpenSSH accepts the key either way; export adds it back.
     Ok([
         SecretEntry::in_category(name, key.private_openssh.trim_end(), VAULT_CATEGORY),
         SecretEntry::in_category(&public_name, &key.public_line, VAULT_CATEGORY),

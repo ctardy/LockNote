@@ -204,12 +204,13 @@ fn exactly_one_trailing_line_break_is_removed_from_stdin() {
     assert_eq!(value_from_stdin(bytes(b"p@ss\n")).unwrap().as_str(), "p@ss");
     assert_eq!(value_from_stdin(bytes(b"p@ss\r\n")).unwrap().as_str(), "p@ss");
     assert_eq!(value_from_stdin(bytes(b"p@ss")).unwrap().as_str(), "p@ss");
-    // A line break left at the end would not read back from the vault.
-    for left in [&b"p@ss\n\n"[..], b"p@ss\r", b"p@ss\r\r\n", b"\n\n", b"\r", b"\r\n\r\n"] {
-        assert_eq!(value_from_stdin(bytes(left)), Err(ValueError::TrailingLineBreak), "{left:?}");
+    // Only one: a line break left at the end is part of the value (the
+    // vault reads it back, `vault::tests::values_read_back_exactly`).
+    for (left, value) in [(&b"p@ss\n\n"[..], "p@ss\n"), (b"p@ss\r", "p@ss\r"), (b"p@ss\r\r\n", "p@ss\r"), (b"\n\n", "\n"), (b"\r", "\r"), (b"\r\n\r\n", "\r\n")] {
+        assert_eq!(value_from_stdin(bytes(left)).unwrap().as_str(), value, "{left:?}");
     }
-    assert_eq!(check_value_bytes(b"x\n"), Err(ValueError::TrailingLineBreak));
-    assert_eq!(check_value_bytes(b"x\r"), Err(ValueError::TrailingLineBreak));
+    assert_eq!(check_value_bytes(b"x\n").unwrap().as_str(), "x\n");
+    assert_eq!(check_value_bytes(b"x\r").unwrap().as_str(), "x\r");
     assert_eq!(value_from_stdin(bytes(b"line1\nline2\n")).unwrap().as_str(), "line1\nline2");
     assert_eq!(value_from_stdin(bytes(" éà ".as_bytes())).unwrap().as_str(), " éà ");
 }
@@ -250,7 +251,7 @@ fn every_name_and_value_error_has_a_message() {
         set_language(lang);
         for m in [NameError::Empty.message(), NameError::TooLong.message(), NameError::Forbidden(']').message()]
             .into_iter()
-            .chain([ValueError::Empty, ValueError::NotUtf8, ValueError::Nul, ValueError::TooLarge, ValueError::Console, ValueError::TrailingLineBreak].iter().map(|e| e.message()))
+            .chain([ValueError::Empty, ValueError::NotUtf8, ValueError::Nul, ValueError::TooLarge, ValueError::Console].iter().map(|e| e.message()))
         {
             assert!(!m.contains("[cli.") && !m.contains('{'), "{lang:?}: {m}");
         }

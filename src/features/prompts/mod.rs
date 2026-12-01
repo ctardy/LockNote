@@ -25,8 +25,8 @@
 // the vault, categories are free text: there is no list to check them
 // against.
 //
-// The writer is the vault's. The reader is exact where the vault's is not: a
-// text keeps its leading empty lines and the line breaks ending it.
+// The writer is the vault's. The reader is exact, like the vault's since
+// 2.5: a text keeps its leading empty lines and the line breaks ending it.
 //
 // A line of text that already starts with `\x00` gets one more, like in
 // every block, so it keeps that character on reload, see

@@ -1122,7 +1122,6 @@ fn build_en() -> Dict {
     m.insert("cli.client.io", "Channel error: {reason}");
     m.insert("cli.client.identity", "Cannot identify the file {path}: {reason}");
     m.insert("cli.client.stdin_read", "Cannot read standard input: {reason}");
-    m.insert("cli.value.trailing_break", "The value ends with a line break, which the vault would not keep: remove it.");
     m.insert("cli.answer.session_ended", "the LockNote session ended before the request was handled");
     m
 }
@@ -2053,7 +2052,6 @@ fn build_fr() -> Dict {
     m.insert("cli.client.io", "Erreur du canal : {reason}");
     m.insert("cli.client.identity", "Impossible d'identifier le fichier {path} : {reason}");
     m.insert("cli.client.stdin_read", "Impossible de lire l'entrée standard : {reason}");
-    m.insert("cli.value.trailing_break", "La valeur se termine par un retour à la ligne, que le coffre ne garderait pas : retirez-le.");
     m.insert("cli.answer.session_ended", "la session LockNote s'est terminée avant le traitement de la demande");
     m
 }
@@ -2985,7 +2983,6 @@ fn build_es() -> Dict {
     m.insert("cli.client.io", "Error del canal: {reason}");
     m.insert("cli.client.identity", "No se puede identificar el archivo {path}: {reason}");
     m.insert("cli.client.stdin_read", "No se puede leer la entrada estándar: {reason}");
-    m.insert("cli.value.trailing_break", "El valor termina con un salto de línea, que la bóveda no conservaría: quítelo.");
     m.insert("cli.answer.session_ended", "la sesión de LockNote terminó antes de atender la solicitud");
     m
 }
@@ -3917,7 +3914,6 @@ fn build_de() -> Dict {
     m.insert("cli.client.io", "Kanalfehler: {reason}");
     m.insert("cli.client.identity", "Die Datei {path} kann nicht identifiziert werden: {reason}");
     m.insert("cli.client.stdin_read", "Die Standardeingabe kann nicht gelesen werden: {reason}");
-    m.insert("cli.value.trailing_break", "Der Wert endet mit einem Zeilenumbruch, den der Tresor nicht behalten würde: entfernen Sie ihn.");
     m.insert("cli.answer.session_ended", "die LockNote-Sitzung endete, bevor die Anfrage bearbeitet wurde");
     m
 }
