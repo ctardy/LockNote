@@ -12,7 +12,7 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::features::cli::protocol::{self, Answer, Request, Status};
-use crate::features::cli::win::{self, PipeServer, StopHandle, Wait};
+use crate::features::cli::win::{self, End, PipeServer, StopHandle, Wait};
 use crate::features::cli::Source;
 use crate::features::i18n::get;
 use zeroize::Zeroizing;
@@ -24,6 +24,9 @@ pub const WM_COMMAND_REQUEST: u32 = 0x8008;
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest wait for the answer to leave.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longest wait, once the answer is sent, for the client to read it and
+/// close its end (`PipeServer::end`).
+const END_TIMEOUT: Duration = Duration::from_secs(5);
 /// Longest wait of the command mode for its client.
 const COMMAND_ACCEPT_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -74,11 +77,29 @@ fn receive(server: &PipeServer) -> Result<Request, Option<Answer>> {
     Ok(request)
 }
 
-fn send(server: &PipeServer, a: &Answer, started: Instant) {
+/// Send the answer, then end the connection once the client has read it
+/// (an answer not sent ends it at once).
+fn send_and_end(server: &PipeServer, a: &Answer, started: Instant) {
     match server.write_message(&protocol::encode_answer(a), WRITE_TIMEOUT) {
         Ok(Wait::Done(())) => log(&format!("INFO cli: answered status={} ms={}", a.status.as_str(), started.elapsed().as_millis())),
-        Ok(_) => log(&format!("WARN cli: answer not sent status={} reason=timeout", a.status.as_str())),
-        Err(e) => log(&format!("WARN cli: answer not sent status={} err={}", a.status.as_str(), e)),
+        Ok(_) => {
+            log(&format!("WARN cli: answer not sent status={} reason=timeout", a.status.as_str()));
+            server.disconnect();
+            return;
+        }
+        Err(e) => {
+            log(&format!("WARN cli: answer not sent status={} err={}", a.status.as_str(), e));
+            server.disconnect();
+            return;
+        }
+    }
+    match server.end(END_TIMEOUT) {
+        End::ClientClosed => {}
+        // The session ends: the connection is ended at once, an answer the
+        // client has not read yet is lost.
+        End::Stopped => log(&format!("WARN cli: answer may be lost status={} reason=stop", a.status.as_str())),
+        End::TimedOut => log(&format!("WARN cli: client did not close status={} reason=timeout", a.status.as_str())),
+        End::Failed(e) => log(&format!("WARN cli: connection end failed status={} err={}", a.status.as_str(), e)),
     }
 }
 
@@ -203,12 +224,11 @@ fn serve_session(server: PipeServer, hwnd: isize) {
                     client_pid.map_or_else(|| "?".to_string(), |p| p.to_string())
                 ));
                 let a = hand_to_ui(request, client_pid, hwnd);
-                send(&server, &a, started);
+                send_and_end(&server, &a, started);
             }
-            Err(Some(a)) => send(&server, &a, started),
-            Err(None) => {}
+            Err(Some(a)) => send_and_end(&server, &a, started),
+            Err(None) => server.disconnect(),
         }
-        server.disconnect();
     }
 }
 
@@ -297,8 +317,7 @@ pub fn run_command_mode(exe_path: &Path) -> i32 {
             return crate::features::cli::exit::FAILED;
         }
     };
-    send(&server, &a, started);
-    server.disconnect();
+    send_and_end(&server, &a, started);
     // The pipe goes before the swap: a client looking for it meanwhile
     // finds the swap lock and waits, instead of a busy pipe.
     drop(server);

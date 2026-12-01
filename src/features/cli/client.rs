@@ -238,6 +238,9 @@ fn vault_add(add: AddArgs, swap_lock_name: &dyn Fn(&Path) -> String) -> i32 {
         }
         Err(e) => return fail(exit::FAILED, &get("cli.client.io").replace("{reason}", &e.to_string())),
     };
+    // Closed before anything is printed: the server waits for it to end
+    // the connection (`PipeServer::end`).
+    drop(client);
     match answer {
         Ok(a) => report(&a),
         Err(e) => fail(exit::FAILED, &get("cli.client.io").replace("{reason}", &e.to_string())),

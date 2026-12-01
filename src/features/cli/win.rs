@@ -15,7 +15,7 @@ use std::time::Duration;
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, LocalFree, ERROR_BROKEN_PIPE, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_MORE_DATA,
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_SUCCESS, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
+    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_NOT_CONNECTED, ERROR_SUCCESS, GENERIC_ALL, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Security::Authorization::{
@@ -424,12 +424,44 @@ impl PipeServer {
         }
     }
 
+    /// End the connection after an answer, ready for the next client. The
+    /// answer is written into the pipe, not read yet: `DisconnectNamedPipe`
+    /// right away would throw it away (the client's read then fails with
+    /// "no process is on the other end"). So wait, at most `timeout`, for
+    /// the client to close its end once it has read the answer; a client
+    /// sends nothing more, so the read that waits ends with the broken pipe.
+    pub fn end(&self, timeout: Duration) -> End {
+        let mut byte = [0u8; 1];
+        let mut ov = self.overlapped();
+        let started = unsafe { ReadFile(self.pipe.0, Some(&mut byte[..]), None, Some(&mut ov)) };
+        let end = match self.finish(&mut ov, started, Some(timeout)) {
+            Err(e) if matches!(e.raw_os_error(), Some(c) if c == ERROR_BROKEN_PIPE.0 as i32 || c == ERROR_PIPE_NOT_CONNECTED.0 as i32) => {
+                End::ClientClosed
+            }
+            Err(e) => End::Failed(e.to_string()),
+            Ok(Wait::Done(_)) => End::Failed("data after the request".to_string()),
+            Ok(Wait::TimedOut) => End::TimedOut,
+            Ok(Wait::Stopped) => End::Stopped,
+        };
+        self.disconnect();
+        end
+    }
+
     /// End the connection, ready for the next client.
     pub fn disconnect(&self) {
         unsafe {
             let _ = DisconnectNamedPipe(self.pipe.0);
         }
     }
+}
+
+/// How `PipeServer::end` found the client.
+#[derive(Debug, PartialEq, Eq)]
+pub enum End {
+    ClientClosed,
+    TimedOut,
+    Stopped,
+    Failed(String),
 }
 
 /// Set on a byte count by `finish` when the message has more to read
@@ -596,6 +628,94 @@ mod tests {
         assert_eq!(server.write_message(b"answer", Duration::from_secs(5)).unwrap(), Wait::Done(()));
         assert_eq!(client.join().unwrap(), b"answer");
         server.disconnect();
+    }
+
+    /// A client slow to read its answer still gets it: the server ends the
+    /// connection only once the client has closed its end (or after the
+    /// timeout), never while the answer sits unread in the pipe.
+    #[test]
+    fn a_slow_client_still_reads_the_answer_the_server_ended_on() {
+        let name = unique_pipe("slow");
+        let server = PipeServer::create(&name).unwrap();
+        let n2 = name.clone();
+        let client = std::thread::spawn(move || {
+            let Connect::Open(c) = PipeClient::connect(&n2, Duration::from_secs(5)).unwrap() else { panic!("pipe") };
+            c.write_message(b"request").unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            c.read_message(1000)
+        });
+        assert_eq!(server.accept(Some(Duration::from_secs(5))).unwrap(), Wait::Done(()));
+        assert!(matches!(server.read_message(100, Duration::from_secs(5)).unwrap(), Wait::Done(_)));
+        assert_eq!(server.write_message(b"answer", Duration::from_secs(5)).unwrap(), Wait::Done(()));
+        let t = std::time::Instant::now();
+        let end = server.end(Duration::from_secs(5));
+        let waited = t.elapsed();
+        assert_eq!(client.join().unwrap().expect("the answer"), b"answer");
+        assert_eq!(end, End::ClientClosed);
+        assert!(waited >= Duration::from_millis(300), "waited for the client");
+    }
+
+    /// A client that never closes its end does not hold the server: the
+    /// connection ends at the timeout.
+    #[test]
+    fn a_client_that_keeps_the_pipe_open_is_dropped_at_the_timeout() {
+        let name = unique_pipe("stuck");
+        let server = PipeServer::create(&name).unwrap();
+        let n2 = name.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let client = std::thread::spawn(move || {
+            let Connect::Open(c) = PipeClient::connect(&n2, Duration::from_secs(5)).unwrap() else { panic!("pipe") };
+            let _ = done_rx.recv();
+            drop(c);
+        });
+        assert_eq!(server.accept(Some(Duration::from_secs(5))).unwrap(), Wait::Done(()));
+        let t = std::time::Instant::now();
+        assert_eq!(server.end(Duration::from_millis(200)), End::TimedOut);
+        assert!(t.elapsed() < Duration::from_secs(3));
+        done_tx.send(()).unwrap();
+        client.join().unwrap();
+    }
+
+    /// A client that sends more after its request is dropped at once, and
+    /// the stop event ends the wait at once (a session that ends).
+    #[test]
+    fn more_data_or_a_stop_ends_the_wait_at_once() {
+        let name = unique_pipe("more");
+        let server = PipeServer::create(&name).unwrap();
+        let n2 = name.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let (sent_tx, sent_rx) = std::sync::mpsc::channel::<()>();
+        let client = std::thread::spawn(move || {
+            let Connect::Open(c) = PipeClient::connect(&n2, Duration::from_secs(5)).unwrap() else { panic!("pipe") };
+            c.write_message(b"more than one byte").unwrap();
+            sent_tx.send(()).unwrap();
+            let _ = done_rx.recv();
+        });
+        assert_eq!(server.accept(Some(Duration::from_secs(5))).unwrap(), Wait::Done(()));
+        sent_rx.recv().unwrap();
+        // Well under the 5 s timeout, whatever the load of the machine.
+        let t = std::time::Instant::now();
+        assert_eq!(server.end(Duration::from_secs(5)), End::Failed("data after the request".to_string()));
+        assert!(t.elapsed() < Duration::from_secs(4));
+        done_tx.send(()).unwrap();
+        client.join().unwrap();
+
+        let name = unique_pipe("stop");
+        let server = PipeServer::create(&name).unwrap();
+        let n2 = name.clone();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let client = std::thread::spawn(move || {
+            let Connect::Open(c) = PipeClient::connect(&n2, Duration::from_secs(5)).unwrap() else { panic!("pipe") };
+            let _ = done_rx.recv();
+            drop(c);
+        });
+        assert_eq!(server.accept(Some(Duration::from_secs(5))).unwrap(), Wait::Done(()));
+        server.stop_handle().stop();
+        let t = std::time::Instant::now();
+        assert_eq!(server.end(Duration::from_secs(5)), End::Stopped);
+        assert!(t.elapsed() < Duration::from_secs(4));
+        done_tx.send(()).unwrap();
+        client.join().unwrap();
     }
 
     #[test]
