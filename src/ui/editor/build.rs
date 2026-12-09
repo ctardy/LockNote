@@ -110,6 +110,13 @@ impl EditorForm {
             .build(&mut menu_file_backups)
             .expect("Failed to build Safety backups menu item");
 
+        let mut menu_file_cloud_backup = nwg::MenuItem::default();
+        nwg::MenuItem::builder()
+            .text(&t("menu.file.cloud_backup"))
+            .parent(&menu_file)
+            .build(&mut menu_file_cloud_backup)
+            .expect("Failed to build Cloud backup menu item");
+
         let mut menu_file_sep2 = nwg::MenuSeparator::default();
         nwg::MenuSeparator::builder()
             .parent(&menu_file)
@@ -1518,6 +1525,7 @@ impl EditorForm {
             menu_file_backup_import,
             menu_file_import_exe,
             menu_file_backups,
+            menu_file_cloud_backup,
             menu_file_sep2,
             menu_file_settings,
             menu_file_settings_preferences,
@@ -1633,6 +1641,7 @@ impl EditorForm {
             wipe_pending: Cell::new(false),
             exiting: Cell::new(false),
             clipboard_read_failures: Cell::new(0),
+            cloud_backup_gate: RefCell::new(Default::default()),
             // Tray
             tray_icon,
             tray_menu,

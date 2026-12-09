@@ -25,6 +25,7 @@
 10c. [SSH Keys](#10c-ssh-keys)
 10e. [OpenBao sync](#10e-openbao-sync)
 10f. [Command line (`locknote-cli`)](#10f-command-line-locknote-cli)
+10g. [Cloud backup folder](#10g-cloud-backup-folder)
 11. [UI Specification](#11-ui-specification)
 12. [Internationalization](#12-internationalization)
 13. [Auto-Lock, Clipboard Guard, Auto-Save](#13-auto-lock-clipboard-guard-auto-save)
@@ -414,6 +415,7 @@ key=value
 | `openbao_url`, `openbao_mount`, `openbao_path` | string | — | "" | OpenBao sync (§10e); written only once set; a value holding a line break or `[/LOCKNOTE_SETTINGS]` is never written (it would inject a key or end the block early) |
 | `openbao_token` | string | — | "" | OpenBao token, only when the user asks to remember it; tied to `openbao_url` (only sent to that server, kept by an import only for the same server); written only when not empty; redacted in Debug, wiped on drop and at lock; never in a full backup (§10d) |
 | `duress_slot` | enum | — | (unset) | `on`, `off`; written only once the duress password was enabled, in the real notes only (§4 *Two-slot payload*); file state, never in a backup |
+| `cloud_backup_dir` | string | — | "" | Cloud backup folder (§10g), absolute path; empty = off; written only when set; a value holding a line break, NUL, `[` or `]` is neither written nor read (WARN); a path of this machine: never in a full backup, kept by an import, emptied in a decoy |
 
 **Window geometry.** The `window_*` keys hold `WINDOWPLACEMENT.rcNormalPosition`: the *window* rect (frame included) in *workspace* coordinates, captured at close (`GetWindowPlacement`; closing while minimized keeps the maximized state via `WPF_RESTORETOMAXIMIZED`). At startup the window is created hidden and the rect is re-applied with `SetWindowPlacement` (same rect and coordinate space, so no drift), then shown normal or maximized. Rules (`src/ui/window_geometry.rs`): the saved position is ignored when at least 64 px of the title bar would not be on a current monitor (default 900×650 at 300,200, still maximized if it was — e.g. an unplugged second screen); the size is clamped to the chosen monitor's work area (portable exe on a smaller screen); corrupted values that overflow fall back to the default. Not saved when closing while locked or after answering *No* to the save prompt (settings live in the encrypted payload). Moving between monitors of different DPI does not rescale the window: `WM_DPICHANGED` only lays the controls out again (the tab strip and its buttons follow the new DPI, see §7), the suggested rect is not applied.
 
@@ -1071,6 +1073,7 @@ Verified by tests on every path: export (`to_json`), import (`parse_v1`), import
 | Window geometry, side panel widths, active tab | no | machine / session state (reset in `portable_settings`; an import keeps this machine's values) |
 | `duress_slot` (duress password) | no | file state: whether this note owns the second slot of ITS exe (reset in `portable_settings`; an import keeps the current value) |
 | Caret line, keys loaded in ssh-agent | no | session state; never part of a backup |
+| Cloud backup folder (`cloud_backup_dir`) | no | a path of this machine (§10g): emptied by `portable_settings` (export, import from an exe) and dropped when read from a file; an import keeps the current note's value (`keep_local_secrets`), so it never switches the cloud backup off nor points it elsewhere |
 | OpenBao token (`openbao_token`) | no | emptied by `portable_settings` (export, import from an exe) and dropped when read from a file; an import keeps the token of the current note only when the imported `openbao_url` names the same server (`keep_local_secrets`, `openbao::same_server`: same scheme, host and port); otherwise the token is dropped (`INFO openbao: stored token dropped reason=server_changed`), so a crafted backup cannot redirect it. The OpenBao URL, mount and path travel. |
 
 ### File format
@@ -1351,6 +1354,94 @@ Started by the editor once the session is open, stopped at exit; requests are ha
 ### Not in this version
 
 Tokens for a program or an AI to read or use secrets (second delivery), other operations (list, read, edit, delete), creating a category, choosing a slot, showing the caller in the command mode's unlock dialog, cancelling a question when its caller ends. The automatic update replaces `LockNote.exe` only: a `locknote-cli.exe` of another version works with it while both speak protocol 1.
+
+---
+
+## 10g. Cloud backup folder
+
+Status: specified and built on 2026-12-09 (module `src/features/cloud_backup`, glue `src/ui/editor/cloud_backup_ops.rs`, window `src/ui/dialogs/cloud_backup_dialog.rs`). Decisions of 2026-12-09 (owner): a local folder that a cloud sync client sends (Mon Écrin in the first place, any folder-sync client works); no network code in LockNote; a fixed set of rotating names.
+
+### Goal
+
+Keep an encrypted copy of the whole note outside the machine, without an account or a token in LockNote. LockNote writes full backups (§10d) into a folder the user picked; the user's sync client (Mon Écrin, or any other) sends that folder. LockNote never talks to the cloud and never knows whether a file was sent.
+
+### Why rotating names (facts of the target service, 2026-12-08)
+
+Mon Écrin keeps no version of a file: a file sent again under the same path replaces the previous one (`monecrin-core` `UploadService`, branch `UPDATE_BY_PATH`). Its Windows client sends a synced file deleted from the PC to the cloud trash by default (`monecrin-desktop-commun` `config.rs`, `DeletionMode::PushDeletions`), and the trash is kept 365 days and still counts in the user's quota. Unique names purged locally would therefore fill about (kept + 365) times the size of a backup; a fixed set of names keeps the cloud usage at most 23 times that size and sends nothing to the trash.
+
+### Setting
+
+- `cloud_backup_dir` (string, default empty): absolute path of the folder. Empty = the feature is off (nothing is ever written, nothing is checked).
+- Refused when set (explicit message, nothing stored): not absolute, holding a line break, NUL, `[` or `]` (stored in the settings block, whose footer they could carry, same rule as the OpenBao fields), or not an existing directory at the moment it is chosen.
+- **Machine state**: reset by `portable_settings` (never in an exported backup nor taken from another exe) and kept by an import (`keep_local_secrets` copies it from the current note, like the OpenBao token), so an import never switches it off nor points it elsewhere.
+- **Decoy** (§4 duress): emptied by `decoy_settings`, and enforced, not only by that empty setting: in a decoy session (`duress::entry` = `Hidden`, `is_decoy_session`) the automatic backup, **Back up now** and the purge offer do nothing, and **File > Cloud backup...** is disabled (at startup and after each unlock) and returns at once if reached otherwise. A decoy session could otherwise choose the real folder and overwrite, or after a password change delete, the real notes' backups, whose names do not depend on the password. Nothing is logged about it (`import.log` is in clear). Known limit, like the missing button of the Security window: the disabled menu item can be noticed.
+- The folder should be on a local disk: not under the share that holds the exe (the production exe lives on a network share; a backup folder there would add the same dependency). Not enforced: documented in the user guide.
+
+### File names (the whole contract of what LockNote may write or delete)
+
+`<stem>` is the file name of the running exe without `.exe`, as it is (for `Y:\notes\LockNote-perso.exe`, `LockNote-perso`). The 23 names of one note:
+
+| Kind | Names | Slot of a date (local date of the machine) |
+|---|---|---|
+| daily | `<stem>-daily-1-mon.lnbak` … `<stem>-daily-7-sun.lnbak` | ISO weekday (1 = Monday) |
+| weekly | `<stem>-weekly-1.lnbak` … `<stem>-weekly-4.lnbak` | `(week_index mod 4) + 1`, `week_index` = number of whole weeks since Monday 1970-01-05 (no year boundary effect, unlike ISO week numbers) |
+| monthly | `<stem>-monthly-01.lnbak` … `<stem>-monthly-12.lnbak` | month number |
+
+Day names are English and fixed (never translated): a change of language must not create another set. Two notes in one folder get two sets as long as their exe names differ; two exes with the same name in one folder would share one set (documented limit: give each note its own exe name). LockNote only ever writes, overwrites or deletes these exact names for its own `<stem>`; any other file in the folder is never touched. A leftover `<name>.<pid>.tmp` of a crashed write (§10d, `write_backup_file`, and the copies) older than one hour is removed, as in `auto-backups`; one whose write time is in the future or cannot be read is kept (warning). These temporary files sit in the synced folder: the Mon Écrin client never sends a `*.tmp` (`monecrin-desktop-commun` `crates/core/src/exclusions.rs`, scan, watcher and downloads), so a write never sends a file that is then deleted to the trash.
+
+### When a backup is written
+
+- **Due rule**, per slot of today's date: the slot is due when its file is absent, or when the local date of its last write time falls in an earlier period than today for its kind (another day for daily, another `week_index` for weekly, another year-month for monthly). A last write time in the future (clock change) or one that cannot be read makes the slot due and logs a warning. Local dates of write times use the current time zone rules (`SystemTimeToTzSpecificLocalTime`): around a rule change near midnight a slot can be written one day early or late, nothing worse.
+- **Automatic**: after a successful save made by `on_save` (Ctrl+S, the command palette, auto-save) or by the close flow's save, when the folder is set and one of today's slots is due (today's daily slot is encrypted when due; when it is already fresh, a due weekly or monthly slot gets a copy of it, so a failed copy is completed by the next save without a new encryption). Not after the save of the lock (auto-lock, Lock): it goes through `save_note`, and a lock must not wait for two Argon2 derivations nor show a box over the note. Never at the end of the Windows session (`end_session_save`), never while locked, never in a decoy session.
+- **Session memory** (`Gate`, never saved): once today's slots were found fresh or written, the next automatic triggers of that day do not touch the folder (no listing, no stat) until the local date changes, the folder setting changes or a purge deletes the files. After an automatic failure, the next automatic try waits `RETRY_SECS` (1 hour; a remaining delay longer than that means the clock went back and does not hold the try), the memory being stored before the failure box so a run nested in its message loop sees it: an encryption costs two Argon2 derivations on the UI thread, and a folder on a lost network drive blocks until the share times out. **Back up now** ignores both.
+- **Manual**: **Back up now** in the Cloud backup window: today's daily slot is written even if not due, plus the weekly and monthly slots that are due.
+- **How**: the backup is built and written exactly as an export (`build_current_backup`, then `write_backup_file`: encrypted with the current note password, temporary file, read back, decoded, counts compared, renamed over the old file). Only today's daily slot is encrypted; the due weekly and monthly slots get a copy of that verified file (temporary file, then rename over the old one), so a backup costs one encryption and one verification whatever the number of due slots. The in-memory backup is wiped (`Backup::wipe`).
+- The writing runs on the UI thread like the safety backups (one Argon2 derivation to encrypt, one to verify): at most once a day automatically.
+
+### Failures (fail-fast, never a silent success)
+
+- Folder missing or not a directory, write, verify, copy or rename failure: the save itself already succeeded and stays so (the note is written, marked clean). The backup is not written; the slot stays due, so a later save tries again (after `RETRY_SECS` for an automatic try).
+- Automatic: the first failure of a session shows a message (`cloud_backup.failed`, with the stage and the folder) and the next ones of that session only log, so an auto-save does not open a box at each tick. Manual: every failure is shown. The warnings found before a failure (future or unreadable slots, temporary files) are logged too (`store` returns them with the error).
+- Log lines in `import.log` (no path, no content): `cloud_backup: ok trigger=auto|manual daily=<n> weekly=<n|-> monthly=<nn|-> bytes=`, `cloud_backup: failed trigger= stage=locked|dir|clock|read_editor|encode|write|verify|rename|copy` (`clock`: the local date Windows gave is impossible), `WARN cloud_backup: slot dated in the future count=`, `WARN cloud_backup: slot write time unreadable count=` (rewritten), `WARN cloud_backup: stale temporary files left count=`, `cloud_backup: folder set`, `cloud_backup: folder cleared by user`, `cloud_backup: purge removed= failed=`, `WARN cloud_backup: purge failed stage=list`, `WARN cloud_backup: purge not offered reason=no_program_name`, `cloud_backup: kept <n> after password change reason=user`.
+
+### Cloud backup window (File > Cloud backup...)
+
+- Folder (read-only field), **Choose...** (folder picker, then the checks of *Setting*), **Turn off** (empties the setting after a confirmation; the files already written stay, as stated in the confirmation).
+- One line per slot kind with the date of the newest file (read from the folder, no decryption) or "none".
+- **Back up now** (disabled when the folder is empty), **Close**. Blocked while locked; a window left open across a lock does nothing (issue 049 rule, lock re-check before writing).
+- The setting is changed in memory and the note marked modified: it is written with the next save, like any setting.
+- A reminder line: LockNote cannot tell whether the files were sent; check in the sync client or on the service.
+
+### Password change
+
+The files stay encrypted with the password of their time. After a password change (Security dialog), when the folder is set and holds files of this note, a confirmation offers to delete them (only the 23 names of this `<stem>` and their temporary files). Yes: they are deleted (the sync client sends them to the cloud trash, where they stay as long as the service keeps it: said in the confirmation). No: kept (logged). When files cannot be deleted, their number is shown with the folder. The next save writes new slots (they are now absent; the session memory is cleared). Not offered in a decoy session.
+
+### Restore
+
+Download the `.lnbak` from the service (Mon Écrin: website or app), then **File > Import full backup...** with the password the note had when that file was written (§10d import flow, unchanged).
+
+### What the service sees
+
+The file names (the exe name and the slot), their sizes and the times they change; never the content, encrypted by LockNote before it leaves the machine (§10d). Whoever gets a file can try passwords offline, slowed by Argon2id (64 MiB, 3 iterations): the password of the note is the only protection.
+
+### Acceptance tests (written red first)
+
+1. Names: the 23 names for a stem; a date gives the right daily, weekly and monthly slot, across midnight, a Sunday-to-Monday change, a 4-week cycle, a December-to-January change and week 53 (no early reuse of a weekly slot).
+2. Due rule: absent, written today, written yesterday, written last week / last month, written in the future (due, warning).
+3. Store with an injected writer: one encryption for the daily slot, copies for the due weekly/monthly slots, an existing file replaced; a failed write leaves no copy, no temporary file and the old files intact; foreign files and another stem's files never touched; stale `.tmp` cleaned, a fresh one kept.
+4. Purge after a password change: only this stem's 23 names, foreign and other-stem files kept, partial failure counted.
+5. Setting: refused values (relative, `[`, `]`, line break, NUL, missing directory); round trip of `cloud_backup_dir` through `Settings::serialize` / `parse`; not in an exported backup; kept by an import and by an import from another exe; emptied in a decoy (`every_settings_field_has_a_decision`, `every_settings_field_has_a_decoy_decision`).
+6. A file written by the cloud backup restores through `backup::decode` with the note password and holds the note.
+7. Sequence tests with a fake (as the other flows): off (nothing), automatic due (written), automatic not due (nothing), done today (no folder access until the next day), another folder (afresh), locked (nothing), decoy (nothing, nothing logged; purge not offered), automatic failure shown once per session then logged only and retried only after the delay, success clearing the delay, manual failure always shown and ignoring the delay, manual when done today (daily rewritten), impossible local date (`clock`), warnings logged on failure, password change Yes / No / partial / decoy. The window's lock re-check (`lock_epoch` / `still_valid`) is pinned by the source test of the dialogs that write the note.
+8. i18n: every new key in en, fr, es, de.
+
+### Documentation to update with the code
+
+README (en, fr), user guides (en, fr, section 20a: setting up the folder in Mon Écrin as "Sauvegarder", automatic sync on, deletions left at the default; the restore steps; the limits), `CHANGELOG.md`, §6 settings table, §10d table, table of contents. Done with the code on 2026-12-09.
+
+### Tests
+
+`cargo test cloud_backup` (module: names, dates across year and week boundaries, due rule, store with an injected writer, copies, failures, foreign files, stale temporary files, purge, newest per kind, setting checks; glue: the sequences of `run_cloud_backup` and `purge_after_password_change` with a fake, the failure text, and a source test pinning the hooks: after `on_save` and the close flow's save, never in `save_note` nor at the end of the session, purge offered by the Security dialog; window: status and folder texts). Settings: `cloud_backup_dir_roundtrip_and_written_only_once_set`, `a_cloud_backup_dir_that_cannot_be_stored_is_neither_written_nor_read`. Backup: `the_cloud_backup_folder_never_travels`, `an_import_keeps_this_notes_cloud_backup_folder`, and the compile-time decision lists `every_settings_field_has_a_decision`, `every_settings_field_has_a_decoy_decision`; decoy: `a_decoy_never_writes_into_the_cloud_backup_folder`. Not automated (manual, on a copy of the exe, never the production exe): the window, the folder picker and a real sync client.
 
 ---
 

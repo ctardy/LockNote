@@ -82,6 +82,8 @@ pub mod backup;
 // Automatic safety backups before an import or an update, with a retention
 // policy, see auto_backup/mod.rs.
 pub mod auto_backup;
+// Cloud backup folder: rotating full backups for a sync client (docs/SPEC.md §10g).
+pub mod cloud_backup;
 
 // Import log: one line per import step (no secrets), see import_log/mod.rs.
 pub mod import_log;

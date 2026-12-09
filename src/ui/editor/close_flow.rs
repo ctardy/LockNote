@@ -325,7 +325,11 @@ impl CloseSteps for FormCloseSteps<'_> {
     fn save(&mut self) -> Result<(), String> {
         // Without on_save's "Save Error" box: close_without_saving shows the
         // reason in its question, one message instead of two.
-        self.form.save_note().map_err(|f| f.message().to_string())
+        self.form.save_note().map_err(|f| f.message().to_string())?;
+        // The note is written: the cloud backup (§10g) writes what is due
+        // and reports its own failure, never the close's.
+        self.form.cloud_backup_after_save();
+        Ok(())
     }
 
     fn close_without_saving(&mut self, reason: &str) -> bool {

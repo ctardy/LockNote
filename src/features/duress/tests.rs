@@ -592,6 +592,18 @@ fn a_new_decoy_starts_with_the_default_panel_widths() {
 /// notes' vault credential (whoever has the duress password could read it,
 /// or sync the real secrets into the decoy), nor the server address, mount
 /// or path (a hint at a vault the decoy does not have).
+/// The cloud backup names do not depend on the password: a decoy writing
+/// into the folder would overwrite the real notes' backups (§10g).
+#[test]
+fn a_decoy_never_writes_into_the_cloud_backup_folder() {
+    let mut base = crate::settings::Settings::default();
+    base.cloud_backup_dir = r"C:\Sync\LockNote".into();
+    assert_eq!(decoy_settings(&base).cloud_backup_dir, "");
+    let body = decoy_body(&base, "milk", crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES).unwrap();
+    let text = crate::features::compression::decompress(&body).unwrap();
+    assert!(!text.contains("cloud_backup_dir") && !text.contains("Sync"), "{text}");
+}
+
 #[test]
 fn a_new_decoy_carries_no_openbao_setting_of_the_real_notes() {
     use crate::settings::Settings;
@@ -667,5 +679,7 @@ fn every_settings_field_has_a_decoy_decision() {
         openbao_mount: _,
         openbao_path: _,
         openbao_token: _,
+        // emptied (`a_decoy_never_writes_into_the_cloud_backup_folder`)
+        cloud_backup_dir: _,
     } = crate::settings::Settings::default();
 }

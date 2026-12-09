@@ -207,6 +207,11 @@ pub struct Settings {
     /// asks to remember it. A secret: redacted in Debug, wiped on drop,
     /// never in a backup (see `features::backup::portable_settings`).
     pub openbao_token: String,
+    /// Cloud backup folder (File > Cloud backup..., docs/SPEC.md §10g):
+    /// absolute path of a folder a sync client sends; empty = off. A path of
+    /// this machine: never in a backup (`portable_settings`), kept by an
+    /// import (`keep_local_secrets`), emptied in a decoy (`decoy_settings`).
+    pub cloud_backup_dir: String,
     /// Duress password (key `duress_slot`): whether this note owns the
     /// second slot of its file. File state: never part of a backup.
     pub duress: DuressRole,
@@ -260,6 +265,7 @@ impl std::fmt::Debug for Settings {
                 .field("openbao_mount", &self.openbao_mount)
                 .field("openbao_path", &self.openbao_path)
                 .field("openbao_token", &"<redacted>")
+                .field("cloud_backup_dir", &self.cloud_backup_dir)
                 .field("duress", &self.duress);
         }
         ds.finish()
@@ -349,6 +355,7 @@ impl Default for Settings {
             openbao_mount: String::new(),
             openbao_path: String::new(),
             openbao_token: String::new(),
+            cloud_backup_dir: String::new(),
             duress: DuressRole::None,
         }
     }
@@ -664,6 +671,15 @@ impl Settings {
                 zeroize::Zeroize::zeroize(&mut self.openbao_token);
                 self.openbao_token.push_str(value);
             }
+            // Cloud backup folder: a value the dialog would refuse (`[`,
+            // `]`, NUL) is not taken, the feature stays off.
+            "cloud_backup_dir" => {
+                if cloud_backup_dir_writable(value) {
+                    self.cloud_backup_dir = value.to_string();
+                } else {
+                    eprintln!("WARN settings: invalid cloud_backup_dir ignored");
+                }
+            }
             _ => {
                 // Unknown keys silently ignored
             }
@@ -687,6 +703,9 @@ impl Settings {
             if !openbao_value_writable(value) {
                 eprintln!("WARN settings: {} holds a line break or the settings footer, not written", key);
             }
+        }
+        if !self.cloud_backup_dir.is_empty() && !cloud_backup_dir_writable(&self.cloud_backup_dir) {
+            eprintln!("WARN settings: cloud_backup_dir holds a line break, NUL, [ or ], not written");
         }
         let mut len = ByteCount(0);
         self.write_serialized(note_text, &mut len)
@@ -811,6 +830,15 @@ impl Settings {
                 w.write_str(value)?;
                 w.write_char('\n')?;
             }
+            // Cloud backup folder: only once set (the header of a note that
+            // never used it stays the one earlier versions wrote), and never
+            // a value that could inject a key or end the block.
+            // (A refused value is logged by `serialize`.)
+            if !self.cloud_backup_dir.is_empty() && cloud_backup_dir_writable(&self.cloud_backup_dir) {
+                w.write_str("cloud_backup_dir=")?;
+                w.write_str(&self.cloud_backup_dir)?;
+                w.write_char('\n')?;
+            }
             // Only once the duress password was enabled: the header of every
             // other note stays the one earlier versions wrote.
             if let Some(v) = self.duress.as_str() {
@@ -822,6 +850,12 @@ impl Settings {
         w.write_char('\n')?;
         w.write_str(note_text)
     }
+}
+
+/// A cloud backup folder can go on one settings line and is one the dialog
+/// accepts: no line break, NUL, `[` or `]` (so never the footer either).
+fn cloud_backup_dir_writable(value: &str) -> bool {
+    !value.contains(['\n', '\r', '\0', '[', ']'])
 }
 
 /// An OpenBao value can go on one settings line: no line break, and not the
@@ -929,6 +963,7 @@ mod tests {
             openbao_mount: String::new(),
             openbao_path: String::new(),
             openbao_token: String::new(),
+            cloud_backup_dir: String::new(),
             exclude_from_capture: false,
             duress: DuressRole::None,
         }
@@ -958,6 +993,36 @@ mod tests {
             let (s, _) = Settings::parse(&format!("[LOCKNOTE_SETTINGS]\nlock_on_system_lock={}\n[/LOCKNOTE_SETTINGS]\n", value));
             assert_eq!(s.lock_on_system_lock, expected, "value {:?}", value);
         }
+    }
+
+    // ── Cloud backup folder (§10g) ──
+
+    #[test]
+    fn cloud_backup_dir_roundtrip_and_written_only_once_set() {
+        let text = Settings::default().serialize("");
+        assert!(!text.contains("cloud_backup_dir"), "{text}");
+        let mut s = Settings::default();
+        s.cloud_backup_dir = r"C:\Users\me\Mon Ecrin\LockNote".into();
+        let text = s.serialize("note");
+        assert!(text.contains("cloud_backup_dir=C:\\Users\\me\\Mon Ecrin\\LockNote\n"), "{text}");
+        let (back, note) = Settings::parse(&text);
+        assert_eq!(note, "note");
+        assert_eq!(back.cloud_backup_dir, s.cloud_backup_dir);
+    }
+
+    /// A value that cannot live on one settings line, or that holds `[` or
+    /// `]` (the dialog refuses them), is neither written nor taken.
+    #[test]
+    fn a_cloud_backup_dir_that_cannot_be_stored_is_neither_written_nor_read() {
+        for bad in ["C:\\a\nopenbao_token=x", "C:\\[/LOCKNOTE_SETTINGS]", "C:\\a[b]", "C:\\a\0b"] {
+            let mut s = Settings::default();
+            s.cloud_backup_dir = bad.into();
+            let text = s.serialize("note");
+            assert!(!text.contains("cloud_backup_dir"), "{bad:?}: {text}");
+            assert_eq!(Settings::parse(&text).1, "note");
+        }
+        let (back, note) = Settings::parse("[LOCKNOTE_SETTINGS]\ncloud_backup_dir=C:\\a[b]\n[/LOCKNOTE_SETTINGS]\nnote");
+        assert_eq!((back.cloud_backup_dir.as_str(), note.as_str()), ("", "note"));
     }
 
     // ── OpenBao sync settings ──
@@ -1522,6 +1587,8 @@ mod tests {
             openbao_mount: String::new(),
             openbao_path: String::new(),
             openbao_token: String::new(),
+            // Added after the freeze, written only once set.
+            cloud_backup_dir: String::new(),
             // Left at its default on purpose: the bytes below are frozen
             // from before the duress password, whose key is only written
             // once enabled (`duress_slot_is_written_only_once_enabled`).

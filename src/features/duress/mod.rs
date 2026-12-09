@@ -401,6 +401,9 @@ pub fn decoy_settings(base: &crate::settings::Settings) -> crate::settings::Sett
     s.openbao_url.clear();
     s.openbao_mount.clear();
     s.openbao_path.clear();
+    // The cloud backup names do not depend on the password: a decoy writing
+    // there would overwrite the real notes' backups (§10g).
+    s.cloud_backup_dir.clear();
     s.totp_entries.clear();
     s.vault_categories.clear();
     s.active_tab = 0;

@@ -262,6 +262,9 @@ impl EditorForm {
         self.menu_file_backup_import.set_enabled(enabled);
         self.menu_file_import_exe.set_enabled(enabled);
         self.menu_file_backups.set_enabled(enabled);
+        // Never in a decoy session (§10g): it could overwrite the real
+        // notes' backups, whose names do not depend on the password.
+        self.menu_file_cloud_backup.set_enabled(enabled && !self.is_decoy_session());
         self.menu_help_updates.set_enabled(enabled);
         if let Some(h) = self.window.handle.hwnd() {
             unsafe {

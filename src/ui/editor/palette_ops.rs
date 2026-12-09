@@ -28,6 +28,7 @@ impl EditorForm {
             BackupImport => &self.menu_file_backup_import,
             ImportExe => &self.menu_file_import_exe,
             Backups => &self.menu_file_backups,
+            CloudBackup => &self.menu_file_cloud_backup,
             Preferences => &self.menu_file_settings_preferences,
             Security => &self.menu_file_settings_security,
             TempFiles => &self.menu_file_settings_tempfiles,
@@ -103,6 +104,7 @@ impl EditorForm {
             BackupImport => self.on_import_backup(),
             ImportExe => self.on_import_from_exe(),
             Backups => self.on_backups(),
+            CloudBackup => self.on_cloud_backup(),
             Preferences => self.on_preferences(),
             Security => self.on_security(),
             TempFiles => {

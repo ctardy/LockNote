@@ -337,6 +337,8 @@ impl PasswordSteps for EditorPassword<'_> {
 
     fn offer_purge(&self) {
         self.form.offer_purge_auto_backups();
+        // The cloud backup files open with the previous password too (§10g).
+        self.form.offer_purge_cloud_backups();
     }
 }
 

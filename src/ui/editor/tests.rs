@@ -1445,6 +1445,7 @@
             // is_locked (ssh load / remove, prompt delete after confirm):
             // under the curtain the input is blocked and nothing is written.
             ("backup_ops.rs", "pub(super) fn on_backups("),
+            ("cloud_backup_ops.rs", "pub(super) fn on_cloud_backup("),
             ("backup_ops.rs", "pub(super) fn on_export_backup("),
             ("prefs_ops.rs", "pub(super) fn on_temp_files("),
             ("print_ops.rs", "pub(super) fn on_print("),

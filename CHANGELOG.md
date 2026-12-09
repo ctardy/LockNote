@@ -6,6 +6,20 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Added
+- **Cloud backup** (File > Cloud backup...): choose a folder that your sync
+  client sends to the cloud (Mon Écrin, or any other); after a save, at most
+  once a day, LockNote writes an encrypted full backup (`.lnbak`) there, under
+  23 fixed names replaced in turn (7 daily, 4 weekly, 12 monthly), so the
+  space used in the cloud stays bounded even on a service that keeps no file
+  versions. **Back up now** writes one at once. LockNote never connects to the
+  cloud itself. A failure never undoes the save: it is shown once per session,
+  then logged, and tried again an hour later at the earliest. The folder is a setting of this computer: it does not travel in
+  a full backup, an import keeps it, and a decoy session never writes there
+  (the menu item is greyed out in a decoy session).
+  After a password change, LockNote offers to delete the note's files.
+  Restore through File > Import full backup.
+
 ## [2.5.0] - 2026-12-01
 
 ### Added

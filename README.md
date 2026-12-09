@@ -21,6 +21,7 @@ one `.exe`. Nothing to install, no account, no cloud. Free and open source
 | TOTP two-factor auth | Time-based one-time passwords (RFC 6238), and an optional 2FA code at unlock |
 | Attachments | Files stored encrypted inside the note |
 | Safety backups | An encrypted backup of the whole note is written before every import and update, and on demand; File > Safety backups lists them, restores one or creates a new one |
+| Cloud backup | File > Cloud backup...: after a save, at most once a day, an encrypted full backup goes into a folder your sync client sends (Mon Écrin or another), under 23 fixed rotating names (7 daily, 4 weekly, 12 monthly); LockNote itself never connects to the cloud |
 | Full backup | File > Export / Import full backup: all tabs, vault, prompts, attachments and settings in one encrypted `.lnbak` file, versioned so future versions keep reading it |
 | Import from another LockNote | File > Import from another LockNote...: moves the data of another LockNote exe into the running one |
 | Command line | `locknote-cli.exe vault add --name <name> --category <category> --generate`: adds a secret from a terminal, a script or an AI agent; LockNote asks you to confirm (open) or for your password (closed), the caller never sees the master password |

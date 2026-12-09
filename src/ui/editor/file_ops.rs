@@ -66,7 +66,12 @@ impl EditorForm {
     /// "Save Error" box; `save_note` is the same save without that box.
     pub(super) fn on_save(&self) -> Result<(), String> {
         match self.save_note() {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                // The note is written: the cloud backup (§10g) never changes
+                // that outcome, it reports its own failure.
+                self.cloud_backup_after_save();
+                Ok(())
+            }
             // No modal here, the caller (possibly the autolock timer, see
             // issue 049) gets the Err.
             Err(SaveFailure::Refused(msg)) => Err(msg),

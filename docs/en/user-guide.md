@@ -34,6 +34,7 @@ English labels of the application. The French labels are in the
 18. [Global hotkey and system tray](#18-global-hotkey-and-system-tray)
 19. [Language and theme](#19-language-and-theme)
 20. [Safety backups](#20-safety-backups)
+    - [20a. Cloud backup (Mon Écrin or another sync client)](#20a-cloud-backup-mon-écrin-or-another-sync-client)
 21. [Full backup (.lnbak)](#21-full-backup-lnbak)
 22. [Import from another LockNote](#22-import-from-another-locknote)
 23. [Temporary files](#23-temporary-files)
@@ -201,7 +202,7 @@ come back to the same tab and line.
 
 | Menu | Items |
 |---|---|
-| File | Save, Print..., Export..., Export full backup..., Import full backup..., Import from another LockNote..., Safety backups..., Settings... (Preferences..., Security..., Temporary files...), Quit |
+| File | Save, Print..., Export..., Export full backup..., Import full backup..., Import from another LockNote..., Safety backups..., Cloud backup..., Settings... (Preferences..., Security..., Temporary files...), Quit |
 | Edit | Cut, Copy, Paste, Paste as Plain Text, Find..., Replace..., Search All Tabs..., Go to Line..., Go to Heading..., Duplicate Line, Delete Line, Lines (Sort Lines Ascending, Sort Lines Descending, Remove Duplicate Lines, Join Lines, Trim Trailing Whitespace), Convert Case (UPPERCASE, lowercase, Title Case), Select All, Insert Timestamp |
 | View | Always on Top, Word Wrap, Line Numbers, Markdown Preview |
 | Tab | New Tab, Close Tab, Rename Tab..., Next Tab, Previous Tab, Compare with Last Save... |
@@ -1536,6 +1537,70 @@ now?"). Answer No to keep them.
 
 **Limit.** A restore replaces the whole note; you cannot restore one tab only.
 
+## 20a. Cloud backup (Mon Écrin or another sync client)
+
+**What it does.** LockNote writes an encrypted full backup of your note into a
+folder you choose. Your sync client (Mon Écrin, or any program that sends a
+folder to the cloud) sends that folder. LockNote never connects to the cloud
+itself and needs no account.
+
+**Set it up once.**
+
+1. Create a folder on a local disk, for example
+   `C:\Users\<you>\LockNote-cloud`. Do not put it on the network share that
+   holds your LockNote exe.
+2. In LockNote: File > Cloud backup... > **Choose...**, pick the folder, then
+   save the note (the setting is saved with it).
+3. In Mon Écrin: add that folder in **Back up** direction ("Sauvegarder") and
+   turn automatic sync on (it is off by default). Leave the deletion setting at
+   its default.
+
+**When.** After a save (Ctrl+S, auto-save, or the save when closing), at most
+once a day. Nothing is written by the save of a lock nor at the end of the
+Windows session. **Back up now** in the window writes one at once.
+
+**The files.** 23 fixed names per note, replaced in turn, so the space used in
+the cloud never grows past 23 backups:
+
+- `<exe name>-daily-1-mon.lnbak` … `-daily-7-sun.lnbak`: one per weekday,
+  kept a week;
+- `-weekly-1.lnbak` … `-weekly-4.lnbak`: kept four weeks;
+- `-monthly-01.lnbak` … `-monthly-12.lnbak`: kept a year.
+
+`<exe name>` is the name of your LockNote exe without `.exe`: give each note
+its own exe name if several notes use the same folder. LockNote never touches
+any other file of the folder.
+
+**The window.** File > Cloud backup...: the folder, **Choose...**, **Turn off**
+(the files already written stay), the date of the newest daily, weekly and
+monthly file, **Back up now**, **Close**.
+
+**If it fails.** Your note is saved anyway. The first failure of a session
+shows a message with the step and the folder; the next ones are only written to
+the log. LockNote tries again at a save an hour later at the earliest (or
+right away with **Back up now**).
+
+**Check it.** LockNote cannot know whether your sync client sent the files: it
+may be closed, signed out, paused on a metered connection, or out of space.
+Check on the service from time to time that today's file is there, and try a
+restore once.
+
+**Restore.** Download a `.lnbak` from the service (Mon Écrin: the website or
+the app), then File > Import full backup... ([section 21](#21-full-backup-lnbak))
+with the password the note had when that file was written.
+
+**After a password change.** The files keep the password they were made with.
+LockNote offers to delete this note's files; your sync client then moves them
+to the service's trash, where they stay as long as the service keeps it.
+
+**What the service sees.** The file names (your exe name and the slot), their
+sizes and when they change; never the content, encrypted by LockNote before it
+leaves your computer. Your note password is the only protection: choose a long
+one.
+
+**Duress password.** A decoy session never writes into the folder and never
+offers to delete its files: File > Cloud backup... is greyed out there.
+
 ## 21. Full backup (.lnbak)
 
 **What it does.** Writes everything the note holds in one encrypted `.lnbak`
@@ -1774,8 +1839,8 @@ LockNote never writes your notes in clear, except when you ask for it:
 - **Export...** of an SSH key (the private key file is protected by its
   passphrase if you gave one, and readable by your account only).
 
-The staging files, the safety backups, the full backups and the images made by
-the steganography are encrypted.
+The staging files, the safety backups, the full backups, the cloud backup files
+and the images made by the steganography are encrypted.
 
 With a duress password, what an observer of the files can and cannot learn is
 listed in [section 12a](#12a-duress-password) ("What it does not protect").

@@ -39,6 +39,7 @@ pub struct EditorForm {
     menu_file_backup_import: nwg::MenuItem,
     menu_file_import_exe: nwg::MenuItem,
     menu_file_backups: nwg::MenuItem,
+    menu_file_cloud_backup: nwg::MenuItem,
     menu_file_sep2: nwg::MenuSeparator,
     // Settings submenu
     menu_file_settings: nwg::Menu,
@@ -215,6 +216,9 @@ pub struct EditorForm {
     exiting: Cell<bool>,
     /// Failed clipboard reads in a row of the auto-clear (log rate limit).
     clipboard_read_failures: Cell<u32>,
+    /// Session memory of the automatic cloud backup (docs/SPEC.md §10g):
+    /// done today, retry delay after a failure, failure already shown.
+    cloud_backup_gate: RefCell<cloud_backup_ops::Gate>,
 
     // ── Tray icon ──
     tray_icon: nwg::TrayNotification,
@@ -416,6 +420,9 @@ impl EditorForm {
         // is told once it is shown.
         let capture = form.apply_capture_exclusion();
         *form.slots.borrow_mut() = slots;
+        // The session is known now: a decoy never gets File > Cloud backup
+        // (§10g); later unlocks set it again in set_menus_for_lock.
+        form.menu_file_cloud_backup.set_enabled(!form.is_decoy_session());
         // Split the payload into its blocks and restore the saved session
         // (single pipeline shared with the unlock paths, see load_payload).
         let (content, cursor_line) = form.load_payload(&payload, None);
@@ -534,6 +541,7 @@ mod tab_paint;
 mod layout;
 mod file_ops;
 mod backup_ops;
+mod cloud_backup_ops;
 mod stego_ops;
 mod print_ops;
 mod prefs_ops;

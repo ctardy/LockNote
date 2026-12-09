@@ -39,6 +39,7 @@ pub mod totp_manager;
 pub mod qr_code;
 
 pub mod backups_dialog;
+pub mod cloud_backup_dialog;
 
 pub mod export_encoding;
 

@@ -38,6 +38,7 @@ ajoutés à certains messages d'erreur restent en anglais.
 18. [Raccourci global et zone de notification](#18-raccourci-global-et-zone-de-notification)
 19. [Langue et thème](#19-langue-et-thème)
 20. [Sauvegardes de sécurité](#20-sauvegardes-de-sécurité)
+    - [20a. Sauvegarde cloud (Mon Écrin ou un autre logiciel de synchronisation)](#20a-sauvegarde-cloud-mon-écrin-ou-un-autre-logiciel-de-synchronisation)
 21. [Sauvegarde complète (.lnbak)](#21-sauvegarde-complète-lnbak)
 22. [Importer depuis un autre LockNote](#22-importer-depuis-un-autre-locknote)
 23. [Fichiers temporaires](#23-fichiers-temporaires)
@@ -220,7 +221,7 @@ passe.
 
 | Menu | Commandes |
 |---|---|
-| Fichier | Enregistrer, Imprimer..., Exporter..., Exporter une sauvegarde complète..., Importer une sauvegarde complète..., Importer depuis un autre LockNote..., Sauvegardes de sécurité..., Paramètres... (Préférences..., Sécurité..., Fichiers temporaires...), Quitter |
+| Fichier | Enregistrer, Imprimer..., Exporter..., Exporter une sauvegarde complète..., Importer une sauvegarde complète..., Importer depuis un autre LockNote..., Sauvegardes de sécurité..., Sauvegarde cloud..., Paramètres... (Préférences..., Sécurité..., Fichiers temporaires...), Quitter |
 | Édition | Couper, Copier, Coller, Coller en texte brut, Rechercher..., Remplacer..., Rechercher dans tous les onglets..., Aller à la ligne..., Aller au titre..., Dupliquer la ligne, Supprimer la ligne, Lignes (Trier par ordre croissant, Trier par ordre décroissant, Supprimer les lignes en double, Joindre les lignes, Supprimer les espaces de fin), Convertir la casse (MAJUSCULES, minuscules, Première lettre des mots en majuscule), Tout sélectionner, Insérer un horodatage |
 | Affichage | Toujours au premier plan, Retour à la ligne, Numéros de ligne, Aperçu Markdown |
 | Onglet | Nouvel onglet, Fermer l'onglet, Renommer l'onglet..., Onglet suivant, Onglet précédent, Comparer avec le dernier enregistrement... |
@@ -1702,6 +1703,77 @@ pour les garder.
 **Limite.** Une restauration remplace toute la note ; on ne peut pas restaurer
 un seul onglet.
 
+## 20a. Sauvegarde cloud (Mon Écrin ou un autre logiciel de synchronisation)
+
+**Ce que ça fait.** LockNote écrit une sauvegarde complète chiffrée de votre
+note dans un dossier que vous choisissez. Votre logiciel de synchronisation
+(Mon Écrin, ou tout programme qui envoie un dossier dans le cloud) envoie ce
+dossier. LockNote ne se connecte jamais lui-même au cloud et ne demande aucun
+compte.
+
+**Mise en place, une fois.**
+
+1. Créez un dossier sur un disque local, par exemple
+   `C:\Users\<vous>\LockNote-cloud`. Pas sur le partage réseau qui contient
+   l'exe de LockNote.
+2. Dans LockNote : Fichier > Sauvegarde cloud... > **Choisir...**, choisissez
+   le dossier, puis enregistrez la note (le réglage est enregistré avec elle).
+3. Dans Mon Écrin : ajoutez ce dossier en sens **Sauvegarder** et activez la
+   synchronisation automatique (désactivée par défaut). Laissez le réglage des
+   suppressions par défaut.
+
+**Quand.** Après un enregistrement (Ctrl+S, enregistrement automatique ou
+enregistrement à la fermeture), au plus une fois par jour. L'enregistrement
+d'un verrouillage et la fermeture de la session Windows n'en écrivent pas.
+**Sauvegarder maintenant** dans la fenêtre en écrit une tout de suite.
+
+**Les fichiers.** 23 noms fixes par note, remplacés à tour de rôle : l'espace
+occupé dans le cloud ne dépasse jamais 23 sauvegardes.
+
+- `<nom de l'exe>-daily-1-mon.lnbak` … `-daily-7-sun.lnbak` : une par jour de
+  la semaine, gardée une semaine ;
+- `-weekly-1.lnbak` … `-weekly-4.lnbak` : gardées quatre semaines ;
+- `-monthly-01.lnbak` … `-monthly-12.lnbak` : gardées un an.
+
+`<nom de l'exe>` est le nom de votre exe LockNote sans `.exe` : donnez un nom
+d'exe différent à chaque note si plusieurs notes utilisent le même dossier.
+LockNote ne touche à aucun autre fichier du dossier.
+
+**La fenêtre.** Fichier > Sauvegarde cloud... : le dossier, **Choisir...**,
+**Désactiver** (les fichiers déjà écrits restent), la date du dernier fichier
+du jour, de la semaine et du mois, **Sauvegarder maintenant**, **Fermer**.
+
+**En cas d'échec.** Votre note est enregistrée quand même. Le premier échec
+d'une session affiche un message avec l'étape et le dossier ; les suivants sont
+seulement notés dans le journal. LockNote réessaie lors d'un enregistrement au
+plus tôt une heure plus tard (ou tout de suite avec **Sauvegarder
+maintenant**).
+
+**Vérifiez.** LockNote ne peut pas savoir si votre logiciel de synchronisation
+a envoyé les fichiers : il peut être fermé, déconnecté, en pause sur une
+connexion facturée au volume, ou à court d'espace. Vérifiez de temps en temps
+sur le service que le fichier du jour est là, et faites un essai de
+restauration une fois.
+
+**Restaurer.** Téléchargez un `.lnbak` depuis le service (Mon Écrin : le site
+ou l'application), puis Fichier > Importer une sauvegarde complète...
+([section 21](#21-sauvegarde-complète-lnbak)) avec le mot de passe qu'avait la
+note quand ce fichier a été écrit.
+
+**Après un changement de mot de passe.** Les fichiers gardent le mot de passe
+avec lequel ils ont été faits. LockNote propose de supprimer les fichiers de
+cette note ; votre logiciel de synchronisation les place alors dans la
+corbeille du service, où ils restent aussi longtemps que le service la garde.
+
+**Ce que voit le service.** Les noms des fichiers (le nom de votre exe et le
+créneau), leur taille et le moment où ils changent ; jamais le contenu, chiffré
+par LockNote avant de quitter votre ordinateur. Le mot de passe de la note est
+la seule protection : choisissez-le long.
+
+**Mot de passe de contrainte.** Une session leurre n'écrit jamais dans le
+dossier et ne propose jamais d'en supprimer les fichiers : Fichier >
+Sauvegarde cloud... y est grisé.
+
 ## 21. Sauvegarde complète (.lnbak)
 
 **Ce que ça fait.** Écrit tout ce que contient la note dans un seul fichier
@@ -1961,8 +2033,9 @@ LockNote n'écrit jamais vos notes en clair, sauf quand vous le demandez :
 - **Exporter...** d'une clé SSH (le fichier de clé privée est protégé par sa
   passphrase si vous en avez donné une, et lisible par votre seul compte).
 
-Les fichiers d'attente, les sauvegardes de sécurité, les sauvegardes complètes
-et les images produites par la stéganographie sont chiffrés.
+Les fichiers d'attente, les sauvegardes de sécurité, les sauvegardes complètes,
+les fichiers de la sauvegarde cloud et les images produites par la stéganographie
+sont chiffrés.
 
 Avec un mot de passe de contrainte, ce qu'un observateur des fichiers peut et
 ne peut pas apprendre est listé en [section 12a](#12a-mot-de-passe-de-contrainte)

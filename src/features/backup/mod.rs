@@ -235,6 +235,9 @@ fn portable_settings(settings: &Settings) -> Settings {
     // The OpenBao token opens a server holding other secrets: it stays in
     // this note and never travels (the URL, mount and path do).
     zeroize::Zeroize::zeroize(&mut s.openbao_token);
+    // A folder of this machine (cloud backup, §10g): meaningless elsewhere,
+    // and an import must not point this note's backups at another folder.
+    s.cloud_backup_dir.clear();
     // File state: whether this note owns the second slot of ITS file
     // (duress password). A backup restored elsewhere has no such slot.
     s.duress = defaults.duress;
@@ -243,13 +246,17 @@ fn portable_settings(settings: &Settings) -> Settings {
 
 /// Secrets of this note that an import never brings and must not drop
 /// silently: copied from the current settings `from` into the imported
-/// `into` (the OpenBao token, see `portable_settings`).
+/// `into` (the OpenBao token, see `portable_settings`), and the cloud
+/// backup folder, a path of this machine kept whatever the import holds.
 ///
 /// The token belongs to one server: it is kept only when the import names
 /// the same server (`openbao::same_server`). Otherwise it is dropped (INFO
 /// log), so a crafted backup or exe cannot point the sync at a host of its
 /// choice and receive this note's token there.
 pub fn keep_local_secrets(from: &Settings, into: &mut Settings) {
+    // The cloud backup folder is this machine's: always the current note's
+    // (an import never switches it off nor points it elsewhere, §10g).
+    into.cloud_backup_dir.clone_from(&from.cloud_backup_dir);
     zeroize::Zeroize::zeroize(&mut into.openbao_token);
     if from.openbao_token.is_empty() {
         return;
@@ -608,6 +615,8 @@ fn read_v1(root: &mut Map<String, Value>, b: &mut Backup) -> Result<(), BackupEr
             // Never written by an export: a token found here is not taken
             // (`portable_settings`).
             zeroize::Zeroize::zeroize(&mut settings.openbao_token);
+            // Never written by an export either (§10g).
+            settings.cloud_backup_dir.clear();
             settings
         }
         None => Settings::default(),
@@ -994,6 +1003,10 @@ mod tests {
             // at read (`the_openbao_token_never_travels`), kept by an import
             // (`keep_local_secrets`)
             openbao_token: _,
+            // a path of this machine (§10g): emptied by `portable_settings`
+            // and at read (`the_cloud_backup_folder_never_travels`), kept by
+            // an import (`keep_local_secrets`)
+            cloud_backup_dir: _,
             // machine / session state, reset by `portable_settings`
             window_width: _,
             window_height: _,
@@ -1446,6 +1459,40 @@ mod tests {
         let read = decode(&forged, PW).unwrap();
         assert_eq!(read.settings.openbao_url, "https://h");
         assert_eq!(read.settings.openbao_token, "", "a token found in a backup is not taken");
+    }
+
+    /// The cloud backup folder is a path of this machine (§10g): never
+    /// written by an export, not taken from an old exe, not read from a file.
+    #[test]
+    fn the_cloud_backup_folder_never_travels() {
+        let mut b = sample();
+        b.settings.cloud_backup_dir = r"C:\Sync\LockNote".into();
+        let back = decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap();
+        assert_eq!(back.settings.cloud_backup_dir, "");
+        assert!(!to_json(&b, FORMAT).contains("cloud_backup_dir"));
+        let got = decode_exe_payload(&exe_payload(&b, None, true), PW).unwrap();
+        assert_eq!(got.settings.cloud_backup_dir, "");
+        let forged = seal_json(
+            r#"{"format":1,"settings":"[LOCKNOTE_SETTINGS]\ncloud_backup_dir=C:\\Evil\n[/LOCKNOTE_SETTINGS]\n","tabs":[]}"#,
+            1,
+        );
+        assert_eq!(decode(&forged, PW).unwrap().settings.cloud_backup_dir, "");
+    }
+
+    /// An import never switches the cloud backup off nor points it elsewhere:
+    /// the note keeps its own folder.
+    #[test]
+    fn an_import_keeps_this_notes_cloud_backup_folder() {
+        let mut current = Settings::default();
+        current.cloud_backup_dir = r"C:\Sync\Mine".into();
+        let mut imported = Settings::default();
+        imported.cloud_backup_dir = r"C:\Elsewhere".into();
+        keep_local_secrets(&current, &mut imported);
+        assert_eq!(imported.cloud_backup_dir, r"C:\Sync\Mine");
+        let mut off = Settings::default();
+        off.cloud_backup_dir = r"C:\Elsewhere".into();
+        keep_local_secrets(&Settings::default(), &mut off);
+        assert_eq!(off.cloud_backup_dir, "");
     }
 
     /// Restoring a backup (or importing an exe) keeps the token this note
