@@ -6,6 +6,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-09
+
 ### Changed
 - **Cloud backup**: each backup is now named after its date and time
   (`<exe name>-2026-12-09_14-32-05.lnbak`) and written after a save at most
