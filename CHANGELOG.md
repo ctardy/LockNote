@@ -6,6 +6,8 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-09
+
 ### Added
 - **Cloud backup** (File > Cloud backup...): choose a folder that your sync
   client sends to the cloud (Mon Écrin, or any other); after a save, at most
