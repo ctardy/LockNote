@@ -219,6 +219,9 @@ pub struct EditorForm {
     /// Session memory of the automatic cloud backup (docs/SPEC.md §10g):
     /// done today, retry delay after a failure, failure already shown.
     cloud_backup_gate: RefCell<cloud_backup_ops::Gate>,
+    /// The automatic cloud backup running on its worker thread (§10g),
+    /// reported by the 200 ms tick (`poll_cloud_backup`).
+    cloud_backup_job: RefCell<Option<std::thread::JoinHandle<crate::features::cloud_backup::Stored>>>,
 
     // ── Tray icon ──
     tray_icon: nwg::TrayNotification,
@@ -518,6 +521,9 @@ impl EditorForm {
         // NWG dispatch thread
         nwg::dispatch_thread_events();
         drop(command_server);
+        // A cloud backup still running on its worker thread ends before the
+        // program does (logged, no box: the window is gone).
+        form.finish_cloud_backup();
 
         form.unregister_session_notify();
 

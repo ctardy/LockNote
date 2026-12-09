@@ -1723,36 +1723,56 @@ compte.
    suppressions par défaut.
 
 **Quand.** Après un enregistrement (Ctrl+S, enregistrement automatique ou
-enregistrement à la fermeture), au plus une fois par jour. L'enregistrement
-d'un verrouillage et la fermeture de la session Windows n'en écrivent pas.
-**Sauvegarder maintenant** dans la fenêtre en écrit une tout de suite.
+enregistrement à la fermeture), au plus une fois par intervalle (10 minutes par
+défaut ; 0 = à chaque enregistrement). La sauvegarde s'écrit en arrière-plan :
+l'enregistrement ne l'attend pas. L'enregistrement d'un verrouillage et la
+fermeture de la session Windows n'en écrivent pas. **Sauvegarder maintenant**
+dans la fenêtre en écrit une tout de suite.
 
-**Les fichiers.** 23 noms fixes par note, remplacés à tour de rôle : l'espace
-occupé dans le cloud ne dépasse jamais 23 sauvegardes.
+**Les fichiers.** Chaque sauvegarde porte le nom de la note, sa date et son
+heure, par exemple `LockNote-perso-2026-12-09_14-32-05.lnbak` (`LockNote-perso`
+est le nom de votre exe LockNote sans `.exe` : donnez un nom d'exe différent à
+chaque note si plusieurs notes utilisent le même dossier). Après chaque
+sauvegarde, LockNote supprime les plus anciennes, selon les réglages :
 
-- `<nom de l'exe>-daily-1-mon.lnbak` … `-daily-7-sun.lnbak` : une par jour de
-  la semaine, gardée une semaine ;
-- `-weekly-1.lnbak` … `-weekly-4.lnbak` : gardées quatre semaines ;
-- `-monthly-01.lnbak` … `-monthly-12.lnbak` : gardées un an.
+- **Garder les** N dernières sauvegardes (15 par défaut, de 1 à 100) ;
+- **et une sauvegarde par jour pendant** N jours (7 par défaut, 0 = non) : la
+  plus récente de chacun de ces jours est gardée aussi, pour qu'une erreur
+  remarquée quelques jours plus tard puisse encore être rattrapée.
 
-`<nom de l'exe>` est le nom de votre exe LockNote sans `.exe` : donnez un nom
-d'exe différent à chaque note si plusieurs notes utilisent le même dossier.
 LockNote ne touche à aucun autre fichier du dossier.
 
-**La fenêtre.** Fichier > Sauvegarde cloud... : le dossier, **Choisir...**,
-**Désactiver** (les fichiers déjà écrits restent), la date du dernier fichier
-du jour, de la semaine et du mois, **Sauvegarder maintenant**, **Fermer**.
+**Place occupée dans le service.** Mon Écrin garde dans sa corbeille les
+fichiers supprimés du dossier (365 jours par défaut), et la corbeille compte
+dans votre espace. Avec une sauvegarde de quelques mégaoctets toutes les
+10 minutes de travail, elle peut atteindre plusieurs gigaoctets en un an :
+videz la corbeille du service de temps en temps, ou augmentez l'intervalle.
+
+**La fenêtre.** Fichier > Sauvegarde cloud... a trois parties :
+
+- **Dossier envoyé dans le cloud** : le chemin, **Ouvrir le dossier** (l'ouvre
+  dans l'Explorateur), **Choisir...**, **Désactiver** (les fichiers déjà écrits
+  restent) ;
+- **Réglages** : l'intervalle, le nombre gardé et l'historique par jour ; une
+  valeur hors limites est refusée avec ses limites, et rien n'est modifié ;
+- **État** : la dernière sauvegarde, le nombre de sauvegardes et leur taille
+  totale ; et, après une mise à jour depuis la 2.6.0, le nombre de fichiers de
+  l'ancien format (`-daily-`, `-weekly-`, `-monthly-`) avec **Supprimer les
+  fichiers de l'ancien format**.
+
+Puis une courte explication, **Sauvegarder maintenant** et **Fermer**. Les
+réglages sont enregistrés avec la note, au prochain enregistrement.
 
 **En cas d'échec.** Votre note est enregistrée quand même. Le premier échec
 d'une session affiche un message avec l'étape et le dossier ; les suivants sont
-seulement notés dans le journal. LockNote réessaie lors d'un enregistrement au
-plus tôt une heure plus tard (ou tout de suite avec **Sauvegarder
-maintenant**).
+seulement notés dans le journal. LockNote réessaie tout seul au plus tôt une
+heure plus tard (ou tout de suite avec **Sauvegarder maintenant**). Une
+sauvegarde encore en cours quand vous fermez LockNote est d'abord terminée.
 
 **Vérifiez.** LockNote ne peut pas savoir si votre logiciel de synchronisation
 a envoyé les fichiers : il peut être fermé, déconnecté, en pause sur une
 connexion facturée au volume, ou à court d'espace. Vérifiez de temps en temps
-sur le service que le fichier du jour est là, et faites un essai de
+sur le service que le dernier fichier est là, et faites un essai de
 restauration une fois.
 
 **Restaurer.** Téléchargez un `.lnbak` depuis le service (Mon Écrin : le site
@@ -1765,10 +1785,11 @@ avec lequel ils ont été faits. LockNote propose de supprimer les fichiers de
 cette note ; votre logiciel de synchronisation les place alors dans la
 corbeille du service, où ils restent aussi longtemps que le service la garde.
 
-**Ce que voit le service.** Les noms des fichiers (le nom de votre exe et le
-créneau), leur taille et le moment où ils changent ; jamais le contenu, chiffré
-par LockNote avant de quitter votre ordinateur. Le mot de passe de la note est
-la seule protection : choisissez-le long.
+**Ce que voit le service.** Les noms des fichiers (le nom de votre exe, la date
+et l'heure de chaque sauvegarde), leur taille et le moment où ils apparaissent
+ou sont supprimés ; jamais le contenu, chiffré par LockNote avant de quitter
+votre ordinateur. Le mot de passe de la note est la seule protection :
+choisissez-le long.
 
 **Mot de passe de contrainte.** Une session leurre n'écrit jamais dans le
 dossier et ne propose jamais d'en supprimer les fichiers : Fichier >

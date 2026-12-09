@@ -289,46 +289,8 @@ impl EditorForm {
         snapshot: &crate::features::backup::Backup,
         path: &std::path::Path,
     ) -> Result<usize, (&'static str, String)> {
-        use crate::features::backup;
-        use std::io::Write;
-
         let password = self.password.borrow();
-        let bytes = backup::encode(snapshot, &password, backup::DEFAULT_KDF)
-            .map_err(|e| ("encode", e.to_string()))?;
-
-        // Unique name, created with create_new: never touches an existing file.
-        let mut tmp_name = path.as_os_str().to_owned();
-        tmp_name.push(format!(".{}.tmp", std::process::id()));
-        let tmp = std::path::PathBuf::from(tmp_name);
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)
-            .map_err(|e| ("write", e.to_string()))?;
-        let write_result = file.write_all(&bytes).and_then(|_| file.sync_all());
-        drop(file);
-
-        let result = write_result
-            .map_err(|e| ("write", e.to_string()))
-            .and_then(|_| std::fs::read(&tmp).map_err(|e| ("verify", e.to_string())))
-            .and_then(|written| {
-                let back = backup::decode(&written, &password).map_err(|e| ("verify", e.to_string()))?;
-                if back.tabs.len() == snapshot.tabs.len()
-                    && back.snapshots.len() == snapshot.snapshots.len()
-                    && back.secrets.len() == snapshot.secrets.len()
-                    && back.attachments.len() == snapshot.attachments.len()
-                    && back.prompts.len() == snapshot.prompts.len()
-                {
-                    Ok(())
-                } else {
-                    Err(("verify", "the written file does not match the note".to_string()))
-                }
-            })
-            .and_then(|_| std::fs::rename(&tmp, path).map_err(|e| ("rename", e.to_string())));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        result.map(|_| bytes.len())
+        crate::features::backup::write_file(snapshot, &password, crate::features::backup::DEFAULT_KDF, path)
     }
 
     /// Show the message matching a backup error.

@@ -1642,6 +1642,7 @@ impl EditorForm {
             exiting: Cell::new(false),
             clipboard_read_failures: Cell::new(0),
             cloud_backup_gate: RefCell::new(Default::default()),
+            cloud_backup_job: RefCell::new(None),
             // Tray
             tray_icon,
             tray_menu,

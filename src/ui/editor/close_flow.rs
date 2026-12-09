@@ -328,7 +328,7 @@ impl CloseSteps for FormCloseSteps<'_> {
         self.form.save_note().map_err(|f| f.message().to_string())?;
         // The note is written: the cloud backup (§10g) writes what is due
         // and reports its own failure, never the close's.
-        self.form.cloud_backup_after_save();
+        self.form.cloud_backup_on_close();
         Ok(())
     }
 

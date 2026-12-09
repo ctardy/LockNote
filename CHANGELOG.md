@@ -6,6 +6,24 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+### Changed
+- **Cloud backup**: each backup is now named after its date and time
+  (`<exe name>-2026-12-09_14-32-05.lnbak`) and written after a save at most
+  once per interval; the oldest are deleted per three new settings in the
+  window: the interval (10 minutes by default, 0 = after every save), the
+  number kept (15 by default) and one backup a day kept for a number of days
+  (7 by default). The files deleted go to the sync service's trash, which may
+  count in your storage until it is emptied (said in the window). The backup
+  is encrypted in the background: a save no longer waits for it. The files of
+  the 2.6.0 format can be deleted from the window. The settings stay with the
+  note: not in a full backup, kept by an import, reset in a decoy.
+- **Cloud backup window**: rebuilt in three parts (folder, settings, state)
+  with an **Open the folder** button.
+
+### Fixed
+- **Cloud backup window**: its explanation was cut after its first line
+  ("… under 23"): every text longer than a line now wraps.
+
 ## [2.6.0] - 2026-12-09
 
 ### Added

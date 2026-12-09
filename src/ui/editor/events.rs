@@ -139,6 +139,8 @@ impl EditorForm {
                             // left suspended (undo_watch), once the flows of
                             // this tick are over.
                             f.tell_undo_stuck_if_pending();
+                            // A cloud backup the worker thread finished (§10g).
+                            f.poll_cloud_backup();
                         }
                         if handle == f.autolock_timer.handle && !*f.is_locked.borrow() {
                             // Input in the dialogs counts (#32); when due:

@@ -599,6 +599,8 @@ fn a_decoy_never_writes_into_the_cloud_backup_folder() {
     let mut base = crate::settings::Settings::default();
     base.cloud_backup_dir = r"C:\Sync\LockNote".into();
     assert_eq!(decoy_settings(&base).cloud_backup_dir, "");
+    base.cloud_backup = crate::features::cloud_backup::Prefs { interval_min: 0, keep: 40, daily_days: 30 };
+    assert_eq!(decoy_settings(&base).cloud_backup, Default::default(), "nothing hints at the real notes' use");
     let body = decoy_body(&base, "milk", crate::features::compression::MAX_WRITE_PLAINTEXT_BYTES).unwrap();
     let text = crate::features::compression::decompress(&body).unwrap();
     assert!(!text.contains("cloud_backup_dir") && !text.contains("Sync"), "{text}");
@@ -681,5 +683,6 @@ fn every_settings_field_has_a_decoy_decision() {
         openbao_token: _,
         // emptied (`a_decoy_never_writes_into_the_cloud_backup_folder`)
         cloud_backup_dir: _,
+        cloud_backup: _,
     } = crate::settings::Settings::default();
 }

@@ -212,6 +212,13 @@ pub struct Settings {
     /// this machine: never in a backup (`portable_settings`), kept by an
     /// import (`keep_local_secrets`), emptied in a decoy (`decoy_settings`).
     pub cloud_backup_dir: String,
+    /// Cloud backup interval, count kept and daily history (keys
+    /// `cloud_backup_interval_min`, `cloud_backup_keep`,
+    /// `cloud_backup_daily_days`, each written only when not the default).
+    /// This note's own, like the folder: never in a backup (an old backup
+    /// with `keep=1` would delete this note's backups at the next save),
+    /// kept by an import, back to the defaults in a decoy.
+    pub cloud_backup: crate::features::cloud_backup::Prefs,
     /// Duress password (key `duress_slot`): whether this note owns the
     /// second slot of its file. File state: never part of a backup.
     pub duress: DuressRole,
@@ -266,6 +273,7 @@ impl std::fmt::Debug for Settings {
                 .field("openbao_path", &self.openbao_path)
                 .field("openbao_token", &"<redacted>")
                 .field("cloud_backup_dir", &self.cloud_backup_dir)
+                .field("cloud_backup", &self.cloud_backup)
                 .field("duress", &self.duress);
         }
         ds.finish()
@@ -356,6 +364,7 @@ impl Default for Settings {
             openbao_path: String::new(),
             openbao_token: String::new(),
             cloud_backup_dir: String::new(),
+            cloud_backup: crate::features::cloud_backup::Prefs::default(),
             duress: DuressRole::None,
         }
     }
@@ -680,6 +689,18 @@ impl Settings {
                     eprintln!("WARN settings: invalid cloud_backup_dir ignored");
                 }
             }
+            // Cloud backup settings: brought back into their range.
+            "cloud_backup_interval_min" | "cloud_backup_keep" | "cloud_backup_daily_days" => match value.parse::<u32>() {
+                Ok(v) => {
+                    match key {
+                        "cloud_backup_interval_min" => self.cloud_backup.interval_min = v,
+                        "cloud_backup_keep" => self.cloud_backup.keep = v,
+                        _ => self.cloud_backup.daily_days = v,
+                    }
+                    self.cloud_backup = self.cloud_backup.clamped();
+                }
+                Err(_) => eprintln!("WARN settings: invalid {} ignored", key),
+            },
             _ => {
                 // Unknown keys silently ignored
             }
@@ -839,6 +860,17 @@ impl Settings {
                 w.write_str(&self.cloud_backup_dir)?;
                 w.write_char('\n')?;
             }
+            // Cloud backup settings: only when changed, same reason.
+            let cloud_defaults = crate::features::cloud_backup::Prefs::default();
+            for (key, value, default) in [
+                ("cloud_backup_interval_min", self.cloud_backup.interval_min, cloud_defaults.interval_min),
+                ("cloud_backup_keep", self.cloud_backup.keep, cloud_defaults.keep),
+                ("cloud_backup_daily_days", self.cloud_backup.daily_days, cloud_defaults.daily_days),
+            ] {
+                if value != default {
+                    writeln!(w, "{key}={value}")?;
+                }
+            }
             // Only once the duress password was enabled: the header of every
             // other note stays the one earlier versions wrote.
             if let Some(v) = self.duress.as_str() {
@@ -964,6 +996,7 @@ mod tests {
             openbao_path: String::new(),
             openbao_token: String::new(),
             cloud_backup_dir: String::new(),
+            cloud_backup: crate::features::cloud_backup::Prefs::default(),
             exclude_from_capture: false,
             duress: DuressRole::None,
         }
@@ -1012,6 +1045,32 @@ mod tests {
 
     /// A value that cannot live on one settings line, or that holds `[` or
     /// `]` (the dialog refuses them), is neither written nor taken.
+    #[test]
+    fn cloud_backup_settings_roundtrip_and_are_written_only_when_changed() {
+        use crate::features::cloud_backup::Prefs;
+        let mut s = Settings::default();
+        let text = s.serialize("");
+        assert!(!text.contains("cloud_backup_"), "{text}");
+        s.cloud_backup = Prefs { interval_min: 0, keep: 30, daily_days: 7 };
+        let text = s.serialize("");
+        assert!(text.contains("cloud_backup_interval_min=0\n") && text.contains("cloud_backup_keep=30\n"), "{text}");
+        assert!(!text.contains("cloud_backup_daily_days"), "the default is not written: {text}");
+        let (back, _) = Settings::parse(&text);
+        assert_eq!(back.cloud_backup, s.cloud_backup);
+    }
+
+    #[test]
+    fn cloud_backup_settings_out_of_range_or_invalid_are_not_taken_as_they_are() {
+        use crate::features::cloud_backup::{Prefs, DAILY_MAX_DAYS, INTERVAL_MAX_MIN, KEEP_MAX, KEEP_MIN};
+        let parse = |body: &str| Settings::parse(&format!("[LOCKNOTE_SETTINGS]\n{body}\n[/LOCKNOTE_SETTINGS]\nnote")).0.cloud_backup;
+        assert_eq!(parse("cloud_backup_interval_min=99999").interval_min, INTERVAL_MAX_MIN);
+        assert_eq!(parse("cloud_backup_keep=0").keep, KEEP_MIN);
+        assert_eq!(parse("cloud_backup_keep=1000").keep, KEEP_MAX);
+        assert_eq!(parse("cloud_backup_daily_days=4000").daily_days, DAILY_MAX_DAYS);
+        assert_eq!(parse("cloud_backup_keep=-3"), Prefs::default());
+        assert_eq!(parse("cloud_backup_interval_min=ten"), Prefs::default());
+    }
+
     #[test]
     fn a_cloud_backup_dir_that_cannot_be_stored_is_neither_written_nor_read() {
         for bad in ["C:\\a\nopenbao_token=x", "C:\\[/LOCKNOTE_SETTINGS]", "C:\\a[b]", "C:\\a\0b"] {
@@ -1589,6 +1648,7 @@ mod tests {
             openbao_token: String::new(),
             // Added after the freeze, written only once set.
             cloud_backup_dir: String::new(),
+            cloud_backup: crate::features::cloud_backup::Prefs::default(),
             // Left at its default on purpose: the bytes below are frozen
             // from before the duress password, whose key is only written
             // once enabled (`duress_slot_is_written_only_once_enabled`).

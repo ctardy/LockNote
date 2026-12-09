@@ -1556,33 +1556,53 @@ itself and needs no account.
    its default.
 
 **When.** After a save (Ctrl+S, auto-save, or the save when closing), at most
-once a day. Nothing is written by the save of a lock nor at the end of the
-Windows session. **Back up now** in the window writes one at once.
+once per interval (10 minutes by default; 0 = after every save). The backup is
+written in the background: the save does not wait for it. Nothing is written by
+the save of a lock nor at the end of the Windows session. **Back up now** in
+the window writes one at once.
 
-**The files.** 23 fixed names per note, replaced in turn, so the space used in
-the cloud never grows past 23 backups:
+**The files.** Each backup is named after the note and its date and time, for
+example `LockNote-perso-2026-12-09_14-32-05.lnbak` (`LockNote-perso` is the
+name of your LockNote exe without `.exe`: give each note its own exe name if
+several notes use the same folder). After each backup LockNote deletes the
+oldest ones, per the settings:
 
-- `<exe name>-daily-1-mon.lnbak` … `-daily-7-sun.lnbak`: one per weekday,
-  kept a week;
-- `-weekly-1.lnbak` … `-weekly-4.lnbak`: kept four weeks;
-- `-monthly-01.lnbak` … `-monthly-12.lnbak`: kept a year.
+- **Keep the last** N backups (15 by default, 1 to 100);
+- **and one backup a day for** N days (7 by default, 0 = no): the newest of
+  each of those days is kept too, so a mistake noticed a few days later can
+  still be undone.
 
-`<exe name>` is the name of your LockNote exe without `.exe`: give each note
-its own exe name if several notes use the same folder. LockNote never touches
-any other file of the folder.
+LockNote never touches any other file of the folder.
 
-**The window.** File > Cloud backup...: the folder, **Choose...**, **Turn off**
-(the files already written stay), the date of the newest daily, weekly and
-monthly file, **Back up now**, **Close**.
+**Space in the service.** Mon Écrin keeps the files deleted from the folder in
+its trash (365 days by default), and the trash counts in your storage. With a
+backup of a few megabytes every 10 minutes of work, it can reach several
+gigabytes in a year: empty the trash on the service from time to time, or
+raise the interval.
+
+**The window.** File > Cloud backup... has three parts:
+
+- **Folder sent to the cloud**: the path, **Open the folder** (opens it in the
+  Explorer), **Choose...**, **Turn off** (the files already written stay);
+- **Settings**: the interval, the number kept and the daily history; a value
+  out of range is refused with its range, and nothing is changed;
+- **State**: the last backup, the number of backups and their total size; and,
+  after an update from 2.6.0, the number of files of the previous format
+  (`-daily-`, `-weekly-`, `-monthly-`) with **Delete the previous format's
+  files**.
+
+Then a short explanation, **Back up now** and **Close**. The settings are saved
+with the note, at the next save.
 
 **If it fails.** Your note is saved anyway. The first failure of a session
 shows a message with the step and the folder; the next ones are only written to
-the log. LockNote tries again at a save an hour later at the earliest (or
-right away with **Back up now**).
+the log. LockNote tries again by itself an hour later at the earliest (or right
+away with **Back up now**). A backup still being written when you close
+LockNote is finished first.
 
 **Check it.** LockNote cannot know whether your sync client sent the files: it
 may be closed, signed out, paused on a metered connection, or out of space.
-Check on the service from time to time that today's file is there, and try a
+Check on the service from time to time that the latest file is there, and try a
 restore once.
 
 **Restore.** Download a `.lnbak` from the service (Mon Écrin: the website or
@@ -1593,10 +1613,10 @@ with the password the note had when that file was written.
 LockNote offers to delete this note's files; your sync client then moves them
 to the service's trash, where they stay as long as the service keeps it.
 
-**What the service sees.** The file names (your exe name and the slot), their
-sizes and when they change; never the content, encrypted by LockNote before it
-leaves your computer. Your note password is the only protection: choose a long
-one.
+**What the service sees.** The file names (your exe name, the date and time of
+each backup), their sizes and when they appear or are deleted; never the
+content, encrypted by LockNote before it leaves your computer. Your note
+password is the only protection: choose a long one.
 
 **Duress password.** A decoy session never writes into the folder and never
 offers to delete its files: File > Cloud backup... is greyed out there.

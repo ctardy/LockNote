@@ -404,6 +404,7 @@ pub fn decoy_settings(base: &crate::settings::Settings) -> crate::settings::Sett
     // The cloud backup names do not depend on the password: a decoy writing
     // there would overwrite the real notes' backups (§10g).
     s.cloud_backup_dir.clear();
+    s.cloud_backup = Default::default();
     s.totp_entries.clear();
     s.vault_categories.clear();
     s.active_tab = 0;

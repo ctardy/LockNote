@@ -238,6 +238,9 @@ fn portable_settings(settings: &Settings) -> Settings {
     // A folder of this machine (cloud backup, §10g): meaningless elsewhere,
     // and an import must not point this note's backups at another folder.
     s.cloud_backup_dir.clear();
+    // Its settings are this note's too: an old backup with `keep=1` would
+    // delete this note's backups at the next save.
+    s.cloud_backup = defaults.cloud_backup;
     // File state: whether this note owns the second slot of ITS file
     // (duress password). A backup restored elsewhere has no such slot.
     s.duress = defaults.duress;
@@ -257,6 +260,7 @@ pub fn keep_local_secrets(from: &Settings, into: &mut Settings) {
     // The cloud backup folder is this machine's: always the current note's
     // (an import never switches it off nor points it elsewhere, §10g).
     into.cloud_backup_dir.clone_from(&from.cloud_backup_dir);
+    into.cloud_backup = from.cloud_backup;
     zeroize::Zeroize::zeroize(&mut into.openbao_token);
     if from.openbao_token.is_empty() {
         return;
@@ -434,6 +438,54 @@ pub fn encode(backup: &Backup, password: &str, kdf: Kdf) -> Result<Vec<u8>, Back
     let json = to_json(backup, FORMAT);
     check_json_size(json.len())?;
     seal(&json, FORMAT, password, kdf)
+}
+
+/// Encrypt `backup` with `password` and put it at `path`: written to a
+/// temporary file next to it (`<path>.<pid>.tmp`, created new), read back
+/// and decoded, then moved into place, so a crash or a failed check never
+/// leaves a half-written file under the final name. Returns the size
+/// written, or `(stage, detail)`. Free of any window: the cloud backup runs
+/// it on a worker thread.
+pub fn write_file(backup: &Backup, password: &str, kdf: Kdf, path: &std::path::Path) -> Result<usize, (&'static str, String)> {
+    use std::io::Write;
+
+    let bytes = encode(backup, password, kdf).map_err(|e| ("encode", e.to_string()))?;
+
+    // Unique name, created with create_new: never touches an existing file.
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(format!(".{}.tmp", std::process::id()));
+    let tmp = std::path::PathBuf::from(tmp_name);
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| ("write", e.to_string()))?;
+    let write_result = file.write_all(&bytes).and_then(|_| file.sync_all());
+    drop(file);
+
+    let result = write_result
+        .map_err(|e| ("write", e.to_string()))
+        .and_then(|_| std::fs::read(&tmp).map_err(|e| ("verify", e.to_string())))
+        .and_then(|written| {
+            let mut back = decode(&written, password).map_err(|e| ("verify", e.to_string()))?;
+            let same = back.tabs.len() == backup.tabs.len()
+                && back.snapshots.len() == backup.snapshots.len()
+                && back.secrets.len() == backup.secrets.len()
+                && back.attachments.len() == backup.attachments.len()
+                && back.prompts.len() == backup.prompts.len();
+            // The decoded copy is the whole note in clear: wiped at once.
+            back.wipe();
+            if same {
+                Ok(())
+            } else {
+                Err(("verify", "the written file does not match the note".to_string()))
+            }
+        })
+        .and_then(|_| std::fs::rename(&tmp, path).map_err(|e| ("rename", e.to_string())));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map(|_| bytes.len())
 }
 
 /// Check the Argon2id cost announced by the file before deriving anything.
@@ -617,6 +669,7 @@ fn read_v1(root: &mut Map<String, Value>, b: &mut Backup) -> Result<(), BackupEr
             zeroize::Zeroize::zeroize(&mut settings.openbao_token);
             // Never written by an export either (§10g).
             settings.cloud_backup_dir.clear();
+            settings.cloud_backup = Default::default();
             settings
         }
         None => Settings::default(),
@@ -1007,6 +1060,10 @@ mod tests {
             // and at read (`the_cloud_backup_folder_never_travels`), kept by
             // an import (`keep_local_secrets`)
             cloud_backup_dir: _,
+            // this note's own, like the folder: back to the defaults in
+            // `portable_settings` and at read, kept by an import
+            // (`the_cloud_backup_settings_never_travel`)
+            cloud_backup: _,
             // machine / session state, reset by `portable_settings`
             window_width: _,
             window_height: _,
@@ -1477,6 +1534,30 @@ mod tests {
             1,
         );
         assert_eq!(decode(&forged, PW).unwrap().settings.cloud_backup_dir, "");
+    }
+
+    /// The cloud backup settings are this note's: not exported, not read
+    /// from a file, kept by an import (an old backup with `keep=1` must not
+    /// delete this note's backups at the next save).
+    #[test]
+    fn the_cloud_backup_settings_never_travel() {
+        use crate::features::cloud_backup::Prefs;
+        let mine = Prefs { interval_min: 0, keep: 40, daily_days: 30 };
+        let mut b = sample();
+        b.settings.cloud_backup = mine;
+        assert_eq!(decode(&encode(&b, PW, FAST).unwrap(), PW).unwrap().settings.cloud_backup, Prefs::default());
+        assert!(!to_json(&b, FORMAT).contains("cloud_backup_keep"));
+        let forged = seal_json(
+            r#"{"format":1,"settings":"[LOCKNOTE_SETTINGS]\ncloud_backup_keep=1\n[/LOCKNOTE_SETTINGS]\n","tabs":[]}"#,
+            1,
+        );
+        assert_eq!(decode(&forged, PW).unwrap().settings.cloud_backup, Prefs::default());
+        let mut current = Settings::default();
+        current.cloud_backup = mine;
+        let mut imported = Settings::default();
+        imported.cloud_backup = Prefs { interval_min: 5, keep: 1, daily_days: 0 };
+        keep_local_secrets(&current, &mut imported);
+        assert_eq!(imported.cloud_backup, mine);
     }
 
     /// An import never switches the cloud backup off nor points it elsewhere:
