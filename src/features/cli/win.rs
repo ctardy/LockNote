@@ -704,12 +704,19 @@ mod tests {
         let server = PipeServer::create(&name).unwrap();
         let n2 = name.clone();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let (connected_tx, connected_rx) = std::sync::mpsc::channel::<()>();
         let client = std::thread::spawn(move || {
             let Connect::Open(c) = PipeClient::connect(&n2, Duration::from_secs(5)).unwrap() else { panic!("pipe") };
+            connected_tx.send(()).unwrap();
             let _ = done_rx.recv();
             drop(c);
         });
         assert_eq!(server.accept(Some(Duration::from_secs(5))).unwrap(), Wait::Done(()));
+        // `accept` returns once the client opened the pipe, before its
+        // `connect` set the message mode: stopping then made that call fail
+        // ("no process on the other end", 1 run in about 20 under load).
+        // Wait until the client is fully connected, as the first half does.
+        connected_rx.recv().unwrap();
         server.stop_handle().stop();
         let t = std::time::Instant::now();
         assert_eq!(server.end(Duration::from_secs(5)), End::Stopped);
