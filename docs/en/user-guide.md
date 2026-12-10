@@ -1544,6 +1544,17 @@ folder you choose. Your sync client (Mon Écrin, or any program that sends a
 folder to the cloud) sends that folder. LockNote never connects to the cloud
 itself and needs no account.
 
+**What each file holds.** The same file as File > Export full backup...
+([section 21](#21-full-backup-lnbak)): every tab (with the text not yet saved,
+since a backup follows a save), the vault, the TOTP codes and the two-factor
+secret of the lock screen, the attachments, the prompts library and the note's
+settings. Not in it, on purpose: the size and position of the window and the
+panels, the OpenBao token, the cloud backup folder and its settings, and the
+duress password with its decoy note. The file is encrypted with your note
+password (Argon2id, 64 MiB, 3 passes) before it leaves your computer; LockNote
+then reads it back, decrypts it and checks that it holds as many tabs, secrets,
+attachments and prompts as the note, else the backup is reported as failed.
+
 **Set it up once.**
 
 1. Create a folder on a local disk, for example

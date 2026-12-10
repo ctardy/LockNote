@@ -1711,6 +1711,20 @@ note dans un dossier que vous choisissez. Votre logiciel de synchronisation
 dossier. LockNote ne se connecte jamais lui-même au cloud et ne demande aucun
 compte.
 
+**Ce que contient chaque fichier.** Le même fichier que Fichier > Exporter une
+sauvegarde complète... ([section 21](#21-sauvegarde-complète-lnbak)) : tous
+les onglets (avec le texte pas encore enregistré, puisqu'une sauvegarde suit
+un enregistrement), le coffre, les codes TOTP et le secret de double
+authentification de l'écran de verrouillage, les pièces jointes, la
+bibliothèque de prompts et les réglages de la note. Volontairement absents :
+la taille et la position de la fenêtre et des panneaux, le jeton OpenBao, le
+dossier de sauvegarde cloud et ses réglages, et le mot de passe de contrainte
+avec sa note leurre. Le fichier est chiffré avec le mot de passe de la note
+(Argon2id, 64 Mio, 3 passes) avant de quitter votre ordinateur ; LockNote le
+relit ensuite, le déchiffre et vérifie qu'il contient autant d'onglets, de
+secrets, de pièces jointes et de prompts que la note, sinon la sauvegarde est
+signalée en échec.
+
 **Mise en place, une fois.**
 
 1. Créez un dossier sur un disque local, par exemple

@@ -1368,6 +1368,10 @@ Status: built in 2.6.0 (2026-12-09) with 23 rotating names; **revised on 2026-12
 
 Keep encrypted copies of the whole note outside the machine, without an account or a token in LockNote. LockNote writes full backups (§10d) into a folder the user picked; the user's sync client sends that folder. LockNote never talks to the cloud and never knows whether a file was sent.
 
+### What a file holds
+
+Exactly the export of §10d, through the same code (`build_current_backup`, then `backup::write_file`, which the export's `write_backup_file` calls too): every tab with the editor text synced first, the vault, the TOTP entries and `totp_2fa_secret`, the attachments, the prompts and the note's settings, minus what `portable_settings` strips (window and panel geometry, `active_tab`, `openbao_token`, `cloud_backup_dir`, `cloud_backup`, `duress`); `snapshots` is always empty (snapshots were removed, see §10d "Automatic safety backups"). Encrypted with the current note password and `DEFAULT_KDF` (Argon2id 64 MiB, 3 iterations, 1 lane), then read back, decoded and compared by counts (tabs, snapshots, secrets, attachments, prompts) before the rename; a mismatch is the `verify` failure.
+
 ### Cost in the service (facts of the target service, 2026-12-08)
 
 Mon Écrin keeps no version of a file (`monecrin-core` `UploadService`, branch `UPDATE_BY_PATH`). Its Windows client sends a synced file deleted from the PC to the cloud trash by default (`monecrin-desktop-commun` `config.rs`, `DeletionMode::PushDeletions`), and the trash is kept 365 days by default (`trashRetentionDays`, a server setting) and counts in the user's quota. Each backup the retention deletes therefore stays in the trash until it expires or is emptied. Chosen knowingly on 2026-12-09 (dated names are easier to pick from on the service); the window and the user guide say it. Order of size: one backup of about 4 MB every 10 minutes of work, 8 an hour-day, gives about 12 GB in the trash after a year if it is never emptied.
