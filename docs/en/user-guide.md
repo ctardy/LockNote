@@ -1118,6 +1118,14 @@ wrong code keeps the option on.
 
 **Warnings.**
 
+- The code does not protect a copy of the file. Its secret is stored in the
+  settings, inside the encrypted notes, so the code is checked only after the
+  notes are decrypted: whoever copies the exe (share, cloud or safety backup)
+  and finds the password opens the notes without the code. Only the strength
+  of the password protects a copy.
+- The attempt counters (5 for the password, 3 for the code) are kept in
+  memory only: starting LockNote again resets them. They slow down guesses
+  typed into the window, they do not block them.
 - The code is asked at startup only. Unlocking the lock screen asks only for
   the password.
 - Keep the secret somewhere safe: without the app or the secret you cannot open

@@ -1242,6 +1242,14 @@ Un mauvais code laisse l'option active.
 
 **Attention.**
 
+- Le code ne protège pas une copie du fichier. Son secret est rangé dans les
+  paramètres, à l'intérieur des notes chiffrées : le code n'est vérifié
+  qu'après le déchiffrement. Qui copie l'exe (partage, sauvegarde cloud ou de
+  sécurité) et trouve le mot de passe ouvre les notes sans le code. Seule la
+  force du mot de passe protège une copie.
+- Les compteurs de tentatives (5 pour le mot de passe, 3 pour le code) ne
+  sont gardés qu'en mémoire : relancer LockNote les remet à zéro. Ils
+  ralentissent les essais tapés dans la fenêtre, ils ne les bloquent pas.
 - Le code n'est demandé qu'au démarrage. Le déverrouillage de l'écran verrouillé
   ne demande que le mot de passe.
 - Gardez le secret en lieu sûr : sans l'application ni le secret, vous ne
