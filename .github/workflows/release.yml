@@ -11,6 +11,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    # Signing secrets live in the `release` environment: only v* tags, after
+    # the maintainer's approval, can read them.
+    environment: release
     steps:
       - uses: actions/checkout@v7
         with:
