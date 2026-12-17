@@ -6,6 +6,16 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-17
+
+### Changed
+- **Documentation**: the cloud backup page says what each backup file holds
+  and how it is checked; the two-factor page says the code does not protect a
+  copy of the file and that the attempt counters reset on restart.
+- **Release process**: the signing step now runs in a protected GitHub
+  environment that only version tags can reach, after the maintainer's
+  approval. The program itself is unchanged.
+
 ## [2.7.0] - 2026-12-09
 
 ### Changed
