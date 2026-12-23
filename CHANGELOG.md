@@ -6,6 +6,13 @@ Up to 1.2.27, entries note the edition they affect: `(Free + Pro)` or
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-23
+
+### Changed
+- **Release process**: the key that signs the update checksums now lives in
+  the protected GitHub environment too, like the Windows signing secrets. The
+  program itself is unchanged.
+
 ## [2.7.1] - 2026-12-17
 
 ### Changed
