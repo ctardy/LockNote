@@ -58,7 +58,6 @@ the workflow: see [signpath-study.md](signpath-study.md).
 
 No Azure password is stored in GitHub: the `sign` job logs in with a
 short-lived OIDC token, accepted by Entra ID only from the `release`
-environment of this repository and of `ctardy/mirageia` (same signing
-application). The `build` job, which runs
+environment of this repository. The `build` job, which runs
 third-party code, has neither that right nor any secret. Unsigned executables
 are kept 5 days: approve within that time, or re-run all jobs.
