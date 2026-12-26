@@ -40,8 +40,8 @@ The output has two halves:
 
 ## 2. Install the private key as a GitHub Actions secret
 
-1. In GitHub, go to the `LockNote` repo (`LockNote-Pro` before 2.0) → Settings → Secrets and
-   variables → Actions → New repository secret.
+1. In GitHub, go to the `LockNote` repo (`LockNote-Pro` before 2.0) → Settings →
+   Environments → `release` → Add environment secret.
 2. Name: `RELEASE_SIGNING_KEY_HEX`
 3. Value: the 64-hex-char private seed.
 4. Save. The secret is write-only after this — retrieve it from your

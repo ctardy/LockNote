@@ -11,9 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    # Signing secrets live in the `release` environment: only v* tags, after
-    # the maintainer's approval, can read them.
-    environment: release
+    # Compiles and runs third-party code: no environment, no secret, no OIDC.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,12 +31,52 @@ jobs:
         shell: cmd
         run: scripts\test.cmd
 
-      - name: Sign executables
-        uses: azure/artifact-signing-action@v2.0.0
+      - name: Upload unsigned executables
+        uses: actions/upload-artifact@v7
         with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          name: unsigned
+          path: |
+            build/LockNote.exe
+            build/locknote-cli.exe
+          if-no-files-found: error
+          retention-days: 5
+
+  sign:
+    needs: build
+    runs-on: windows-latest
+    # Signing secrets live in the `release` environment: only v* tags, after
+    # the maintainer's approval, can read them.
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned executables
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+          path: build
+
+      # Short-lived token, no Azure secret stored in GitHub: Entra ID trusts
+      # the `release` environment, not the build job (federated credential).
+      - name: Azure login (OIDC)
+        uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Sign executables
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          # Only the az session opened above (AzureCliCredential) is left.
+          exclude-environment-credential: true
+          # The build job runs third-party code and could poison this cache.
+          cache-dependencies: false
           endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
           signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
@@ -136,7 +174,7 @@ jobs:
             SHA256SUMS.txt.sig
 
   release:
-    needs: build
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -1,8 +1,9 @@
 # Releasing LockNote
 
 A release is a `vX.Y.Z` tag pushed to `ctardy/LockNote`. The workflow
-`.github/workflows/release.yml` builds, runs the tests, signs the exe
-(Authenticode, Azure Trusted Signing), writes `SHA256SUMS.txt` with its
+`.github/workflows/release.yml` builds and runs the tests, then waits for the
+maintainer's approval (`release` environment) before the `sign` job. That job
+signs the exe (Authenticode, Azure Artifact Signing), writes `SHA256SUMS.txt` with its
 Ed25519 signature and publishes the GitHub release with
 `LockNote-windows-x64.zip`. Each run costs build minutes and a signature.
 
@@ -37,7 +38,9 @@ git push origin vX.Y.Z
 - Check the downloaded `SHA256SUMS.txt.sig` against `RELEASE_PUBLIC_KEY` and
   the Authenticode signature of `LockNote.exe` and `locknote-cli.exe`, both in
   the zip (`Get-AuthenticodeSignature`).
-- A failed run: fix, then `gh run rerun <id> --failed` (the tag stays).
+- A failed run: fix the outside cause, then `gh run rerun <id> --failed` (the
+  tag stays). A rerun uses the workflow and code of the tagged commit: if
+  those need a fix, publish a new version.
   A run failing in seconds with "payments have failed" is GitHub billing.
 
 ## Rolling back
@@ -52,3 +55,10 @@ move or reuse a published tag.
 The exe is signed with Azure Artifact Signing. Moving to the SignPath
 Foundation's free open source programme was studied, without any change to
 the workflow: see [signpath-study.md](signpath-study.md).
+
+No Azure password is stored in GitHub: the `sign` job logs in with a
+short-lived OIDC token, accepted by Entra ID only from the `release`
+environment of this repository and of `ctardy/mirageia` (same signing
+application). The `build` job, which runs
+third-party code, has neither that right nor any secret. Unsigned executables
+are kept 5 days: approve within that time, or re-run all jobs.
